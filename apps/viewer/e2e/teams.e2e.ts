@@ -11,10 +11,10 @@ test("make a team, add someone, and share with it from a phone", async ({ page, 
   await page.goto(`/camerabuddy/${slug}`);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Share" }).click();
-  await page.getByRole("button", { name: "Only people added" }).click();
-  await expect(page.getByRole("button", { name: "Only people added" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  await page.getByRole("button", { name: "Change general access" }).click();
+  await page.getByRole("button", { name: /^Only people added/ }).click();
+  await expect(page.getByRole("button", { name: "Change general access" })).toContainText(
+    "Only people added",
   );
 
   const sam = await join(page, browser, `sam-team-${run}@example.com`, `Sam ${run}`);
@@ -37,7 +37,7 @@ test("make a team, add someone, and share with it from a phone", async ({ page, 
   await page.goto(`/camerabuddy/${slug}`);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Share" }).click();
-  await page.getByLabel("Add a person, team or email").fill(`Design ${run}`);
+  await page.getByLabel(/^Add people/).fill(`Design ${run}`);
   await page.getByRole("button", { name: new RegExp(`^Design ${run}`) }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByRole("link", { name: `Design ${run}` }).first()).toBeVisible();

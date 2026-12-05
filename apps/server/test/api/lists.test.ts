@@ -127,6 +127,7 @@ describe("lists and artifacts", () => {
     expect(body.permissions).toEqual({
       publish: true,
       comment: true,
+      guestNeedsName: false,
       decide: false, // This caller is a CLI token, and tokens never decide.
       manage: true,
       share: true,
