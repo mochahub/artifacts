@@ -28,6 +28,7 @@ import { artifactBySlug, artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
 import { buildCards } from "../library/cards.ts";
 import { rateLimitSearch, searchHits, snippet } from "../library/search.ts";
+import { ofType } from "../library/types.ts";
 import { visibleTo } from "../library/visible.ts";
 import { changedSince, hashesOf } from "../versions/diff.ts";
 import { wikiAudience } from "../wiki/service.ts";
@@ -69,7 +70,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     if (q.length < 2) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
     rateLimitSearch(deps, c.get("caller"));
     // SPEC 5.5: archived artifacts leave people's search. Agents ask for them through the library.
-    const list = (await visible(deps, c)).filter((entry) => !entry.row.archivedAt);
+    const list = ofType(await visible(deps, c), c.req.query("type")).filter((entry) => !entry.row.archivedAt);
     const known = new Map(list.map((entry) => [entry.row.id, entry]));
     const ids = [...known.keys()];
     if (ids.length === 0) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
@@ -138,7 +139,8 @@ export function listRoutes(routes: Routes, deps: Deps) {
   });
 
   routes.get("/api/home", { action: "home.read" }, async (c) => {
-    const list = await visible(deps, c);
+    const type = c.req.query("type");
+    const list = ofType(await visible(deps, c), type);
     const caller = c.get("caller");
     const cards = (await buildCards(deps, caller, list)).filter((card) => !card.archivedAt);
     const who = viewerId(caller);
@@ -146,7 +148,17 @@ export function listRoutes(routes: Routes, deps: Deps) {
       ? await db
           .select({ artifactId: views.artifactId })
           .from(views)
-          .where(eq(views.personId, who.person))
+          .where(
+            and(
+              eq(views.personId, who.person),
+              type === undefined
+                ? undefined
+                : inArray(
+                    views.artifactId,
+                    cards.map((card) => card.id),
+                  ),
+            ),
+          )
           .orderBy(desc(views.lastSeenAt))
           .limit(20)
       : [];
@@ -158,10 +170,10 @@ export function listRoutes(routes: Routes, deps: Deps) {
   });
 
   routes.get("/api/projects", { action: "project.list" }, async (c) => {
-    const list = await visible(deps, c);
+    const list = ofType(await visible(deps, c), c.req.query("type"));
     const cards = await buildCards(deps, c.get("caller"), list);
     const orgId = c.get("org").id;
-    const held = await heldProjects(deps, orgId, c.get("caller"));
+    const held = c.req.query("type") === undefined ? await heldProjects(deps, orgId, c.get("caller")) : [];
     const projectIds = [...new Set(list.map(({ row }) => row.projectId))];
     const seen = projectIds.length
       ? await db.select().from(projects).where(inArray(projects.id, projectIds))
@@ -221,7 +233,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     if (!project || !place || (list.length === 0 && !holder)) throw new ApiError("not_found", "Not found.");
     const status = c.req.query("status") ?? "all";
     const q = c.req.query("q");
-    const cards = (await buildCards(deps, c.get("caller"), list))
+    const cards = (await buildCards(deps, c.get("caller"), ofType(list, c.req.query("type"))))
       .filter((card) => matches(card.title, q))
       .filter((card) => {
         if (status === "archived") return card.archivedAt !== null;

@@ -149,6 +149,9 @@ export async function libraryCards(
       project: project.slug,
       slug: row.slug,
       title: row.title,
+      type: row.type,
+      properties: row.properties,
+      folderId: row.folderId,
       summary: version.summary ?? fallback.get(version.id) ?? "",
       tags: version.tags ?? [],
       status: card.status.kind,
@@ -341,6 +344,9 @@ export async function buildCards(
         project: project.slug,
         slug: row.slug,
         title: row.title,
+        type: row.type,
+        properties: row.properties,
+        folderId: row.folderId,
         cover: thumbnail
           ? { renderHash: thumbnail.hash, w: thumbnail.width, h: thumbnail.height }
           : first

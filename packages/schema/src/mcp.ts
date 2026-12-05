@@ -14,7 +14,8 @@ export const MCP_SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
 /** A picture a model can use. Past this, it should ask for a smaller size. */
 export const MCP_MAX_IMAGE = 2 * 1024 * 1024;
 
-export type McpProperty = { type: "string" | "number" | "boolean" | "array" | "object"; description: string };
+type McpPropertyType = "string" | "number" | "boolean" | "array" | "object";
+export type McpProperty = { type: McpPropertyType | McpPropertyType[]; description: string };
 export type McpToolSpec = {
   name: string;
   description: string;
@@ -30,8 +31,19 @@ const paging = {
 } satisfies Record<string, McpProperty>;
 export const MCP_ARTIFACT: McpProperty = { type: "string", description: "project/artifact" };
 
-/** Finding and reading published work. Only `repo` differs: the CLI can find your remote, the hosted server can't. */
-export const libraryTools = (repo: McpProperty) =>
+export const MCP_TYPE: McpProperty = {
+  type: "string",
+  description: "docs, slides, sheets, design, data or whiteboard",
+};
+export const MCP_ORIGIN: McpProperty = {
+  type: "object",
+  description:
+    "Publish provenance: optional harness, repo, branch and t3 { environmentId, threadId, title? }",
+};
+const typeFilter = { type: { ...MCP_TYPE, description: `${MCP_TYPE.description}, or untyped` } };
+
+/** Finding and reading published work. The hosted server also filters by type. */
+export const libraryTools = (repo: McpProperty, hosted = false) =>
   ({
     search: {
       name: "artifacts_search",
@@ -41,6 +53,7 @@ export const libraryTools = (repo: McpProperty) =>
         query: { type: "string", description: "Words to find" },
         project: { type: "string", description: "Only this project" },
         repo,
+        ...(hosted ? typeFilter : {}),
         ...paging,
       },
       required: ["query"],
@@ -50,7 +63,12 @@ export const libraryTools = (repo: McpProperty) =>
       name: "artifacts_list",
       description:
         "Browse: no path lists projects, project lists artifacts, project/artifact lists pages, project/artifact/page lists frames.",
-      properties: { path: { type: "string", description: "How deep to look" }, repo, ...paging },
+      properties: {
+        path: { type: "string", description: "How deep to look" },
+        repo,
+        ...(hosted ? typeFilter : {}),
+        ...paging,
+      },
       untrusted: true,
     },
     read: {

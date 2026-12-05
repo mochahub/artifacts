@@ -24,6 +24,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
         project: c.req.query("project"),
         repo: c.req.query("repo"),
         archived: c.req.query("archived") !== "false",
+        type: c.req.query("type"),
         limit: c.req.query("limit"),
         cursor: c.req.query("cursor"),
       }),
@@ -34,6 +35,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
     c.json(
       await libraryProjects(deps, c.get("org").id, c.get("caller"), {
         repo: c.req.query("repo"),
+        type: c.req.query("type"),
         limit: c.req.query("limit"),
         cursor: c.req.query("cursor"),
       }),
@@ -44,6 +46,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
     c.json(
       await libraryArtifacts(deps, c.get("org").id, c.get("caller"), {
         project: c.req.param("project") as string,
+        type: c.req.query("type"),
         limit: c.req.query("limit"),
         cursor: c.req.query("cursor"),
       }),

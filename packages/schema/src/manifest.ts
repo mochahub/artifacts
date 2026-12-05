@@ -18,6 +18,7 @@ import {
   WIKI_ROLES,
   WIKI_SOURCES_MAX,
 } from "./constants.ts";
+import { ArtifactTypeSchema } from "./doc-store.ts";
 
 /** Project slugs that would collide with viewer routes (06, "Routes"). */
 export const RESERVED_SLUGS = new Set([
@@ -189,6 +190,7 @@ export const WikiMeta = z
 export type WikiMeta = z.infer<typeof WikiMeta>;
 
 export const Manifest = z.object({
+  type: ArtifactTypeSchema.optional(),
   project: Slug,
   projectName: z.string().optional(),
   slug: Slug,
