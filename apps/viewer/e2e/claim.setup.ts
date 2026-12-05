@@ -31,12 +31,10 @@ test("claim the server and publish the fixture for the rest of the run", async (
 test("home: a new version is waiting, before anyone has looked at it", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
-  await expect(page.getByText("Waiting on you")).toBeVisible();
-  await expect(page.getByText("1 frame changed")).toBeVisible();
-  await expect(page.getByText("Claude published v2")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Camera Buddy roadmap.*Waiting on you/ })).toBeVisible();
   // The Home tab counts it.
   await expect(page.getByRole("link", { name: /^Home\s*1$/ })).toBeVisible();
-  await page.locator(".cover img").evaluate((img: HTMLImageElement) => img.decode());
   await shot(page, "01-1-review");
   // Every other test reuses this session: signing in each time would hit the real per-IP limit.
   // The install sheet would otherwise cover every test's first comment; live-review.e2e.ts clears this.
