@@ -26,6 +26,7 @@ import {
   versions,
   webauthnChallenges,
 } from "../db/schema.ts";
+import { dispatch } from "../deliveries/dispatcher.ts";
 import type { Deps } from "../deps.ts";
 import { BLOBS, CROPS, DATA, hashOf, PLANS } from "../layout.ts";
 import { createLibrarianJob } from "../librarian/integration.ts";
@@ -200,6 +201,7 @@ export const jobsFor = (deps: Deps): Record<string, () => Promise<unknown>> => (
     await reapExpiredRuns(deps);
     return createLibrarianJob(deps).librarian();
   },
+  deliveries: () => dispatch(deps),
   purge: () => purgeExpired(deps),
   gc: () => collectGarbage(deps),
   expire: () => expireLeftovers(deps),
@@ -210,7 +212,7 @@ export const jobsFor = (deps: Deps): Record<string, () => Promise<unknown>> => (
 /** Once a day, on one replica at a time (05). */
 export function startJobs(deps: Deps) {
   // Sent after the lock's transaction: it waits on push services, and holds nothing shared.
-  const { digest, librarian, ...jobs } = jobsFor(deps);
+  const { digest, librarian, deliveries, ...jobs } = jobsFor(deps);
   const run = async () => {
     const reserved = await deps.db.transaction(async (tx) => {
       if (!(await tryLockJobs(tx))) return false;
@@ -233,9 +235,13 @@ export function startJobs(deps: Deps) {
   const librarianTimer = setInterval(() => {
     librarian?.().catch(() => deps.log.error("librarian recovery failed"));
   }, 60_000);
+  const deliveryTimer = setInterval(() => {
+    deliveries?.().catch((error) => deps.log.error("delivery dispatch failed", { error: String(error) }));
+  }, 10_000);
   const stopSweep = startEditingSweep(deps);
   return () => {
     clearInterval(librarianTimer);
+    clearInterval(deliveryTimer);
     clearTimeout(first);
     clearInterval(timer);
     stopSweep();

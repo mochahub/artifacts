@@ -142,7 +142,15 @@ export async function startServer(env: Env, options: StartOptions) {
   viewer.get("*", serveViewer(options.viewerDir === undefined ? findViewerDir() : options.viewerDir, deps));
 
   const servers = [
-    Bun.serve({ port: env.port, fetch: viewer.fetch, websocket: syncSocket(docs) }),
+    Bun.serve({
+      port: env.port,
+      fetch(request, server) {
+        if (/^\/api\/connectors\/[^/]+\/deliveries$/.test(new URL(request.url).pathname))
+          server.timeout(request, 30);
+        return viewer.fetch(request, server);
+      },
+      websocket: syncSocket(docs),
+    }),
     Bun.serve({ port: env.contentPort, fetch: createContentApp(deps).fetch }),
     // It takes no body at all, so a large one isn't read, whoever sends it.
     Bun.serve({

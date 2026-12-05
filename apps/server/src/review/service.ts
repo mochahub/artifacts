@@ -28,6 +28,7 @@ import {
   threads,
   versions,
 } from "../db/schema.ts";
+import { enqueueComment } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey, cropKey } from "../layout.ts";
@@ -300,6 +301,8 @@ export function createReview(deps: Deps) {
         version: body.version,
         createdAt: now,
       });
+      if (!thread) throw new Error("Thread insert returned no row.");
+      await enqueueComment(tx, caller, thread, author, now);
       return { row: thread as ThreadRow, agent: author.agent };
     });
 
@@ -348,6 +351,8 @@ export function createReview(deps: Deps) {
     }
     const latest = resource.row.latestVersion;
     const { comment, reopens, author } = await db.transaction(async (tx) => {
+      if (caller.kind === "person" || caller.kind === "guest")
+        await lockArtifact(tx, thread.artifactId, "threads");
       const author = await authorOf(tx, caller, thread.artifactId, body);
       const [fixer] = await tx
         .select()
@@ -362,6 +367,7 @@ export function createReview(deps: Deps) {
         fixer.agent === author.agent;
 
       const reopens = thread.status === "fixed" && !body.marksFixed && !byFixer;
+      const now = clock.now();
       const [comment] = (await tx
         .insert(comments)
         .values({
@@ -372,19 +378,21 @@ export function createReview(deps: Deps) {
           body: body.body,
           version: latest,
           marksFixed: body.marksFixed ?? false,
-          createdAt: clock.now(),
+          createdAt: now,
         })
         .returning()) as [CommentRow];
+      if (!comment) throw new Error("Comment insert returned no row.");
+      if (body.marksFixed) {
+        await tx
+          .update(threads)
+          .set({ status: "fixed", fixedVersion: latest })
+          .where(eq(threads.id, thread.id));
+      } else if (reopens) {
+        await tx.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
+      }
+      await enqueueComment(tx, caller, thread, author, now);
       return { comment, reopens, author };
     });
-    if (body.marksFixed) {
-      await db
-        .update(threads)
-        .set({ status: "fixed", fixedVersion: latest })
-        .where(eq(threads.id, thread.id));
-    } else if (reopens) {
-      await db.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
-    }
     await record(
       asker,
       thread.artifactId,

@@ -1,0 +1,29 @@
+.delivery-rows .grow,
+.delivery-options .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.delivery-rows .li {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.delivery-rows .btn {
+  margin: 0;
+}
+
+.delivery-picker .dim {
+  z-index: 51;
+}
+
+.delivery-picker .sheet {
+  z-index: 52;
+  background: var(--card);
+  backdrop-filter: none;
+}
+
+.delivery-options .tt,
+.delivery-options .ss {
+  display: block;
+}

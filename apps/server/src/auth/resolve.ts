@@ -21,9 +21,8 @@ import {
 } from "./sessions.ts";
 
 /**
- * A connector's token is for the MCP endpoint on the origin it was issued for, and nothing else:
- * "audience-bound" (MCP, authorization). So it can't reach the rest of the API, and one taken from
- * a client can't be replayed against another of this deployment's domains.
+ * OAuth is bound to the MCP audience and its issuing origin. The T3 connector API
+ * also accepts that audience for its connector-only routes.
  */
 async function checkAudience(c: Context, deps: Deps, token: typeof tokens.$inferSelect) {
   const [grant] = token.grantId
@@ -33,7 +32,8 @@ async function checkAudience(c: Context, deps: Deps, token: typeof tokens.$infer
   if (
     !grant ||
     grant.revokedAt ||
-    c.req.path !== MCP_PATH ||
+    (c.req.path !== MCP_PATH &&
+      !/^\/api\/connectors(?:\/[^/]+(?:\/deliveries(?:\/[^/]+)?)?)?$/.test(c.req.path)) ||
     !origin ||
     token.audience !== `${origin}${MCP_PATH}`
   ) {

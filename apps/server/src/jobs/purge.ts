@@ -17,6 +17,7 @@ import {
   boardVersions,
   comments,
   decisions,
+  deliveries,
   editAtoms,
   editAuthors,
   editDocs,
@@ -130,6 +131,7 @@ export async function purgeArtifact(deps: Deps, artifact: ArtifactRow, actorId: 
       versionRows.map((row) => row.id),
     );
     await tx.delete(activity).where(eq(activity.artifactId, artifact.id));
+    await tx.delete(deliveries).where(eq(deliveries.artifactId, artifact.id));
     await tx.delete(artifacts).where(eq(artifacts.id, artifact.id));
 
     const now = clock.now();
