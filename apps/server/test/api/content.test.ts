@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ContentToken } from "@artifacts/schema";
+import { anchorTag } from "../../src/content/anchor-html.ts";
 import { RECHECK_MS } from "../../src/content/app.ts";
 import { claim, contentFor, OWNER, signIn, startTestServer, type TestServer } from "../helpers.ts";
 import { file, hash, makeAccount, published } from "../publish-helper.ts";
@@ -41,6 +42,34 @@ describe("the content host", () => {
     expect(csp).toContain("frame-ancestors http://viewer.test https://art.example.org");
     expect(csp).toContain("sandbox allow-scripts");
     expect(csp).not.toContain("allow-same-origin");
+  });
+
+  test("injects the anchor script into HTML only and serves it with the content headers", async () => {
+    const head = file(
+      "head.html",
+      '<!doctype html><html><head><script>const text = "</head>";</script></head><body>Page</body></html>',
+    );
+    const body = file("body.html", "<!doctype html><body><p>Page</p></body>");
+    const plain = file("plain.txt", "<head></head>", "text/plain");
+    const artifact = await published(t, ownerToken, { slug: "anchors", extra: [head, body, plain] });
+    const content = await contentFor(t, artifact.id, { cookie });
+    const withHead = await content.fetch("head.html");
+    expect(await withHead.text()).toBe(head.body.replace("</script></head>", `</script>${anchorTag}</head>`));
+    expect(withHead.headers.get("content-security-policy")).toContain("script-src http://content.test");
+    expect(withHead.headers.get("cache-control")).toBe("no-store");
+    expect(await (await content.fetch("body.html")).text()).toBe(
+      body.body.replace("<body>", `<body>${anchorTag}`),
+    );
+    expect(await (await content.fetch("plain.txt")).text()).toBe(plain.body);
+
+    const script = await get("http://content.test/", "_a/anchor.js", "script");
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toContain("text/javascript");
+    expect(script.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(script.headers.get("x-content-type-options")).toBe("nosniff");
+    const code = await script.text();
+    expect(code).toContain("anchor.pick");
+    expect(Buffer.byteLength(code)).toBeLessThan(4096);
   });
 
   test("answers byte ranges, which Safari needs for media", async () => {

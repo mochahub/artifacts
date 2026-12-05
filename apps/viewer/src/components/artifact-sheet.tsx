@@ -1,6 +1,6 @@
 import type { Artifact } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Ellipsis, FileText, Folder, History, Images, Scale, Share } from "lucide-preact";
+import { Ellipsis, FileText, Folder, History, Images, MessageCircle, Scale, Share } from "lucide-preact";
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
@@ -21,12 +21,16 @@ export function ArtifactSheet({
   version,
   onClose,
   onChanged,
+  onComment,
+  onComments,
 }: {
   artifact: Artifact;
   current: string;
   version: number;
   onClose(): void;
   onChanged(): void;
+  onComment?(): void;
+  onComments?(): void;
 }) {
   const open = useSignal<Open>("menu");
   const canDecide = artifact.permissions.comment && artifact.permissions.decide !== false && me.value;
@@ -103,6 +107,22 @@ export function ArtifactSheet({
           </>
         ))}
       <div class="group">
+        {onComment && (
+          <button type="button" class="li btn-li" onClick={onComment}>
+            <MessageCircle />
+            <div class="grow">
+              <div class="tt">Comment</div>
+            </div>
+          </button>
+        )}
+        {onComments && (
+          <button type="button" class="li btn-li" onClick={onComments}>
+            <MessageCircle />
+            <div class="grow">
+              <div class="tt">View comments</div>
+            </div>
+          </button>
+        )}
         {artifact.permissions.share && !artifact.archivedAt && (
           <button
             type="button"
