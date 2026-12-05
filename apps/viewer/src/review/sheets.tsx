@@ -1,5 +1,6 @@
 import type { Anchor, Artifact, Comment, Thread } from "@artifacts/schema";
-import { useSignal } from "@preact/signals";
+import { GUEST_NAME_MAX } from "@artifacts/schema/constants";
+import { type Signal, useSignal } from "@preact/signals";
 import { Check, Copy, X } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { message, post } from "../api.ts";
@@ -34,6 +35,25 @@ function useKeyboardInset() {
 
 export type Draft = { pageKey: string; anchor: Anchor | null; where: string; quote?: string };
 
+// A second composer can open before the next artifact poll sees the saved name.
+const namedGuests = new WeakSet<Artifact>();
+function GuestNameField({ name }: { name: Signal<string> }) {
+  return (
+    <label>
+      Your name
+      <input
+        class="field"
+        autocomplete="name"
+        maxLength={GUEST_NAME_MAX}
+        value={name.value}
+        onInput={(e) => {
+          name.value = e.currentTarget.value;
+        }}
+      />
+    </label>
+  );
+}
+
 export function CommentSheet({
   artifact,
   version,
@@ -49,22 +69,27 @@ export function CommentSheet({
 }) {
   useKeyboardInset();
   const body = useSignal("");
+  const name = useSignal("");
+  const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
   const error = useSignal<string | null>(null);
   const busy = useSignal(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (!needsName) field.current?.focus();
+  }, []);
 
   async function submit() {
     busy.value = true;
     try {
-      onPosted(
-        await post<Thread>(`/api/artifacts/${artifact.id}/threads`, {
-          pageKey: draft.pageKey,
-          anchor: draft.anchor,
-          body: body.value,
-          version,
-        }),
-      );
+      const thread = await post<Thread>(`/api/artifacts/${artifact.id}/threads`, {
+        pageKey: draft.pageKey,
+        anchor: draft.anchor,
+        body: body.value,
+        version,
+        guestName: needsName ? name.value : undefined,
+      });
+      if (needsName) namedGuests.add(artifact);
+      onPosted(thread);
       if (me.value && shouldAsk()) askInstall.value = true;
     } catch (failure) {
       error.value = message(failure);
@@ -86,6 +111,7 @@ export function CommentSheet({
         </button>
       </div>
       {draft.quote && <div class="quote">{draft.quote}</div>}
+      {needsName && <GuestNameField name={name} />}
       <textarea
         ref={field}
         aria-label="Comment"
@@ -102,7 +128,7 @@ export function CommentSheet({
         <button
           type="button"
           class="btn mark fit"
-          disabled={busy.value || !body.value.trim()}
+          disabled={busy.value || !body.value.trim() || (needsName && !name.value.trim())}
           onClick={submit}
         >
           Post
@@ -159,6 +185,8 @@ export function ThreadSheet({
 }) {
   useKeyboardInset();
   const reply = useSignal("");
+  const name = useSignal("");
+  const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
   const error = useSignal<string | null>(null);
   const canAct = artifact.permissions.comment;
   // Resolving and reopening are decisions: people only, and not on access a token granted (04).
@@ -175,7 +203,11 @@ export function ThreadSheet({
   }
   const send = () =>
     run(async () => {
-      await post(`/api/threads/${thread.id}/comments`, { body: reply.value });
+      await post(`/api/threads/${thread.id}/comments`, {
+        body: reply.value,
+        guestName: needsName ? name.value : undefined,
+      });
+      if (needsName) namedGuests.add(artifact);
       reply.value = "";
     });
 
@@ -203,6 +235,7 @@ export function ThreadSheet({
         </a>
       )}
       {error.value && <p class="err">{error.value}</p>}
+      {canAct && needsName && <GuestNameField name={name} />}
       {canAct && (
         <div class="replybox">
           <textarea
@@ -214,7 +247,12 @@ export function ThreadSheet({
             }}
           />
           {reply.value.trim() ? (
-            <button type="button" class="btn mark fit" onClick={send}>
+            <button
+              type="button"
+              class="btn mark fit"
+              disabled={needsName && !name.value.trim()}
+              onClick={send}
+            >
               Send
             </button>
           ) : thread.status === "resolved" ? (

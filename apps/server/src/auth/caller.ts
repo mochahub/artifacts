@@ -12,9 +12,22 @@ export type GuestLink = {
   active: boolean;
 };
 
+export function guestCommentLink(links: GuestLink[], artifactId: string) {
+  const eligible = links.filter(
+    (link) => link.active && link.artifactId === artifactId && link.permission === "comment",
+  );
+  return eligible.find((link) => link.name) ?? eligible[0];
+}
+
 /** Who is asking. Every request resolves to exactly one of these (04, "Callers"). */
 export type Caller =
-  | { kind: "person"; person: CallerPerson; sessionId: string; recentAuth: boolean }
+  | {
+      kind: "person";
+      person: CallerPerson;
+      sessionId: string;
+      recentAuth: boolean;
+      sharedGuest?: { id: string; links: GuestLink[] };
+    }
   | { kind: "cliToken"; person: CallerPerson; tokenId: string; scopes: TokenScope[] }
   | {
       kind: "orgToken";

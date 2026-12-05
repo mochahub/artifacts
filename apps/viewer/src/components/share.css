@@ -41,3 +41,82 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.sheet:has(> .share-item) {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.share-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.share-item .share-heading {
+  margin: 8px 0 0;
+}
+
+.share-item .group {
+  background: var(--card);
+}
+
+.share-item .level {
+  max-width: 38%;
+}
+
+.share-item .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.share-item .btn-li .ss {
+  display: block;
+}
+
+.share-link-settings {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.share-link-level,
+.share-link-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.share-link-level {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.share-link-level button {
+  flex: 1;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--sep);
+  border-radius: 8px;
+  color: var(--tx);
+  background: var(--bg);
+  font: inherit;
+}
+
+.share-link-level button[aria-pressed="true"] {
+  border-color: var(--tx2);
+  font-weight: 650;
+}
+
+.share-link-actions > .ink {
+  flex: 1;
+}
+
+.share-url {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

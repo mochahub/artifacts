@@ -1,5 +1,6 @@
 import type { TokenScope } from "@artifacts/schema";
 import type { Caller, CallerPerson } from "./caller.ts";
+import { guestCommentLink } from "./caller.ts";
 
 const SESSION = ["person"] as const;
 const PEOPLE = ["person", "cliToken"] as const;
@@ -233,8 +234,12 @@ export function seesArtifact(caller: Caller, artifact: ArtifactResource): boolea
   if (!hasScope(caller, "read") && caller.kind !== "guest" && caller.kind !== "content") return false;
   switch (caller.kind) {
     case "person":
+      return (
+        effective(caller.person, artifact) !== "none" ||
+        caller.sharedGuest?.links.some((link) => link.active && link.artifactId === artifact.id) === true
+      );
     case "cliToken":
-      return effective(caller.person, artifact, caller.kind === "person") !== "none";
+      return effective(caller.person, artifact, false) !== "none";
     case "orgToken":
       return (
         artifact.visibility === "org" &&
@@ -253,10 +258,18 @@ export function seesArtifact(caller: Caller, artifact: ArtifactResource): boolea
   }
 }
 
-function mayComment(caller: Caller, artifact: ArtifactResource): boolean {
+function mayComment(caller: Caller, artifact: ArtifactResource, allowLink = true): boolean {
   if (caller.kind === "orgToken")
     return caller.projectIds?.includes(artifact.projectId) === true && hasScope(caller, "comment");
-  if (caller.kind === "guest") return activeLink(caller, artifact.id)?.permission === "comment";
+  if (caller.kind === "guest") return guestCommentLink(caller.links, artifact.id) !== undefined;
+  if (
+    allowLink &&
+    caller.kind === "person" &&
+    caller.sharedGuest &&
+    guestCommentLink(caller.sharedGuest.links, artifact.id)
+  ) {
+    return true;
+  }
   if (caller.kind === "content") return caller.caller.canComment;
   const person = personOf(caller);
   if (!person || !hasScope(caller, "comment")) return false;
@@ -357,7 +370,7 @@ function canOnArtifact(caller: Caller, action: Action, artifact: ArtifactResourc
       return (
         writable &&
         caller.kind === "person" &&
-        mayComment(caller, artifact) &&
+        mayComment(caller, artifact, false) &&
         !commentOnlyFromTokenGrant(caller, artifact)
       );
     case "artifact.publish":

@@ -7,7 +7,14 @@ const INFO = "content";
 export type ContentPayload = {
   a: string;
   v: number;
-  c: { kind: "person" | "guest"; id: string; name: string; canComment: boolean; isPublisher: boolean };
+  c: {
+    kind: "person" | "guest";
+    id: string;
+    name: string;
+    canComment: boolean;
+    isPublisher: boolean;
+    sharedGuestId?: string;
+  };
   exp: number;
 };
 

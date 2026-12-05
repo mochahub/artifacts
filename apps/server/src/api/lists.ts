@@ -2,7 +2,7 @@ import type { Artifact, Home, SearchResults } from "@artifacts/schema";
 import { Seen } from "@artifacts/schema";
 import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { heldProjects, type LoadedArtifact, toProject } from "../auth/access.ts";
-import { type Caller, viewerId } from "../auth/caller.ts";
+import { type Caller, guestCommentLink, viewerId } from "../auth/caller.ts";
 import { can, canAfterReauth } from "../auth/can.ts";
 import { containing } from "../db/index.ts";
 import {
@@ -311,6 +311,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
         : null,
       permissions: {
         comment: can(caller, "artifact.comment", resource),
+        guestNeedsName: caller.kind === "guest" && guestCommentLink(caller.links, resource.id)?.name === "",
         decide: can(caller, "artifact.decide", resource),
         manage: can(caller, "artifact.manage", resource),
         share: can(caller, "artifact.share", resource),

@@ -395,6 +395,7 @@ export const Artifact = ArtifactCard.extend({
   decision: Decision.nullable(),
   permissions: z.object({
     comment: z.boolean(),
+    guestNeedsName: z.boolean().optional(),
     /** Approve, request changes or resolve: people only, and not on access a token granted. Absent from older servers. */
     decide: z.boolean().optional(),
     manage: z.boolean(),
@@ -779,6 +780,7 @@ export const Thread = z.object({
 export type Thread = z.infer<typeof Thread>;
 
 export const CreateThread = z.object({
+  guestName: GuestName.shape.name.optional(),
   pageKey: z.string(),
   anchor: Anchor.nullable(),
   body: Body,
@@ -786,6 +788,7 @@ export const CreateThread = z.object({
   agent: AgentName.nullable().optional(),
 });
 export const CreateComment = z.object({
+  guestName: GuestName.shape.name.optional(),
   body: Body,
   marksFixed: z.boolean().optional(),
   agent: AgentName.nullable().optional(),
@@ -1104,16 +1107,21 @@ export const ArtifactAccess = z.object({
       members: z.number().int(),
     }),
   ),
+  spaceTeams: z
+    .array(z.object({ id: Id, slug: z.string(), name: z.string(), permission: ProjectPermission }))
+    .optional(),
   inherited: z.array(
     Person.extend({
       level: Level,
       via: z.enum(["publisher", "role", "grant"]),
       sources: z.array(z.object({ kind: z.enum(["team", "project"]), slug: z.string(), name: z.string() })),
+      fromSpace: z.boolean().optional(),
       capped: z.boolean(),
     }),
   ),
   project: z.object({ slug: z.string(), name: z.string(), restricted: z.boolean() }).nullable(),
   canShareOutside: z.boolean(),
+  linkSharing: z.boolean().optional(),
   links: z.array(z.object({ id: Id, permission: Permission, expiresAt: Time.nullable(), createdAt: Time })),
 });
 export type ArtifactAccess = z.infer<typeof ArtifactAccess>;
