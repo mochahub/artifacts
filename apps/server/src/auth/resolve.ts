@@ -114,7 +114,11 @@ async function byGuest(deps: Deps, org: OrgRow, secret: string): Promise<Caller 
 }
 
 /** A guest's current links. The content port calls this too, to re-check an open frame (04). */
-export async function guestCaller(deps: Deps, org: OrgRow, guestId: string): Promise<Caller> {
+export async function guestCaller(
+  deps: Deps,
+  org: OrgRow,
+  guestId: string,
+): Promise<Extract<Caller, { kind: "guest" }>> {
   const now = deps.clock.now();
   const rows = await deps.db
     .select({ row: guestLinks, link: shareLinks })
@@ -147,7 +151,12 @@ export async function currentCaller(deps: Deps, org: OrgRow, caller: Caller): Pr
       .where(and(eq(sessions.id, caller.sessionId), isNull(people.removedAt)))
       .limit(1);
     if (!row || row.session.expiresAt <= now) return null;
-    return { ...caller, person: personView(row.person) };
+    const shared = caller.sharedGuest && (await guestCaller(deps, org, caller.sharedGuest.id));
+    return {
+      ...caller,
+      person: personView(row.person),
+      sharedGuest: shared ? { id: shared.guestId, links: shared.links } : undefined,
+    };
   }
   if (caller.kind === "cliToken" || caller.kind === "orgToken") {
     const [token] = await deps.db.select().from(tokens).where(eq(tokens.id, caller.tokenId)).limit(1);
@@ -168,12 +177,17 @@ export async function currentCaller(deps: Deps, org: OrgRow, caller: Caller): Pr
 export async function resolveCaller(c: Context, deps: Deps, org: OrgRow): Promise<Caller> {
   const header = c.req.header("authorization");
   if (header?.startsWith("Bearer ")) return byToken(c, deps, org, header.slice(7));
+  const guest = getCookie(c, GUEST_COOKIE);
   const session = getCookie(c, SESSION_COOKIE);
   if (session) {
     const caller = await bySession(c, deps, org, session);
-    if (caller) return caller;
+    if (caller?.kind === "person") {
+      const shared = guest && (await byGuest(deps, org, guest));
+      return shared && shared.kind === "guest"
+        ? { ...caller, sharedGuest: { id: shared.guestId, links: shared.links } }
+        : caller;
+    }
   }
-  const guest = getCookie(c, GUEST_COOKIE);
   if (guest) {
     const caller = await byGuest(deps, org, guest);
     if (caller) return caller;

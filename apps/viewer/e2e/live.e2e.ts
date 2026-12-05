@@ -22,17 +22,17 @@ test("the poll works with no backend; shared counts add up and me stays personal
   await expect(frame.locator("#count-a")).toHaveText("1");
   await expect(page.getByText("Saved for")).toBeVisible();
 
-  // A second person, by a comment link: their own `me`, the same `shared`.
+  // A second person, by a view link: their own `me`, the same `shared`.
   await page.goto(`/demo/${slug}`);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Change general access" }).click();
+  await page.getByRole("button", { name: /^Anyone with the link/ }).click();
   await page.getByRole("button", { name: "Copy link" }).click();
   const url = (await page.getByTestId("share-url").textContent()) as string;
   const context = await stranger(browser);
   const guest = await context.newPage();
   await guest.goto(url);
-  await guest.getByLabel("Your name").fill("Riley");
-  await guest.getByRole("button", { name: "Start reviewing" }).click();
   await expect(guest).toHaveURL(new RegExp(`/demo/${slug}$`));
   await guest.goto(`/demo/${slug}/poll`);
   const theirs = live(guest);

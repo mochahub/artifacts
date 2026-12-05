@@ -138,6 +138,7 @@ export function fileRoutes(routes: Routes, deps: Deps) {
         v: version,
         c: {
           ...who,
+          sharedGuestId: caller.kind === "person" ? caller.sharedGuest?.id : undefined,
           canComment: can(caller, "artifact.comment", resource),
           isPublisher: who.kind === "person" && resource.publisherId === who.id,
         },

@@ -5,17 +5,18 @@ import type {
   PeopleSearch,
   ProjectAccessList,
   ProjectPermission,
-  ShareLinkCreated,
+  ShareLinkState,
   TeamList,
 } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Check, Copy, Eye, Link2Off, MessageCircle, Users, X } from "lucide-preact";
+import { Check, ChevronDown, Copy, Link2, Lock, Users, X } from "lucide-preact";
 import { useEffect } from "preact/hooks";
 import { api, del, post } from "../api.ts";
 import { copy } from "../clipboard.ts";
 import { capitalize, plural } from "../format.ts";
-import { projectHref, teamHref } from "../paths.ts";
+import { artifactHref, projectHref, teamHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
+import { meta } from "../session.ts";
 import { Avatar } from "./cards.tsx";
 import { useAction } from "./reauth.tsx";
 import { Sheet } from "./sheet.tsx";
@@ -184,7 +185,7 @@ function Reason({ row }: { row: Inherited }) {
   );
 }
 
-function InheritedRows({ rows }: { rows: Inherited[] }) {
+function InheritedRows({ rows, space }: { rows: Inherited[]; space?: string }) {
   if (rows.length === 0) return null;
   return (
     <div class="group">
@@ -196,7 +197,15 @@ function InheritedRows({ rows }: { rows: Inherited[] }) {
             <div class="ss">
               {row.role !== "member" ? `${capitalize(row.role)}, ` : ""}
               {row.level !== "none" && LEVELS[row.level]}
-              <Reason row={row} />
+              {space ? (
+                "fromSpace" in row && row.fromSpace ? (
+                  `, from the ${space} space`
+                ) : (
+                  ", from this item"
+                )
+              ) : (
+                <Reason row={row} />
+              )}
             </div>
           </div>
         </div>
@@ -205,7 +214,7 @@ function InheritedRows({ rows }: { rows: Inherited[] }) {
   );
 }
 
-/** One artifact's access (05·1): who has it and why, then links, which are shown once and revoked by row. */
+/** One artifact's people, general access and reusable link. */
 export function ShareSheet({
   artifact,
   onClose,
@@ -215,24 +224,68 @@ export function ShareSheet({
   onClose(): void;
   onChanged(): void;
 }) {
-  const access = usePoll<ArtifactAccess>(`/api/artifacts/${artifact.id}/access`, 60_000);
-  const permission = useSignal<"view" | "comment">("comment");
-  const expires = useSignal<string>("");
+  const path = `/api/artifacts/${artifact.id}`;
+  const access = usePoll<ArtifactAccess>(`${path}/access`, 60_000);
+  const links = usePoll<ShareLinkState>(`${path}/link`, 60_000);
   const url = useSignal<string | null>(null);
   const adding = useSignal<Level>("comment");
+  const choosing = useSignal(false);
+  const resetting = useSignal(false);
+  const busy = useSignal(false);
   const action = useAction({ after: access.refresh });
   const { run, error } = action;
   const data = access.data.value;
-  // The sheet's own answer: the page's copy comes from a poll, and an older one can land after this.
   const visibility = useSignal(artifact.visibility);
-  const createLink = () =>
-    run(async () => {
-      const made = await post<ShareLinkCreated>(`/api/artifacts/${artifact.id}/links`, {
-        permission: permission.value,
-        expiresIn: expires.value || null,
-      });
-      url.value = made.url;
-      copy(made.url);
+  const link = links.data.value?.link;
+  const general = link ? "link" : visibility.value;
+  const org = meta.value?.orgName;
+  const orgLabel = data?.project?.restricted
+    ? `People in the ${data.project.name} space`
+    : org
+      ? `Everyone at ${org}`
+      : "Everyone in the organization";
+  const options = [
+    { value: "me", label: "Only people added", note: "People with access can open it.", Icon: Lock },
+    { value: "org", label: orgLabel, note: "Sign-in required.", Icon: Users },
+    {
+      value: "link",
+      label: "Anyone with the link",
+      note: "Guests give a name when they comment.",
+      Icon: Link2,
+    },
+  ] as const;
+  const selected = options.find((option) => option.value === general) ?? options[0];
+  const SelectedIcon = selected.Icon;
+  type Expires = "1d" | "7d" | "30d" | null;
+  const changeLink = (work: () => Promise<void>) => {
+    if (busy.value) return;
+    busy.value = true;
+    void run(async () => {
+      try {
+        await work();
+      } finally {
+        url.value = null;
+        await links.refresh();
+        busy.value = false;
+      }
+    });
+  };
+  const saveLink = (permission: "view" | "comment", expiresIn?: Expires) =>
+    api(`${path}/link`, { method: "PUT", json: { permission, expiresIn } });
+  const changeGeneral = (value: typeof general) =>
+    changeLink(async () => {
+      if (value !== general) {
+        if (value === "link") await saveLink("view");
+        else {
+          if (visibility.value !== value) {
+            await api(path, { method: "PATCH", json: { visibility: value } });
+            visibility.value = value;
+            onChanged();
+          }
+          if (link) await del(`${path}/link`);
+        }
+      }
+      choosing.value = false;
     });
   const setPerson = (email: string, level: Level) =>
     run(async () => {
@@ -258,181 +311,289 @@ export function ShareSheet({
 
   return (
     <Sheet title={`Share ${artifact.title}`} onClose={onClose}>
-      <span class="gh">Who has access</span>
-      <div class="seg">
-        {(["org", "me"] as const).map((value) => (
-          <button
-            type="button"
-            key={value}
-            aria-pressed={visibility.value === value}
-            onClick={() =>
-              run(async () => {
-                await api(`/api/artifacts/${artifact.id}`, { method: "PATCH", json: { visibility: value } });
-                visibility.value = value;
-                onChanged();
-              })
+      <div class="share-item">
+        <div class="addrow">
+          <Picker
+            skip={[...(data?.people ?? []), ...(data?.teams ?? [])].map((row) => row.id)}
+            onPick={(choice) =>
+              choice.kind === "team"
+                ? setTeam(choice.id, adding.value)
+                : setPerson(choice.email, adding.value)
             }
-          >
-            {value === "me" ? "Only people added" : restricted ? "Project" : "Org"}
-          </button>
-        ))}
-      </div>
-      <div class="addrow">
-        <Picker
-          skip={[...(data?.people ?? []), ...(data?.teams ?? [])].map((row) => row.id)}
-          onPick={(choice) =>
-            choice.kind === "team" ? setTeam(choice.id, adding.value) : setPerson(choice.email, adding.value)
-          }
-          onEmail={outside ? (email) => setPerson(email, adding.value) : undefined}
-          placeholder={outside ? undefined : "Add a person or team"}
-        />
-        <LevelSelect
-          value={adding.value}
-          levels={levels}
-          label="Level for who you add"
-          onChange={(level) => {
-            adding.value = level;
-          }}
-        />
-      </div>
-      {((data?.teams.length ?? 0) > 0 || (data?.people.length ?? 0) > 0) && (
-        <div class="group">
-          {data?.teams.map((team) => (
-            <div class="li" key={team.id}>
-              <Users />
-              <div class="grow">
-                <div class="tt">
-                  <a href={teamHref(team.slug)}>{team.name}</a>
-                </div>
-                <div class="ss">
-                  {plural(team.members, "person", "people")}
-                  {team.viaToken && ", added by an agent"}
-                </div>
-                {team.viaToken && (
-                  <button type="button" class="linkish" onClick={() => setTeam(team.id, team.permission)}>
-                    Confirm so they can approve
-                  </button>
-                )}
-              </div>
-              <LevelSelect
-                value={team.permission}
-                levels={levels}
-                label={`Level for ${team.name}`}
-                onChange={(level) => setTeam(team.id, level)}
-              />
-              <button
-                type="button"
-                class="icon-btn"
-                aria-label={`Remove ${team.name}`}
-                onClick={() => run(() => del(`/api/artifacts/${artifact.id}/teams/${team.id}`))}
-              >
-                <X />
-              </button>
-            </div>
-          ))}
-          {data?.people.map((person) => (
-            <div class="li" key={person.id}>
-              <Avatar name={person.name} />
-              <div class="grow">
-                <div class="tt">{person.name}</div>
-                {person.role !== "member" && <div class="ss">{capitalize(person.role)}</div>}
-              </div>
-              <LevelSelect
-                value={person.permission}
-                levels={person.role === "outside" ? ["view", "comment"] : levels}
-                label={`Level for ${person.name}`}
-                onChange={(level) => setPerson(person.email, level)}
-              />
-              <button
-                type="button"
-                class="icon-btn"
-                aria-label={`Remove ${person.name}`}
-                onClick={() => run(() => del(`/api/artifacts/${artifact.id}/access/${person.id}`))}
-              >
-                <X />
-              </button>
-            </div>
-          ))}
+            onEmail={outside ? (email) => setPerson(email, adding.value) : undefined}
+            placeholder={outside ? "Add people, teams or an email" : "Add people or teams"}
+          />
+          <LevelSelect
+            value={adding.value}
+            levels={levels}
+            label="Level for who you add"
+            onChange={(level) => {
+              adding.value = level;
+            }}
+          />
         </div>
-      )}
-      <InheritedRows rows={data?.inherited ?? []} />
-      {error.value && <p class="err">{error.value}</p>}
-      {restricted && !outside && (
-        <p class="fn">
-          {data?.project?.name} is restricted, so only its managers can make links or invite outside people.
-        </p>
-      )}
-      {outside && <span class="gh">Anyone with the link</span>}
-      {outside && (
+        <h3 class="gh share-heading">People with access</h3>
+        {((data?.teams.length ?? 0) > 0 || (data?.people.length ?? 0) > 0) && (
+          <div class="group">
+            {data?.teams.map((team) => (
+              <div class="li" key={team.id}>
+                <Users />
+                <div class="grow">
+                  <div class="tt">
+                    <a href={teamHref(team.slug)}>{team.name}</a>
+                  </div>
+                  <div class="ss">
+                    {plural(team.members, "person", "people")}, from this item
+                    {team.viaToken && ", added by an agent"}
+                  </div>
+                  {team.viaToken && (
+                    <button type="button" class="linkish" onClick={() => setTeam(team.id, team.permission)}>
+                      Confirm so they can approve
+                    </button>
+                  )}
+                </div>
+                <LevelSelect
+                  value={team.permission}
+                  levels={levels}
+                  label={`Level for ${team.name}`}
+                  onChange={(level) => setTeam(team.id, level)}
+                />
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label={`Remove ${team.name}`}
+                  onClick={() => run(() => del(`/api/artifacts/${artifact.id}/teams/${team.id}`))}
+                >
+                  <X />
+                </button>
+              </div>
+            ))}
+            {data?.people.map((person) => (
+              <div class="li" key={person.id}>
+                <Avatar name={person.name} />
+                <div class="grow">
+                  <div class="tt">{person.name}</div>
+                  <div class="ss">From this item</div>
+                </div>
+                <LevelSelect
+                  value={person.permission}
+                  levels={person.role === "outside" ? ["view", "comment"] : levels}
+                  label={`Level for ${person.name}`}
+                  onChange={(level) => setPerson(person.email, level)}
+                />
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label={`Remove ${person.name}`}
+                  onClick={() => run(() => del(`/api/artifacts/${artifact.id}/access/${person.id}`))}
+                >
+                  <X />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {data?.spaceTeams && data.spaceTeams.length > 0 && (
+          <div class="group">
+            {data.spaceTeams.map((team) => (
+              <div class="li" key={team.id}>
+                <Users />
+                <div class="grow">
+                  <div class="tt">
+                    <a href={teamHref(team.slug)}>{team.name}</a>
+                  </div>
+                  <div class="ss">From the {data.project?.name ?? artifact.project} space</div>
+                </div>
+                <span class="ss">{LEVELS[team.permission]}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <InheritedRows rows={data?.inherited ?? []} space={data?.project?.name ?? artifact.project} />
+        <h3 class="gh share-heading">General access</h3>
         <div class="group">
-          {(["view", "comment"] as const).map((value) => (
+          {choosing.value ? (
+            options.map(({ value, label, note, Icon }) => (
+              <button
+                type="button"
+                class="li btn-li"
+                key={value}
+                disabled={busy.value || (value === "link" && (!outside || data?.linkSharing === false))}
+                aria-pressed={general === value}
+                onClick={() => changeGeneral(value)}
+              >
+                <Icon />
+                <span class="grow">
+                  <span class="tt">{label}</span>
+                  <span class="ss">{note}</span>
+                </span>
+                {general === value && <Check />}
+              </button>
+            ))
+          ) : (
             <button
               type="button"
               class="li btn-li"
-              key={value}
+              aria-label="Change general access"
+              aria-expanded={choosing.value}
+              disabled={!data || !links.data.value || busy.value}
               onClick={() => {
-                permission.value = value;
+                choosing.value = true;
               }}
             >
-              {value === "view" ? <Eye /> : <MessageCircle />}
-              <div class="grow">
-                <div class="tt">{value === "view" ? "View" : "View and comment"}</div>
-              </div>
-              {permission.value === value && <Check />}
+              <SelectedIcon />
+              <span class="grow">
+                <span class="tt">{selected.label}</span>
+                <span class="ss">{selected.note}</span>
+              </span>
+              <ChevronDown />
             </button>
-          ))}
+          )}
+          {link && !choosing.value && (
+            <div class="share-link-settings">
+              <fieldset class="share-link-level" aria-label="Link permission">
+                {(["view", "comment"] as const).map((permission) => (
+                  <button
+                    type="button"
+                    key={permission}
+                    disabled={busy.value}
+                    aria-pressed={link.permission === permission}
+                    onClick={() => {
+                      if (link.permission !== permission)
+                        changeLink(async () => {
+                          await saveLink(permission);
+                        });
+                    }}
+                  >
+                    {LEVELS[permission]}
+                  </button>
+                ))}
+              </fieldset>
+              <select
+                class="field"
+                aria-label="Link expiry"
+                disabled={busy.value}
+                value={link.expiresAt ? "current" : ""}
+                onChange={(e) => {
+                  const expires = (e.currentTarget.value || null) as Expires;
+                  changeLink(async () => {
+                    await saveLink(link.permission, expires);
+                  });
+                }}
+              >
+                {link.expiresAt && (
+                  <option value="current" disabled>
+                    Expires {new Date(link.expiresAt).toLocaleDateString()}
+                  </option>
+                )}
+                <option value="">Never expires</option>
+                <option value="1d">Expires in 1 day</option>
+                <option value="7d">Expires in 7 days</option>
+                <option value="30d">Expires in 30 days</option>
+              </select>
+            </div>
+          )}
         </div>
-      )}
-      {outside && (
-        <select
-          class="field"
-          aria-label="Expires"
-          value={expires.value}
-          onChange={(e) => {
-            expires.value = e.currentTarget.value;
-          }}
-        >
-          <option value="">Never expires</option>
-          <option value="1d">Expires in 1 day</option>
-          <option value="7d">Expires in 7 days</option>
-          <option value="30d">Expires in 30 days</option>
-        </select>
-      )}
-      {outside && (
-        <button type="button" class="btn ink" onClick={createLink}>
-          <Copy />
-          Copy link
-        </button>
-      )}
-      {url.value && (
-        <div class="card" style="padding:10px 14px">
-          <div class="mono" style="font-size:14px;overflow-wrap:anywhere" data-testid="share-url">
-            {url.value}
-          </div>
-        </div>
-      )}
-      {(data?.links.length ?? 0) > 0 && (
-        <div class="group">
-          {data?.links.map((link) => (
-            <div class="li" key={link.id}>
-              <div class="grow">
-                <div class="tt">{link.permission === "view" ? "View link" : "Comment link"}</div>
-                <div class="ss">
-                  {link.expiresAt ? `Until ${new Date(link.expiresAt).toLocaleDateString()}` : "No expiry"}
-                </div>
-              </div>
+        {restricted && !outside && (
+          <p class="fn">Only managers of this space can make links or invite outside people.</p>
+        )}
+        {data?.linkSharing === false && <p class="fn">Link sharing is turned off for this organization.</p>}
+        {(error.value || links.error.value || access.error.value) && (
+          <p class="err">{error.value ?? links.error.value?.message ?? access.error.value?.message}</p>
+        )}
+        {resetting.value ? (
+          <>
+            <p class="fn">Reset this link? The old link will stop working.</p>
+            <div class="share-link-actions">
               <button
                 type="button"
-                class="icon-btn"
-                aria-label="Revoke this link"
-                onClick={() => run(() => del(`/api/artifacts/${artifact.id}/links/${link.id}`))}
+                class="btn soft"
+                disabled={busy.value}
+                onClick={() => {
+                  resetting.value = false;
+                }}
               >
-                <Link2Off />
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn ink"
+                disabled={busy.value}
+                onClick={() =>
+                  changeLink(async () => {
+                    await post(`${path}/link/reset`);
+                    resetting.value = false;
+                  })
+                }
+              >
+                Reset link
               </button>
             </div>
-          ))}
-        </div>
-      )}
+          </>
+        ) : (
+          <div class="share-link-actions">
+            <button
+              type="button"
+              class="btn ink"
+              disabled={!links.data.value || busy.value}
+              onClick={() => {
+                const href = link?.url ?? new URL(artifactHref(artifact), location.origin).href;
+                url.value = href;
+                copy(href);
+              }}
+            >
+              <Copy />
+              Copy link
+            </button>
+            {link && (
+              <button
+                type="button"
+                class="btn soft"
+                disabled={busy.value}
+                onClick={() => {
+                  resetting.value = true;
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
+        {url.value && (
+          <p class="mono share-url" data-testid="share-url">
+            {url.value}
+          </p>
+        )}
+        {(links.data.value?.legacy.length ?? 0) > 0 && (
+          <>
+            <h3 class="gh share-heading">Older links</h3>
+            <div class="group">
+              {links.data.value?.legacy.map((old) => (
+                <div class="li" key={old.id}>
+                  <div class="grow">
+                    <div class="tt">{old.permission === "view" ? "View link" : "Comment link"}</div>
+                    <div class="ss">
+                      {old.expiresAt ? `Until ${new Date(old.expiresAt).toLocaleDateString()}` : "No expiry"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn soft fit"
+                    disabled={busy.value}
+                    onClick={() =>
+                      changeLink(async () => {
+                        await del(`${path}/links/${old.id}`);
+                      })
+                    }
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
       {action.sheet}
     </Sheet>
   );

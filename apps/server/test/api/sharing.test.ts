@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { ShareLinkState } from "@artifacts/schema";
+import { and, eq } from "drizzle-orm";
 import { RECHECK_MS } from "../../src/content/app.ts";
+import { shareLinks } from "../../src/db/schema.ts";
 import {
   acceptInvite,
   claim,
@@ -231,6 +234,177 @@ describe("sharing", () => {
     });
   });
 
+  test("primary link is encrypted and copied back unchanged while settings change", async () => {
+    const route = `/api/artifacts/${id}/link`;
+    const get = async () => json<ShareLinkState>(await t.api(route, { bearer: token }));
+    const legacy = await link("view");
+    expect(await get()).toMatchObject({ link: null, legacy: [{ id: legacy.link.id }] });
+    const put = (permission: "view" | "comment", expiresIn?: "7d") =>
+      t.api(route, { method: "PUT", bearer: token, json: { permission, expiresIn } });
+    const [first, concurrent] = await Promise.all([put("view", "7d"), put("view", "7d")]);
+    expect(first.status).toBe(200);
+    expect(concurrent.status).toBe(200);
+    const { link: created } = await json<ShareLinkState>(first);
+    if (!created) throw new Error("Expected a primary link");
+    expect((await json<ShareLinkState>(concurrent)).link?.url).toBe(created.url);
+    const secret = secretOf(created.url);
+    const [stored] = await t.server.db
+      .select()
+      .from(shareLinks)
+      .where(and(eq(shareLinks.artifactId, id), eq(shareLinks.primary, true)));
+    expect(stored?.tokenEnc).toBeTruthy();
+    expect(stored?.tokenEnc).not.toContain(secret);
+    expect(stored?.tokenHash).not.toBe(secret);
+    expect((await get()).link).toEqual(created);
+    expect((await json<ShareLinkState>(await put("comment"))).link).toEqual({
+      ...created,
+      permission: "comment",
+    });
+
+    const reset = await t.api(`${route}/reset`, { method: "POST", bearer: token });
+    expect(reset.status).toBe(200);
+    const { link: replacement } = await json<ShareLinkState>(reset);
+    if (!replacement) throw new Error("Expected a replacement link");
+    expect(replacement.url).not.toBe(created.url);
+    expect(replacement.permission).toBe("comment");
+    expect(replacement.expiresAt).toBe(created.expiresAt);
+    expect((await t.api(`/api/s/${secret}`)).status).toBe(410);
+    expect((await t.api(`/api/s/${secretOf(legacy.url)}`)).status).toBe(200);
+    expect((await get()).legacy[0]).not.toHaveProperty("url");
+    expect((await t.api(route, { method: "DELETE", bearer: token })).status).toBe(200);
+    expect((await get()).link).toBeNull();
+    expect((await t.api(`/api/s/${secretOf(replacement.url)}`)).status).toBe(410);
+  });
+
+  test("a restricted space hides primary URLs from a publisher without space management", async () => {
+    const member = await makeAccount(t, orgId, "member");
+    const project = "restricted-primary-links";
+    const item = await published(t, member.token, { project, slug: "item" });
+    const route = `/api/artifacts/${item.id}/link`;
+    expect(
+      (
+        await t.api(`/api/projects/${project}/access`, {
+          method: "PATCH",
+          cookie: member.cookie,
+          json: { restricted: true },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await t.api(`/api/projects/${project}/access/person:${member.id}`, {
+          method: "DELETE",
+          cookie: owner,
+        })
+      ).status,
+    ).toBe(200);
+    const save = (cookie: string) =>
+      t.api(route, {
+        method: "PUT",
+        cookie,
+        json: { permission: "view" },
+      });
+    expect((await save(member.cookie)).status).toBe(403);
+    expect((await save(owner)).status).toBe(200);
+    expect(await json(await t.api(route, { cookie: member.cookie }))).toEqual({ link: null, legacy: [] });
+    expect((await t.api(`${route}/reset`, { method: "POST", cookie: member.cookie })).status).toBe(403);
+  });
+
+  test("an expired primary link can be replaced", async () => {
+    const route = `/api/artifacts/${other}/link`;
+    const put = async (expiresIn: "1d" | null) =>
+      json<ShareLinkState>(
+        await t.api(route, { method: "PUT", bearer: token, json: { permission: "view", expiresIn } }),
+      );
+    const { link: previous } = await put("1d");
+    if (!previous) throw new Error("Expected a primary link");
+    const oldToken = secretOf(previous.url);
+    t.clock.advance(25 * 3600_000);
+    expect((await json<ShareLinkState>(await t.api(route, { bearer: token }))).link).toBeNull();
+    expect((await t.api(`/api/s/${oldToken}`)).status).toBe(410);
+    const { link: replacement } = await put(null);
+    expect(replacement?.url).not.toBe(previous?.url);
+    expect(replacement?.expiresAt).toBeNull();
+    expect((await t.api(`/api/s/${oldToken}`)).status).toBe(410);
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+
+  test("guests can open a link without a name and give it on their first reply or comment", async () => {
+    const route = `/api/artifacts/${id}/link`;
+    const { link: primary } = await json<ShareLinkState>(
+      await t.api(route, {
+        method: "PUT",
+        bearer: token,
+        json: { permission: "view" },
+      }),
+    );
+    if (!primary) throw new Error("Expected a primary link");
+    const landing = `/api/s/${secretOf(primary.url)}/guest`;
+    const first = await t.api(landing, { method: "POST", json: {} });
+    expect(first.status).toBe(200);
+    expect(await json(first)).toMatchObject({ artifact: { id } });
+    const cookie = cookieOf(first);
+    const threads = `/api/artifacts/${id}/threads`;
+    const detail = () => t.api(`/api/artifacts/${id}`, { cookie });
+    const send = (guestName?: string) =>
+      t.api(threads, {
+        method: "POST",
+        cookie,
+        json: { pageKey: "plan", anchor: null, body: "From a guest", version: 1, guestName },
+      });
+    const anonymousGuest = await json(await detail());
+    expect(anonymousGuest).toMatchObject({ permissions: { comment: false } });
+    expect((await send()).status).toBe(403);
+    await t.api(route, { method: "PUT", bearer: token, json: { permission: "comment" } });
+    expect(await json(await detail())).toMatchObject({ permissions: { guestNeedsName: true } });
+    expect((await send()).status).toBe(400);
+
+    const created = await json<{ id: string; author: unknown }>(await send("  Riley  "));
+    expect(created.author).toEqual({ kind: "guest", name: "Riley" });
+    expect((await send()).status).toBe(200);
+    const nextGuest = cookieOf(await t.api(landing, { method: "POST", json: {} }));
+    const reply = (guestName?: string) =>
+      t.api(`/api/threads/${created.id}/comments`, {
+        method: "POST",
+        cookie: nextGuest,
+        json: { body: "First reply", guestName },
+      });
+    expect((await reply()).status).toBe(400);
+    expect(await json(await reply("Sam"))).toMatchObject({ author: { kind: "guest", name: "Sam" } });
+    const reopened = cookieOf(await t.api(landing, { method: "POST", cookie, json: {} }));
+    expect(reopened).toBe(cookie);
+    expect(await json(await detail())).toMatchObject({ permissions: { guestNeedsName: false } });
+
+    const member = await makeAccount(t, orgId, "member");
+    expect((await t.api(`/api/artifacts/${id}`, { cookie: member.cookie })).status).toBe(404);
+    const memberLink = cookieOf(await t.api(landing, { method: "POST", cookie: member.cookie, json: {} }));
+    const session = `${member.cookie}; ${memberLink}`;
+    expect(await json(await t.api(`/api/artifacts/${id}`, { cookie: session }))).toMatchObject({
+      permissions: { comment: true, decide: false, guestNeedsName: false },
+    });
+    expect((await t.api("/api/me", { cookie: session })).status).toBe(200);
+    expect(
+      await json(
+        await t.api(threads, {
+          method: "POST",
+          cookie: session,
+          json: { pageKey: "plan", anchor: null, body: "From a member", version: 1 },
+        }),
+      ),
+    ).toMatchObject({ author: { kind: "person" } });
+    const frame = await contentFor(t, id, { cookie: session });
+    expect((await frame.fetch("index.html")).status).toBe(200);
+    await t.api(route, { method: "PUT", bearer: token, json: { permission: "view" } });
+    expect(
+      await json(await t.api(`/api/artifacts/${id}`, { cookie: `${owner}; ${memberLink}` })),
+    ).toMatchObject({
+      permissions: { comment: true, manage: true },
+    });
+    await t.api(route, { method: "DELETE", bearer: token });
+    t.clock.advance(RECHECK_MS + 1);
+    expect((await frame.fetch("index.html")).status).toBe(404);
+  });
+
   test("a guest on a comment link: preview, name, read, comment", async () => {
     const { url } = await link("comment");
     const preview = (await (await t.api(`/api/s/${secretOf(url)}`)).json()) as Record<string, unknown>;
@@ -318,6 +492,15 @@ describe("sharing", () => {
       json: { permission: "view" },
     });
     expect(refused.status).toBe(403);
+    expect(
+      (
+        await t.api(`/api/artifacts/${id}/link`, {
+          method: "PUT",
+          bearer: token,
+          json: { permission: "view" },
+        })
+      ).status,
+    ).toBe(403);
     await t.api("/api/org", { method: "PATCH", cookie: owner, json: { settings: { linkSharing: true } } });
     const { url } = await link("view");
     const cookie = await guestOn(url);

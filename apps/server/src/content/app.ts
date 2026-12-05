@@ -130,11 +130,15 @@ export function createContentApp(deps: Deps) {
       .where(and(eq(people.id, payload.c.id), isNull(people.removedAt)))
       .limit(1);
     if (!person) return null;
+    const org = payload.c.sharedGuestId ? await findOrg(db) : null;
+    const shared =
+      org && payload.c.sharedGuestId ? await guestCaller(deps, org, payload.c.sharedGuestId) : null;
     return {
       kind: "person",
       sessionId: "",
       recentAuth: false,
       person: personView(person),
+      sharedGuest: shared ? { id: shared.guestId, links: shared.links } : undefined,
     };
   }
 
