@@ -1,0 +1,15 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "data",
+  "summary": "A snapshot of request volume over time and by team.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "whiteboard",
+  "summary": "A canvas prompt and commands for starting a native whiteboard.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "canvas",
+      "boards": [
+        {
+          "id": "start",
+          "title": "Start a board",
+          "src": "index.html"
+        }
+      ],
+      "styles": [
+        "vendor/artifacts-kit/tokens.css",
+        "style.css"
+      ]
+    }
+  ]
+}

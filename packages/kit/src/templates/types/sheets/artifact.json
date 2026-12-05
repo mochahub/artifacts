@@ -1,0 +1,15 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "sheets",
+  "summary": "A shared 20-row intake table with editable cells.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
+    }
+  ]
+}

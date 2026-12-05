@@ -1,0 +1,15 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "slides",
+  "summary": "Three slides about reducing the wait for intake reviews.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
+    }
+  ]
+}

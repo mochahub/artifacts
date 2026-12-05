@@ -1,0 +1,63 @@
+body {
+  background: var(--art-card);
+}
+main {
+  padding: 32px clamp(16px, 5vw, 72px) 88px;
+}
+h1 {
+  margin: 0;
+  font: 500 34px / 1.12 var(--art-serif);
+}
+header p, .source {
+  color: var(--art-tx2);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 12px;
+  margin-block: 24px 32px;
+}
+.stats div {
+  background: var(--art-bg);
+  padding: 12px;
+}
+dt, .source {
+  font-size: 14px;
+}
+dd {
+  margin: 4px 0 0;
+  font-size: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+figure {
+  margin: 0;
+  border-top: 1px solid var(--art-sep);
+  padding-block: 12px;
+}
+figcaption {
+  font-weight: 650;
+}
+svg {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  font: 13px var(--art-ui);
+  font-variant-numeric: tabular-nums;
+  fill: currentColor;
+}
+.guide {
+  stroke: var(--art-sep);
+}
+@media (max-width: 700px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

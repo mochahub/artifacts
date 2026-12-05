@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { TEMPLATES } from "@artifacts/kit/templates";
+import { TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
 import type { TestServer } from "../../../apps/server/test/helpers.ts";
 import { cli, cliJson, hostedServer, sandbox, versionOf } from "./sandbox.ts";
 
@@ -16,7 +16,7 @@ const walk = (dir: string): string[] =>
   });
 
 test("the embedded templates are every file in the kit's folders", () => {
-  expect(NAMES.sort()).toEqual(readdirSync(kit).sort());
+  expect([...NAMES, "types"].sort()).toEqual(readdirSync(kit).sort());
   for (const name of NAMES) {
     const onDisk = walk(join(kit, name)).map((path) => relative(join(kit, name), path).replace(/\.txt$/, ""));
     expect(
@@ -27,9 +27,20 @@ test("the embedded templates are every file in the kit's folders", () => {
   }
 });
 
+test("the embedded type starters are every file in the kit's type folders", () => {
+  const typeRoot = join(kit, "types");
+  expect(Object.keys(TYPE_STARTERS).sort()).toEqual(readdirSync(typeRoot).sort());
+  for (const [type, files] of Object.entries(TYPE_STARTERS)) {
+    const folder = join(typeRoot, type);
+    const onDisk = walk(folder).map((path) => relative(folder, path));
+    expect(Object.keys(files).sort()).toEqual(onDisk.sort());
+    expect(JSON.parse(files["artifact.json"]).type).toBe(type);
+  }
+});
+
 test("each template's text carries none of the forbidden patterns", () => {
-  for (const name of NAMES) {
-    for (const [path, body] of Object.entries(TEMPLATES[name] as Record<string, string>)) {
+  for (const files of [...Object.values(TEMPLATES), ...Object.values(TYPE_STARTERS)]) {
+    for (const [path, body] of Object.entries(files)) {
       expect(`${path}: ${/\sborder-left\s*:|backdrop-filter|linear-gradient\([^)]*#|\s·\s/.test(body)}`).toBe(
         `${path}: false`,
       );

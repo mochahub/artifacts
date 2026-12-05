@@ -15,6 +15,14 @@ import templatesResearchReport from "./references/templates/research-report.md" 
 import templatesRfc from "./references/templates/rfc.md" with { type: "text" };
 import templatesWeeklyStatus from "./references/templates/weekly-status.md" with { type: "text" };
 import theme from "./references/theme.md" with { type: "text" };
+import typeData from "./references/types/data.md" with { type: "text" };
+import typeDesign from "./references/types/design.md" with { type: "text" };
+import typeDocs from "./references/types/docs.md" with { type: "text" };
+import typesLicense from "./references/types/LICENSE-anthropic-skills.txt" with { type: "text" };
+import typesNotice from "./references/types/NOTICE.md" with { type: "text" };
+import typeSheets from "./references/types/sheets.md" with { type: "text" };
+import typeSlides from "./references/types/slides.md" with { type: "text" };
+import typeWhiteboard from "./references/types/whiteboard.md" with { type: "text" };
 import wiki from "./references/wiki.md" with { type: "text" };
 import writing from "./references/writing.md" with { type: "text" };
 import skill from "./SKILL.md" with { type: "text" };
@@ -37,6 +45,14 @@ export const SKILL_FILES: Record<string, string> = {
   "references/templates/rfc.md": templatesRfc,
   "references/templates/weekly-status.md": templatesWeeklyStatus,
   "references/theme.md": theme,
+  "references/types/data.md": typeData,
+  "references/types/design.md": typeDesign,
+  "references/types/docs.md": typeDocs,
+  "references/types/sheets.md": typeSheets,
+  "references/types/slides.md": typeSlides,
+  "references/types/whiteboard.md": typeWhiteboard,
+  "references/types/LICENSE-anthropic-skills.txt": typesLicense,
+  "references/types/NOTICE.md": typesNotice,
   "references/writing.md": writing,
   "references/wiki.md": wiki,
 };

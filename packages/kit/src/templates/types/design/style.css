@@ -1,0 +1,67 @@
+body {
+  background: var(--art-bg);
+}
+main {
+  padding: 28px clamp(16px, 5vw, 72px) 88px;
+}
+h1 {
+  margin: 0 0 24px;
+  font: 500 36px / 1.14 var(--art-serif);
+}
+.screens {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 393px));
+  gap: 28px;
+}
+figure {
+  margin: 0;
+}
+.device {
+  container-type: inline-size;
+}
+a-phone {
+  display: block;
+  zoom: calc(100cqw / 393px);
+}
+figcaption {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.screen {
+  height: 100%;
+  padding-inline: 24px;
+  background: #f3f4f0;
+  color: #19221d;
+}
+h2 {
+  margin: 36px 0 18px;
+  font-size: 30px;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 6px 0 18px;
+  border: 1px solid #c8d1c8;
+  background: #fff;
+  padding: 12px;
+}
+.mock-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 50px;
+  padding-inline: 14px;
+  border-radius: 6px;
+  background: #264838;
+  color: #fff;
+}
+.receipt {
+  border-top: 1px solid #c8d1c8;
+  padding-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .screens {
+    grid-template-columns: minmax(0, 393px);
+  }
+}
