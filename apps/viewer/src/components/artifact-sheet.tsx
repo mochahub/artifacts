@@ -1,15 +1,27 @@
 import type { Artifact } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Ellipsis, FileText, Folder, History, Images, MessageCircle, Scale, Share } from "lucide-preact";
+import {
+  Ellipsis,
+  FileText,
+  Folder,
+  History,
+  Images,
+  Info,
+  MessageCircle,
+  Scale,
+  Share,
+} from "lucide-preact";
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
+import { DeliveryRows } from "./deliveries.tsx";
+import { DetailsRows } from "./details.tsx";
 import { ArtifactMenu } from "./manage.tsx";
 import { ShareSheet } from "./share.tsx";
 import { Sheet } from "./sheet.tsx";
 import { VersionSheet } from "./version-sheet.tsx";
 
-type Open = "menu" | "share" | "decide" | "versions" | "more";
+type Open = "menu" | "share" | "decide" | "versions" | "more" | "details";
 
 /**
  * Everything around an artifact, in one sheet opened from its page: the other pages, share, decide,
@@ -40,6 +52,12 @@ export function ArtifactSheet({
   if (open.value === "share") return <ShareSheet artifact={artifact} onClose={back} onChanged={onChanged} />;
   if (open.value === "decide") return <DecideSheet artifact={artifact} onClose={back} onDone={onChanged} />;
   if (open.value === "versions") return <VersionSheet artifact={artifact} onClose={back} />;
+  if (open.value === "details")
+    return (
+      <Sheet title="Details" onClose={back}>
+        <DetailsRows artifact={artifact} onChanged={onChanged} />
+      </Sheet>
+    );
   if (open.value === "more")
     return (
       <ArtifactMenu
@@ -106,6 +124,7 @@ export function ArtifactSheet({
             </div>
           </>
         ))}
+      <DeliveryRows artifact={artifact} />
       <div class="group">
         {onComment && (
           <button type="button" class="li btn-li" onClick={onComment}>
@@ -161,6 +180,18 @@ export function ArtifactSheet({
           <History />
           <div class="grow">
             <div class="tt">Version history</div>
+          </div>
+        </button>
+        <button
+          type="button"
+          class="li btn-li"
+          onClick={() => {
+            open.value = "details";
+          }}
+        >
+          <Info />
+          <div class="grow">
+            <div class="tt">Details</div>
           </div>
         </button>
         <a class="li" href={projectHref(artifact.project)} onClick={onClose}>
