@@ -882,7 +882,6 @@ export const LibraryCard = z.object({
   project: z.string(),
   slug: z.string(),
   title: z.string(),
-  type: z.enum(ARTIFACT_TYPES).nullable().optional(),
   summary: z.string(),
   tags: z.array(z.string()),
   status: ArtifactStatus.shape.kind,
