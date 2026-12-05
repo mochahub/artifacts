@@ -42,6 +42,7 @@
 
 - `files` holds at most 20 entries `{ path, base64, contentType }`, at most 5 MB in total, and paths are relative.
 - The server makes a version with one `prototype` page whose live path is `index.html`, and no frames or renders.
+- This tool refuses to replace a version with a backend or more than one file besides its generated HTML and manifest.
 - Cards without a render show the type's tile as their cover.
 - It goes through the same permission checks as `artifacts_publish_article`, and uses the same `content-security` rules as the content host.
 
@@ -94,7 +95,7 @@
   - Older hashed links keep working, and are listed as "older links" with Revoke.
 - **Guests:**
   - A view link opens straight onto the item.
-  - A guest gives a name only when they first comment.
+  - A guest gives a name when they first comment. Redeeming the same link again preserves that name.
   - A signed-in member who opens a link gets their own access, which is whichever is higher.
 - **Agents aren't share targets.** An agent acts as the person who connected it.
 
@@ -107,15 +108,15 @@
   - `harness`: `claude-code`, `codex`, `cursor` or `other`, from the environment.
   - `repo` and `branch`.
 - **MCP callers** pass `origin` themselves. The skill tells them how.
-- **Home:** on publish, the server sets `artifacts.home` from `origin.t3` when home is null, or was last set by a publish or a start. A person's or the router's choice wins.
+- **Home:** on publish, the server sets `artifacts.home` from `origin.t3` when home is null, or was last set by a publish or a start. A person's or the router's choice wins. **No agent** persists across publishes. Each home records the person who set it, using the connector owner for router and start receipts. Legacy homes belong to the artifact's publisher.
 
 ### The queue
 
-- **A person's comment** (a new thread or a reply, not an agent's, not on a token's behalf) adds its thread number to the artifact's open `pending` delivery, or makes one with `readyAt = now + DELIVERY_QUIET_MS`. Each new comment pushes `readyAt` back.
-- **A guest's comment** goes to the open `held` delivery. It moves to `pending` only when a member taps **Send to the agent**.
+- **A browser comment from an owner, admin or member with comment access independent of a share link** adds its thread number to the artifact's open `pending` delivery, or makes one with `readyAt = now + DELIVERY_QUIET_MS`. Each new comment pushes `readyAt` back.
+- **Comments from guests, outside people, reviewers and signed-in people with link-only comment access** go to the open `held` delivery. It moves to `pending` only when a member taps **Send to the agent**.
 - **Never a trigger:** agent replies, publishes, resolves and decisions.
 - **When a `pending` delivery is ready,** the dispatcher, a job tick of 15 s or less:
-  - **With a home:** sets `target` to the home and `connectorId` to the person's live connector for that environment. With no live connector, the status is `waiting`, and it goes when that connector polls.
+  - **With a home:** sets `target` to the home and `connectorId` to the home owner's live connector for that environment. A sleeping connector leaves the delivery `waiting` until it polls. If the environment has no eligible connector owned by that person, use the publisher's router fallback. **No agent** cancels queued comment deliveries.
   - **Without a home:** `target` stays null and `connectorId` is a live connector of the artifact's publisher, so the router runs. With none live, the status is `waiting`.
 - **Send now** (`POST /api/artifacts/:id/deliveries/send`) sets `readyAt = now`.
 - **The message** is composed by the server and never carries comment text:
@@ -124,13 +125,13 @@
 
 ### The connector protocol
 
-All routes are authenticated by the person's CLI token.
+Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
 - `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, environmentId)`. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). That call is its heartbeat.
 - `GET /api/connectors/:id/deliveries?wait=25` is a long poll for at most 25 s.
-  - It claims ready deliveries for this connector (`claimedAt`) and returns `DeliveryJob[]`.
+  - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.
-- `POST /api/connectors/:id/deliveries/:delivery` takes a `DeliveryResult`:
+- `POST /api/connectors/:id/deliveries/:delivery` takes a `DeliveryResult`. The connector echoes the job's `claim`. The server checks it against the current claim and accepts omitted claims from older connectors.
   - `sent`: stores the result and sets `sentAt`. When the result came from the router or a start, it also sets `artifacts.home`.
   - `ask`: the status becomes `asking`, with candidates.
   - `failed` with `retry`: the delivery goes back to `pending` after 1 minute.
@@ -139,8 +140,8 @@ All routes are authenticated by the person's CLI token.
 ### Viewer
 
 - **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`.
-- **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Anyone who can comment may change it. It's recorded in activity.
-- **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question.
+- **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments requires a browser session. Home changes are recorded in activity.
+- **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
 - **The corner sheet** shows:
   - **Comments go to** \<thread\> on \<machine\>, with **Change**. The picker lists the home first, then the connectors' recent threads ranked by same repo, unsettled, then most recent. It also offers *A new thread, linked to the old one* and *No agent*.
   - **N new comments**, with when they go and **Send now**.
@@ -173,14 +174,14 @@ All routes are authenticated by the person's CLI token.
   - Each question is `t3 thread send <router> - --output-schema <file> --wait --json`.
   - The schema: `{ action: "send"|"new_thread"|"ask", threadId: string|null, candidates: [{threadId,title,reason}], confidence: number, reason: string }`.
   - The prompt gives the artifact, its repo and the candidate threads, and tells it to search with its T3 tools and change nothing.
-  - It sends when `confidence ≥ 0.8`, and asks otherwise.
+  - It sends when `confidence ≥ 0.8` and the selected thread is a supplied candidate or appears in a registered project's thread listing. Otherwise it asks.
 - **State and logs:**
   - State lives in `~/.config/artifacts/connector.json`: connector id and router thread id.
   - Logs go to `~/Library/Logs/artifacts-connector.log` or the journal.
 
 ## Security notes
 
-- **Comment text never enters a thread message.** Guest comments never wake an agent until a member sends them.
+- **Comment text never enters a thread message.** Page keys come from the latest version. Held comments wake an agent only after a member releases them.
 - **The connector's surface:** it can only start or message threads on its own machine, with fixed arguments. It never runs a shell string built from server data. Messages go over stdin.
 - **Deliveries are tied to people:** a delivery is only handed to connectors of the person who owns them, and a router delivery only to the artifact's publisher's connectors.
 - **Encryption and anchors:** the link token encryption uses the same key handling as `librarian_keys`. The anchor script is static and the same for every artifact.

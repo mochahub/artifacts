@@ -641,19 +641,20 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     const expiresAt = new Date(
       !link.primary && link.expiresAt ? Math.min(limit, link.expiresAt.getTime()) : limit,
     );
-    await db
+    const [redemption] = await db
       .insert(guestLinks)
       .values({ guestId: guest.id, orgId, shareLinkId: link.id, name: name ?? "", createdAt: now, expiresAt })
       .onConflictDoUpdate({
         target: [guestLinks.guestId, guestLinks.shareLinkId],
         set: {
-          name: name ?? sql`${guestLinks.name}`,
+          name: sql`coalesce(nullif(${guestLinks.name}, ''), excluded.name)`,
           expiresAt: sql`case when ${guestLinks.expiresAt} <= ${now.toISOString()}::timestamptz then ${expiresAt.toISOString()}::timestamptz else ${guestLinks.expiresAt} end`,
         },
-      });
+      })
+      .returning({ name: guestLinks.name });
     setSessionCookie(c, GUEST_COOKIE, secret, GUEST_DAYS, isSecureRequest(c, await deps.origins()));
     return c.json({
-      guest: { id: guest.id, name: name ?? "" },
+      guest: { id: guest.id, name: redemption?.name ?? "" },
       artifact: { id: row.id, project, slug: row.slug },
     });
   });

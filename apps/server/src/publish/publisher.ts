@@ -40,6 +40,7 @@ import {
   projects,
   versions,
 } from "../db/schema.ts";
+import { noAgent } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { carryIds } from "../editing/carry.ts";
 import { outsideDraft } from "../editing/checkpoint.ts";
@@ -186,11 +187,15 @@ export async function commitVersion(
           { board: Boolean(board) },
         ))
       : undefined);
-  const home: ArtifactHome | undefined = input.origin?.t3 && {
-    ...input.origin.t3,
-    setBy: "publish",
-    setAt: input.now.toISOString(),
-  };
+  const home: ArtifactHome | undefined =
+    input.origin?.t3 && !(await noAgent(tx, input.artifactId))
+      ? {
+          ...input.origin.t3,
+          setBy: "publish",
+          setAt: input.now.toISOString(),
+          personId: by.personId,
+        }
+      : undefined;
   const before = previous ? await hashesOf(tx, previous.id) : NOTHING;
   const after = { frames: frameHashes(input.frames), blocks: blockHashes(input.blocks) };
   await tx
@@ -397,7 +402,10 @@ export function createPublisher(deps: Deps) {
     body: z.infer<typeof PublishCommit>,
     payload: string | null = null,
     /** Server-only options for board creation and replacing a hosted prototype. */
-    internal: { nativeBoard?: string; singlePrototype?: string } = {},
+    internal: {
+      nativeBoard?: string;
+      singlePrototype?: { pageKey: string; generatedFiles: readonly string[] };
+    } = {},
   ) {
     const { org } = asker;
     const ticket = verifyPayload<UploadTicket>(body.uploadId, env.sessionSecret, UPLOAD_INFO);
@@ -514,6 +522,7 @@ export function createPublisher(deps: Deps) {
     let boardPlacement: PublishResult["board"];
     const result = await db.transaction(async (tx) => {
       await lockArtifact(tx, ticket.artifactId, "content");
+      if (metadata.origin?.t3) await lockArtifact(tx, ticket.artifactId, "threads");
 
       let [project] = await tx
         .select()
@@ -601,11 +610,18 @@ export function createPublisher(deps: Deps) {
         if (base?.files["__librarian_source.json"])
           throw new ApiError("read_only", "Imported sources are immutable.");
         if (base && internal.singlePrototype) {
+          const { generatedFiles } = internal.singlePrototype;
+          const extraFiles = Object.keys(base.files).filter((path) => !generatedFiles.includes(path));
+          if (base.backendHash || extraFiles.length > 1)
+            throw new ApiError(
+              "conflict",
+              "This publish would replace a backend or bundled files. Use artifacts pack.",
+            );
           const prior = await tx.select().from(pages).where(eq(pages.versionId, base.id)).limit(2);
           if (
             prior.length !== 1 ||
             prior[0]?.kind !== "prototype" ||
-            prior[0]?.pageKey !== internal.singlePrototype
+            prior[0]?.pageKey !== internal.singlePrototype.pageKey
           ) {
             throw new ApiError("conflict", "This publish would replace other pages. Use artifacts pack.");
           }

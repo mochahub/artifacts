@@ -3,13 +3,15 @@ import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
 import type { Tx } from "../db/index.ts";
-import { artifacts, deliveries, people, threads } from "../db/schema.ts";
+import { lockArtifact } from "../db/locks.ts";
+import { artifacts, deliveries, pages, people, threads, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import {
   type Delivery,
   latestOrigin,
   type Machine,
   noAgent,
+  online,
   type Person,
   readableMachines,
   threadLink,
@@ -85,23 +87,31 @@ export async function dispatch(deps: Deps, orgId?: string) {
         });
         continue;
       }
-      const machines = await readableMachines(tx, resource, now);
+      const machines = await readableMachines(tx, resource, now, { live: false });
       if (row.kind === "start") {
-        const machine = machines.find((m) => m.id === row.connectorId);
+        const machine = machines.find((m) => m.id === row.connectorId && online(m, now));
         await update({ status: machine ? "routing" : "waiting" });
         continue;
       }
       const { home } = resource.row;
-      if (!home && (await noAgent(tx, row.artifactId))) {
+      if (await noAgent(tx, row.artifactId)) {
         await update({ status: "cancelled", claimedAt: null });
         continue;
       }
-      const machine = home
-        ? machines.find((m) => m.environmentId === home.environmentId)
-        : machines.find((m) => m.personId === resource.publisherId);
+      const homeMachine =
+        home &&
+        machines.find(
+          (m) =>
+            m.environmentId === home.environmentId && m.personId === (home.personId ?? resource.publisherId),
+        );
+      const machine = homeMachine
+        ? online(homeMachine, now)
+          ? homeMachine
+          : undefined
+        : machines.find((m) => m.personId === resource.publisherId && online(m, now));
       await update({
         status: machine ? "routing" : "waiting",
-        target: home ? { environmentId: home.environmentId, threadId: home.threadId } : null,
+        target: home && homeMachine ? { environmentId: home.environmentId, threadId: home.threadId } : null,
         connectorId: machine?.id ?? null,
       });
     }
@@ -119,7 +129,13 @@ async function jobFor(
   const path = `${project}/${slug}`;
   const url = `${deps.env.publicUrl}/${path}`;
   const artifact = { id, project, slug, title, url, type };
-  const base = { id: row.id, kind: row.kind, artifact, target: row.target };
+  const base = {
+    id: row.id,
+    kind: row.kind,
+    artifact,
+    target: row.target,
+    claim: row.claimedAt?.toISOString(),
+  };
   const start = row.payload && { t3ProjectId: row.payload.t3ProjectId, title };
   let message = "";
 
@@ -127,11 +143,13 @@ async function jobFor(
     const entries = await deps.db
       .select({ n: threads.n, pageKey: threads.pageKey })
       .from(threads)
+      .innerJoin(versions, and(eq(versions.artifactId, threads.artifactId), eq(versions.n, latestVersion)))
+      .innerJoin(pages, and(eq(pages.versionId, versions.id), eq(pages.pageKey, threads.pageKey)))
       .where(and(eq(threads.artifactId, id), inArray(threads.n, row.threadNs)));
-    const pages = new Map(entries.map(({ n, pageKey }) => [n, pageKey]));
+    const pageByThread = new Map(entries.map(({ n, pageKey }) => [n, pageKey]));
     const counts = new Map<string, number>();
     for (const n of row.threadNs) {
-      const page = pages.get(n);
+      const page = pageByThread.get(n);
       if (page) counts.set(page, (counts.get(page) ?? 0) + 1);
     }
     const summary = [...counts].map(([page, count]) => `${count} on ${page}`).join(", ");
@@ -171,31 +189,40 @@ export async function claimJobs(deps: Deps, machine: Machine, caller: Person): P
     lte(deliveries.readyAt, now),
     available(now),
   );
-  const rows = await deps.db
-    .select()
+  const eligible = and(mine, sql`${deliveries.attempts} < ${MAX_ATTEMPTS}`);
+  const [next] = await deps.db
+    .select({ id: deliveries.id, artifactId: deliveries.artifactId })
     .from(deliveries)
-    .where(and(mine, sql`${deliveries.attempts} < ${MAX_ATTEMPTS}`))
+    .where(eligible)
     .orderBy(deliveries.readyAt, deliveries.id)
-    .limit(10);
-  const jobs: DeliveryJob[] = [];
-  for (const row of rows) {
-    const resource = await findArtifact(deps, row.orgId, row.artifactId);
-    if (!resource || resource.archivedAt || !can(caller, "artifact.read", resource)) continue;
-    const [claimed] = await deps.db
+    .limit(1);
+  if (!next) return [];
+  const claim = await deps.db.transaction(async (tx) => {
+    await lockArtifact(tx, next.artifactId, "threads");
+    const match = and(eligible, eq(deliveries.id, next.id));
+    const [row] = await tx.select().from(deliveries).where(match);
+    if (!row) return;
+    const resource = await findArtifact({ db: tx }, row.orgId, row.artifactId);
+    if (!resource || resource.archivedAt || !can(caller, "artifact.read", resource)) return;
+    // A long poll can reach a routing row before the dispatcher refreshes its assignment.
+    if (row.kind === "comments") {
+      const { home } = resource.row;
+      const owner = row.target ? (home?.personId ?? resource.publisherId) : resource.publisherId;
+      if (machine.personId !== owner || (row.target && home?.environmentId !== machine.environmentId)) return;
+    }
+    const [claimed] = await tx
       .update(deliveries)
       .set({ claimedAt: now, attempts: sql`${deliveries.attempts} + 1`, updatedAt: now })
       .where(
         and(
-          mine,
-          eq(deliveries.id, row.id),
-          sql`${deliveries.attempts} < ${MAX_ATTEMPTS}`,
+          match,
           sql`exists (select 1 from connectors c where c.id = ${machine.id} and c.revoked_at is null and c.token_id = ${machine.tokenId})`,
         ),
       )
       .returning();
-    if (claimed) jobs.push(await jobFor(deps, claimed, resource, machine));
-  }
-  return jobs;
+    if (claimed) return { claimed, resource };
+  });
+  return claim ? [await jobFor(deps, claim.claimed, claim.resource, machine)] : [];
 }
 
 export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {
@@ -223,14 +250,20 @@ export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {
   return { readyAt };
 }
 
-export async function recordSentHome(tx: Tx, row: Delivery, now: Date) {
+export async function recordSentHome(tx: Tx, row: Delivery, personId: string, now: Date) {
   const result = row.result;
   if (result?.outcome !== "sent" || (result.routedBy !== "router" && result.routedBy !== "start")) return;
   if (await noAgent(tx, row.artifactId)) return;
   await tx
     .update(artifacts)
     .set({
-      home: { ...result.target, title: result.title, setBy: result.routedBy, setAt: now.toISOString() },
+      home: {
+        ...result.target,
+        title: result.title,
+        setBy: result.routedBy,
+        setAt: now.toISOString(),
+        personId,
+      },
     })
     .where(
       and(

@@ -31,6 +31,7 @@ export async function connectorLoop({
   signal: AbortSignal;
 }) {
   let projects: LocalProject[] = [];
+  let threadIds = new Set<string>();
   const handle = deliveryHandler(run, state, persist);
   const register = async () => {
     const current = await inventory(run, state.projects, log);
@@ -43,10 +44,11 @@ export async function connectorLoop({
         platform: process.platform,
         version: VERSION,
         projects: current.projects.map(({ repo: _repo, ...project }) => project),
-        threads: current.threads.filter(({ threadId }) => threadId !== state.routerThreadId),
+        threads: current.threads.filter(({ threadId }) => threadId !== state.routerThreadId).slice(0, 100),
       }),
     );
     projects = current.projects;
+    threadIds = new Set(current.threads.map(({ threadId }) => threadId));
     if (state.connectorId !== connector.id) {
       state.connectorId = connector.id;
       persist();
@@ -88,7 +90,11 @@ export async function connectorLoop({
         if (!pending) {
           const job = signal.aborted ? undefined : jobs.shift();
           if (!job) continue;
-          pending = { path: `${path}/${encodeURIComponent(job.id)}`, result: await handle(job, projects) };
+          const result = await handle(job, projects, threadIds);
+          pending = {
+            path: `${path}/${encodeURIComponent(job.id)}`,
+            result: { ...result, claim: job.claim },
+          };
         }
         await client.post(pending.path, pending.result);
         pending = undefined;

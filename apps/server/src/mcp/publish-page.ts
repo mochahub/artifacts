@@ -94,6 +94,6 @@ export async function publishPage(deps: Deps, publisher: Publisher, asker: Asker
       blocks: [],
     },
     null,
-    { singlePrototype: PAGE },
+    { singlePrototype: { pageKey: PAGE, generatedFiles: [INDEX, MANIFEST] } },
   );
 }

@@ -25,8 +25,6 @@ export async function inventory(run: T3Runner, paths: string[], warn: (message: 
   }
   return {
     projects: [...projects.values()],
-    threads: [...threads.values()]
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-      .slice(0, 100),
+    threads: [...threads.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
   };
 }

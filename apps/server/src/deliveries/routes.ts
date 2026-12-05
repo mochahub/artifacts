@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
+import { isMemberOrUp, mayComment } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import { artifacts, deliveries } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
@@ -31,6 +32,13 @@ const Answer = z.strictObject({ threadId: T3Ref.shape.threadId });
 function person(caller: Caller): Person {
   if (caller.kind === "person" || caller.kind === "cliToken") return caller;
   throw new ApiError("forbidden", "Sign in to change delivery settings.");
+}
+
+function deliveryMember(caller: Caller, artifact: LoadedArtifact): Person {
+  const signedIn = person(caller);
+  if (!isMemberOrUp(signedIn.person) || !mayComment(signedIn, artifact, false))
+    throw new ApiError("forbidden", "Only members with comment access can change delivery settings.");
+  return signedIn;
 }
 
 export function deliveryRoutes(routes: Routes, deps: Deps) {
@@ -65,7 +73,10 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         .orderBy(desc(deliveries.updatedAt))
         .limit(1),
     ]);
-    const machine = machines.find((m) => m.environmentId === row.home?.environmentId);
+    const machine = machines.find(
+      (m) =>
+        m.environmentId === row.home?.environmentId && m.personId === (row.home?.personId ?? row.publisherId),
+    );
     const pending = active.find(
       (d) => d.status === "pending" || d.status === "waiting" || d.status === "routing",
     );
@@ -196,6 +207,8 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         return;
       }
       if (!("environmentId" in change)) {
+        if (asking && !own.some((m) => m.id === asking.connectorId))
+          throw new ApiError("forbidden", "Only the assigned connector's owner can start a new thread.");
         const machine =
           askMachine ??
           own.find((m) => m.environmentId === previous?.environmentId && m.projects.length) ??
@@ -241,7 +254,13 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         tx,
         resource,
         caller,
-        { ...change, title: candidate?.title, setBy: "person", setAt: now.toISOString() },
+        {
+          ...change,
+          title: candidate?.title,
+          setBy: "person",
+          setAt: now.toISOString(),
+          personId: caller.person.id,
+        },
         now,
       );
       if (asking)
@@ -256,12 +275,16 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
   }
 
   routes.put("/api/artifacts/:id/home", write, async (c) => {
-    await changeHome(c.var.resource, person(c.var.caller), await parseBody(c, ChangeHome));
+    await changeHome(
+      c.var.resource,
+      deliveryMember(c.var.caller, c.var.resource),
+      await parseBody(c, ChangeHome),
+    );
     return c.json({ ok: true });
   });
 
   routes.post("/api/artifacts/:id/deliveries/send", write, async (c) => {
-    person(c.var.caller);
+    deliveryMember(c.var.caller, c.var.resource);
     const now = clock.now();
     await db
       .update(deliveries)
@@ -277,9 +300,8 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
   });
 
   routes.post("/api/artifacts/:id/deliveries/:delivery/release", write, async (c) => {
-    const caller = person(c.var.caller);
-    if (caller.kind !== "person" || !["owner", "admin", "member"].includes(caller.person.role))
-      throw new ApiError("forbidden", "Only members can send guest comments.");
+    const caller = deliveryMember(c.var.caller, c.var.resource);
+    if (caller.kind !== "person") throw new ApiError("forbidden", "Sign in to release held comments.");
     const id = c.req.param("delivery");
     if (!isUuid(id)) throw notFound();
     const artifactId = c.var.resource.id;
@@ -326,8 +348,8 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
   });
 
   routes.post("/api/artifacts/:id/deliveries/:delivery/answer", write, async (c) => {
-    const caller = person(c.var.caller);
     const { resource } = c.var;
+    const caller = deliveryMember(c.var.caller, resource);
     const id = c.req.param("delivery");
     if (!isUuid(id)) throw notFound();
     const { threadId } = await parseBody(c, Answer);

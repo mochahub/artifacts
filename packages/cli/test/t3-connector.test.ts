@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ConnectorThread, DeliveryJob } from "@artifacts/schema";
 import { Client } from "../src/client.ts";
 import { toolCommand } from "../src/commands/mcp.ts";
+import { deliveryHandler } from "../src/t3/deliveries.ts";
 import { connectorLoop } from "../src/t3/loop.ts";
 import { detectOrigin } from "../src/t3/origin.ts";
 import { findT3, t3Runner } from "../src/t3/runner.ts";
@@ -47,8 +48,8 @@ if (command === "send" && id === "unknown") {
 if (command === "send" && schema) {
   const title = JSON.parse(stdin.split("\\n").at(-1)).artifact.title;
   console.log(JSON.stringify({ output: {
-    action: title === "Route" || title === "Low confidence" ? "send" : title === "New" || title === "Unknown repo" ? "new_thread" : "ask",
-    threadId: title === "Route" || title === "Low confidence" ? "chosen" : null,
+    action: ["Route", "Low confidence"].includes(title) ? "send" : title === "New" || title === "Unknown repo" ? "new_thread" : "ask",
+    threadId: title === "Route" || title === "Low confidence" ? "id-0" : null,
     candidates: ["one", "two", "three", "four"].map(threadId => ({ threadId, title: threadId, reason: "Related" })),
     confidence: title === "Low confidence" ? 0.7 : 0.9, reason: "Routing reason"
   } }));
@@ -124,6 +125,7 @@ const baseJob: DeliveryJob = {
   },
   target: { environmentId: "machine-id", threadId: "existing" },
   message: hostileMessage,
+  claim: "2026-12-05T12:00:00.000Z",
 };
 const routed = (title: string, repo = "mochahub/artifacts"): DeliveryJob => ({
   ...baseJob,
@@ -216,6 +218,7 @@ test("the connector registers titles, then reports targeted sends, starts, route
     routedBy: "home",
     target: { environmentId: "machine-id", threadId: "existing" },
     link: "t3://threads/existing",
+    claim: baseJob.claim,
   });
   expect(results.get("start")).toMatchObject({
     outcome: "sent",
@@ -226,7 +229,7 @@ test("the connector registers titles, then reports targeted sends, starts, route
   expect(results.get("route")).toMatchObject({
     outcome: "sent",
     routedBy: "router",
-    target: { threadId: "chosen" },
+    target: { threadId: "id-0" },
   });
   expect(results.get("new")).toMatchObject({
     outcome: "sent",
@@ -257,6 +260,57 @@ test("the connector registers titles, then reports targeted sends, starts, route
     "threadId",
   ]);
   expect(invocations.find(({ schema }) => schema)?.stdin).not.toContain(hostileMessage);
+});
+
+test("router auto-send requires a supplied or registered thread", async () => {
+  const candidate = { threadId: "suggestion", title: "Suggestion", reason: "Related" };
+  const selected = {
+    threadId: "selected",
+    title: "Selected",
+    projectId: "project",
+    settled: false,
+    status: "idle",
+    updatedAt: "2026-12-05",
+  };
+  const sentTo: string[] = [];
+  const handle = deliveryHandler(
+    async (args) => {
+      if (args.includes("--output-schema")) {
+        return {
+          output: {
+            action: "send",
+            threadId: selected.threadId,
+            candidates: [candidate],
+            confidence: 1,
+            reason: "Same repo",
+          },
+        };
+      }
+      const threadId = args[2] ?? "";
+      sentTo.push(threadId);
+      return { threadId, delivery: "queued" };
+    },
+    {
+      server: "https://example.test",
+      label: "Test",
+      environmentId: "machine-id",
+      projects: [],
+      routerThreadId: "router",
+    },
+    () => {},
+  );
+  const job = routed("Check");
+  expect(await handle(job, [], new Set())).toEqual({
+    outcome: "ask",
+    candidates: [candidate],
+    reason: "Same repo",
+  });
+  expect(sentTo).toEqual([]);
+  expect(
+    await handle({ ...job, route: { repo: null, summary: null, candidates: [selected] } }, [], new Set()),
+  ).toMatchObject({ outcome: "sent" });
+  expect(await handle(job, [], new Set([selected.threadId]))).toMatchObject({ outcome: "sent" });
+  expect(sentTo).toEqual(["selected", "selected"]);
 });
 
 test("the local MCP publish tool validates and forwards origin as one argument", () => {

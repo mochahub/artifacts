@@ -120,6 +120,30 @@ describe("doc-store publishing", () => {
     expect((await api("/api/artifacts/by-slug/store/reviewer")).status).toBe(404);
   });
 
+  test("publish_page refuses to replace a backend or multiple bundled files", async () => {
+    const withBackend = { ...draft, slug: "prototype-backend" };
+    await data("artifacts_publish_page", withBackend);
+    const { id } = await detail(withBackend.slug);
+    await t.server.db
+      .update(versions)
+      .set({ backendHash: "existing-backend" })
+      .where(eq(versions.artifactId, id));
+    const backend = await call("artifacts_publish_page", withBackend);
+    expect(backend.isError).toBe(true);
+    expect(backend.text).toContain("backend");
+
+    const withFiles = { ...draft, slug: "prototype-bundle" };
+    await data("artifacts_publish_page", {
+      ...withFiles,
+      files: [asset("one.css", Buffer.from("one")), asset("two.css", Buffer.from("two"))],
+    });
+    const bundle = await call("artifacts_publish_page", withFiles);
+    expect(bundle.isError).toBe(true);
+    expect(bundle.text).toContain("bundled files");
+    expect((await detail(withBackend.slug)).latestVersion).toBe(1);
+    expect((await detail(withFiles.slug)).latestVersion).toBe(1);
+  });
+
   test("preserves the type and a chosen home, and refreshes homes set by start or publish", async () => {
     await data("artifacts_publish_page", { ...draft, slug: "home", type: "slides", origin });
     const { id } = await detail("home");
