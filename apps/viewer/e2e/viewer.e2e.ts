@@ -12,26 +12,42 @@ import {
 } from "./helpers.ts";
 
 const desktop = { desktop: true };
-/** The fixture's artifact as a tile in a project. */
-const roadmapTile = (page: Page) => page.getByRole("link", { name: /Camera Buddy roadmap/ });
+/** The fixture's artifact as a tile in a space. */
+const roadmapTile = (page: Page) =>
+  page.getByRole("main").getByRole("link", { name: /Camera Buddy roadmap/ });
 
-test("projects and a project list the fixture", async ({ page }) => {
+test("home, Library and a space list the fixture", async ({ page }) => {
   const errors = watchErrors(page);
+  // Reading the fixture puts it in Recent even if another test has already reviewed it.
+  const seen = page.waitForResponse((response) => response.url().endsWith("/seen") && response.ok());
+  await page.goto("/camerabuddy/roadmap/plan");
+  await seen;
   await page.goto("/");
-  await expect(page.getByText("Camera Buddy roadmap").first()).toBeVisible();
+  const home = page.getByRole("main");
+  await expect(home.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
+  await expect(home.getByRole("heading", { name: "Recent" })).toBeVisible();
+  await expect(home.getByRole("link", { name: /Camera Buddy roadmap/ }).last()).toBeVisible();
 
   await page.goto("/projects");
-  await expect(page.getByRole("link", { name: /Camera Buddy/ }).last()).toBeVisible();
+  const library = page.getByRole("main");
+  await expect(library.getByRole("heading", { level: 1 })).toHaveText("Library");
+  const space = library
+    .getByRole("link", { name: /Camera Buddy/ })
+    .and(page.locator('[href="/camerabuddy"]'));
+  await expect(space).toBeVisible();
   await shot(page, "01-2-projects", desktop);
 
-  await page.goto("/camerabuddy");
+  await space.click();
+  await expect(page).toHaveURL(/\/camerabuddy$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy");
   await expect(roadmapTile(page)).toBeVisible();
   // Every filter and the sort control fit on a phone, with nothing past the edge.
   expect(await overflowsSideways(page)).toBe(false);
   const width = (page.viewportSize() as { width: number }).width;
   for (const name of ["All", "Your turn", "Approved", "Archived"]) {
-    const button = page.locator(".seg button", { hasText: name });
+    const button = page
+      .getByRole("group", { name: "Filter by status" })
+      .getByRole("button", { name, exact: true });
     const b = await button.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { right: r.right, clipped: el.scrollWidth > el.clientWidth };
@@ -52,17 +68,20 @@ test("projects and a project list the fixture", async ({ page }) => {
     { times: 1 },
   );
   const asked = page.waitForRequest("**/artifacts?*");
-  await page.getByLabel("Find in this project").fill("ro");
+  await page.getByLabel("Find in this space").fill("ro");
   await asked;
   await expect(roadmapTile(page)).toBeVisible();
   await expect(page.getByText("Nothing here.")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Approved" }).click();
   await expect(page.getByText("Nothing here.")).toBeVisible();
-  await page.getByRole("button", { name: "All" }).click();
-  await page.getByLabel("Find in this project").fill("nope");
+  await page
+    .getByRole("group", { name: "Filter by status" })
+    .getByRole("button", { name: "All", exact: true })
+    .click();
+  await page.getByLabel("Find in this space").fill("nope");
   await expect(page.getByText("Nothing here.")).toBeVisible();
-  await page.getByLabel("Find in this project").fill("road");
+  await page.getByLabel("Find in this space").fill("road");
   await expect(roadmapTile(page)).toBeVisible();
   await shot(page, "01-3-project", desktop);
   expect(errors).toEqual([]);

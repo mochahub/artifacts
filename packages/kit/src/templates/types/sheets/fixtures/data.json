@@ -1,0 +1,19 @@
+{
+  "shared": {
+    "intake-sheet": {
+      "schema": 1,
+      "cells": {
+        "a1": "1042",
+        "b1": "Support",
+        "c1": "Export requests",
+        "d1": "In review",
+        "e1": "Alex",
+        "f1": "2026-05-08",
+        "g1": "2026-05-09",
+        "h1": "Email",
+        "i1": "Normal",
+        "j1": "Confirm month"
+      }
+    }
+  }
+}

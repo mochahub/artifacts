@@ -34,8 +34,10 @@ import {
   libraryTools,
   MCP_ARTIFACT,
   MCP_MAX_IMAGE,
+  MCP_ORIGIN,
   MCP_SERVER_INFO_META,
   MCP_SERVER_NAME,
+  MCP_TYPE,
   type McpProperty,
   type McpToolSpec,
   MCP_MODERN as MODERN,
@@ -64,6 +66,7 @@ import { applyOps, pageRead } from "../editing/ops.ts";
 import { cancelRun, findRun, finishRun, startRun } from "../editing/runs.ts";
 import { loadDoc, withDocLock } from "../editing/store.ts";
 import { listSuggestions } from "../editing/suggestions.ts";
+import { readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { MCP_PATH, requestOrigin } from "../http/origins.ts";
 import { isUuid } from "../http/params.ts";
@@ -85,10 +88,15 @@ import type { Review } from "../review/service.ts";
 import { VERSION } from "../version.ts";
 import { listVersions } from "../versions/list.ts";
 import { artifactLinks, createWiki, notWiki, wikiSpace } from "../wiki/service.ts";
+import { publishPage } from "./publish-page.ts";
 import { sourceAddTool } from "./source-add.ts";
+
+import { TYPE_GUIDES } from "./type-guides.ts";
 
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const MAX_REQUEST = 4 * 1024 * 1024;
+// Allow 5 MiB of base64-encoded assets plus the usual space for the HTML and JSON fields.
+const MAX_PAGE_REQUEST = MAX_REQUEST + 4 * Math.ceil((5 * 1024 * 1024) / 3);
 /** A publish payload holds frames and block text, so it goes through the bucket, not tool arguments. */
 const MAX_PAYLOAD = 32 * 1024 * 1024;
 /** A long report is well under this. It's text a model writes, and the request itself has a limit. */
@@ -104,9 +112,9 @@ const INSTRUCTIONS = [
   GUIDANCE.untrusted,
   GUIDANCE.decisions,
   GUIDANCE.publish(""),
-  `Use artifacts_publish_article for a text article, and artifacts pack then artifacts_publish_prepare for anything else. ${GUIDANCE.prototype}; artifacts://guides/micro-apps says what the sandbox blocks.`,
+  "Publish without a CLI with artifacts_publish_article for Markdown or artifacts_publish_page for plain HTML and small assets. For rendered canvases and larger bundles, use artifacts pack then artifacts_publish_prepare. artifacts://guides/micro-apps explains the sandbox.",
   GUIDANCE.sharing,
-  "The artifacts://guides resources explain templates and structure. Publishing canvases or prototypes needs the artifacts CLI and WebKit on your machine, for artifacts pack.",
+  "The artifacts://guides resources explain templates and structure. Before making a typed artifact, read its guide at artifacts://types/<type> for docs, slides, sheets, design, data or whiteboard.",
 ].join(" ");
 
 class ToolError extends Error {}
@@ -228,7 +236,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
     type: "string",
     description: "Your git remote, to look only at that repo's project",
   };
-  const library = libraryTools(repo);
+  const library = libraryTools(repo, true);
 
   /** Plans list signed uploads. They go in the bucket, so a long list doesn't fill a model's context. */
   async function plan(missing: unknown) {
@@ -270,11 +278,28 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       message: { type: "string", description: "What changed" },
       repo,
       ...WIKI_ARTICLE_INPUT,
+      type: MCP_TYPE,
+      origin: {
+        type: ["object", "string"],
+        description: `${MCP_ORIGIN.description}. A source URL string is also accepted for wiki articles.`,
+      },
     },
     required: ["project", "slug", "title", "summary", "markdown"],
     async run({ asker, caller, orgId, input }) {
-      const fields = PublishPrepare.pick({ project: true, slug: true, title: true }).safeParse(input);
-      if (!fields.success) throw new ToolError("project, slug or title isn't valid.");
+      // Wiki articles already use a string origin for their source URL.
+      const structuredOrigin =
+        input.origin !== null && typeof input.origin === "object" && !Array.isArray(input.origin);
+      const fields = PublishPrepare.pick({
+        project: true,
+        slug: true,
+        title: true,
+        type: true,
+        origin: true,
+      }).safeParse({
+        ...input,
+        origin: structuredOrigin ? input.origin : undefined,
+      });
+      if (!fields.success) throw new ToolError("project, slug, title, type or origin isn't valid.");
       const summary = Summary.safeParse(input.summary);
       if (!summary.success) throw new ToolError("summary is required, up to 280 characters.");
       const tags = Tags.optional().safeParse(input.tags);
@@ -286,7 +311,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       }
       const wikiFields = Object.fromEntries(
         ["role", "sources", "origin", "untrusted"]
-          .filter((k) => input[k] !== undefined)
+          .filter((k) => input[k] !== undefined && (k !== "origin" || !structuredOrigin))
           .map((k) => [k, input[k]]),
       );
       const wiki = Object.keys(wikiFields).length ? WikiMeta.safeParse(wikiFields) : null;
@@ -295,10 +320,10 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           wiki.error.issues.map((issue) => `wiki.${issue.path.join(".")}: ${issue.message}`).join("\n"),
         );
       const wikiMeta = wiki?.success ? wiki.data : undefined;
-      const { project, slug, title } = fields.data;
+      const { project, slug, title, type, origin } = fields.data;
       // Before anything is stored: the permission check, and the same one prepare and commit run.
       const { row: existing } = await publisher.target(asker, project, slug);
-      if (existing) {
+      if (existing && existing.latestVersion > 0) {
         const rows = await deps.db
           .select({ key: pages.pageKey, kind: pages.kind })
           .from(pages)
@@ -331,6 +356,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           project,
           slug,
           title,
+          type,
           wiki: wikiMeta,
           summary: summary.data,
           ...(tags.data ? { tags: tags.data } : {}),
@@ -356,6 +382,8 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         slug,
         title,
         repo: repoName,
+        type,
+        origin,
         files: stored,
       });
       const theme = ArticleTheme.safeParse(asker.org.brand?.theme ?? {});
@@ -730,6 +758,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       run: ({ caller, orgId, input }) =>
         librarySearch(deps, orgId, caller, {
           q: str(input.query, "query") ?? "",
+          type: str(input.type, "type"),
           project: str(input.project, "project", 40),
           repo: str(input.repo, "repo"),
           limit: whole(input.limit, "limit")?.toString(),
@@ -752,8 +781,13 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         }
         const [project, slug, page] = parts;
         if (!project)
-          return libraryProjects(deps, orgId, caller, { repo: str(input.repo, "repo"), ...window });
-        if (!slug) return libraryArtifacts(deps, orgId, caller, { project, ...window });
+          return libraryProjects(deps, orgId, caller, {
+            repo: str(input.repo, "repo"),
+            type: str(input.type, "type"),
+            ...window,
+          });
+        if (!slug)
+          return libraryArtifacts(deps, orgId, caller, { project, type: str(input.type, "type"), ...window });
         const loaded = await loadArtifact(deps, orgId, caller, project, slug);
         return page
           ? libraryFrames(deps, loaded, { page, ...window })
@@ -874,6 +908,28 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
     sourceAddTool(deps),
     publishArticle,
     {
+      name: "artifacts_publish_page",
+      description: "Publish a free-form HTML page with small assets, without the CLI.",
+      scope: "publish",
+      properties: {
+        project: { type: "string", description: "Project slug" },
+        slug: { type: "string", description: "Artifact slug" },
+        title: { type: "string", description: "Title" },
+        summary: { type: "string", description: "What it holds, up to 280 characters" },
+        html: { type: "string", description: "HTML document served as index.html" },
+        files: {
+          type: "array",
+          description: "Up to 20 { path, base64, contentType } entries, 5 MB decoded in total",
+        },
+        type: MCP_TYPE,
+        tags: { type: "array", description: "Up to 8" },
+        origin: MCP_ORIGIN,
+        message: { type: "string", description: "What changed" },
+      },
+      required: ["project", "slug", "title", "summary", "html"],
+      run: ({ asker, input }) => publishPage(deps, publisher, asker, input),
+    },
+    {
       name: "artifacts_publish_prepare",
       description:
         "Start a publish from artifacts pack. Call it again after each upload the answer asks for.",
@@ -885,6 +941,8 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         slug: { type: "string", description: "Artifact slug" },
         title: { type: "string", description: "Title" },
         visibility: { type: "string", description: "me or org" },
+        type: MCP_TYPE,
+        origin: MCP_ORIGIN,
         payload: { type: "object", description: "{ sha256, size } from artifacts pack" },
       },
       required: ["project", "slug", "title", "payload"],
@@ -900,7 +958,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           ...fields,
           repo: normalizeRepo(fields.repo as string),
         });
-        if (!meta.success) throw new ToolError("project, slug or title isn't valid.");
+        if (!meta.success) throw new ToolError("project, slug, title, type or origin isn't valid.");
         // Before anything is signed: a caller who can't publish here gets no upload URL at all.
         await publisher.target(asker, meta.data.project, meta.data.slug);
         const { sha256, size } = payload.data;
@@ -917,7 +975,16 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           };
         }
         const body = await readPayload(orgId, sha256, size);
-        const prepared = await publisher.prepare(asker, { ...meta.data, files: body.declared }, sha256);
+        const prepared = await publisher.prepare(
+          asker,
+          {
+            ...meta.data,
+            type: meta.data.type ?? body.type,
+            origin: meta.data.origin ?? body.origin,
+            files: body.declared,
+          },
+          sha256,
+        );
         return {
           step: "upload_files",
           uploadId: prepared.uploadId,
@@ -934,25 +1001,39 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       properties: {
         uploadId: { type: "string", description: "From artifacts_publish_prepare" },
         payload: { type: "string", description: "The payload's sha256" },
+        type: MCP_TYPE,
+        origin: MCP_ORIGIN,
       },
       required: ["uploadId", "payload"],
       async run({ asker, input, orgId }) {
         const hash = str(input.payload, "payload", 64) ?? "";
         if (!SHA256_HEX.test(hash)) throw new ToolError("payload wants the payload's sha256.");
-        const { declared: _, ...body } = await readPayload(orgId, hash, null);
-        const commit = PublishCommit.parse({ ...body, uploadId: str(input.uploadId, "uploadId", 8000) });
-        return publisher.commit(asker, commit, hash);
+        const body = await readPayload(orgId, hash, null);
+        const commit = PublishCommit.safeParse({
+          ...body,
+          type: input.type,
+          origin: input.origin,
+          uploadId: str(input.uploadId, "uploadId", 8000),
+        });
+        if (!commit.success) throw new ToolError("uploadId, type or origin isn't valid.");
+        return publisher.commit(asker, commit.data, hash);
       },
     },
   ];
 }
 
 const uriOf = {
+  type: (name: string) => `artifacts://types/${name}`,
   guide: (name: string) => `artifacts://guides/${name}`,
   template: (name: string, path: string) => `artifacts://templates/${name}/${path}`,
 };
 
 const resources = () => [
+  ...Object.keys(TYPE_GUIDES).map((name) => ({
+    uri: uriOf.type(name),
+    name: `Type guide: ${name}`,
+    mimeType: "text/markdown",
+  })),
   ...Object.keys(GUIDES).map((name) => ({
     uri: uriOf.guide(name),
     name: `Guide: ${name}`,
@@ -968,6 +1049,11 @@ const resources = () => [
 ];
 
 function readResource(uri: string) {
+  const type = /^artifacts:\/\/types\/([a-z]+)$/.exec(uri)?.[1];
+  if (type) {
+    if (!Object.hasOwn(TYPE_GUIDES, type)) return null;
+    return { uri, mimeType: "text/markdown", text: TYPE_GUIDES[type as keyof typeof TYPE_GUIDES] };
+  }
   const guide = /^artifacts:\/\/guides\/(.+)$/.exec(uri)?.[1];
   const text = guide
     ? Object.hasOwn(GUIDES, guide)
@@ -981,7 +1067,7 @@ function readResource(uri: string) {
       })();
   return text === undefined
     ? null
-    : { uri, mimeType: uri.endsWith(".md") ? "text/markdown" : "text/plain", text };
+    : { uri, mimeType: guide || uri.endsWith(".md") ? "text/markdown" : "text/plain", text };
 }
 
 /** 401s and 403s say where to sign in, however they came about (MCP, authorization). */
@@ -1022,20 +1108,21 @@ export function mcpRoutes(routes: Routes, deps: Deps, services: Services) {
     if (origin && !(await deps.origins()).includes(origin)) {
       throw new ApiError("forbidden", "This request came from another site.");
     }
-    const raw = await c.req.text();
-    if (raw.length > MAX_REQUEST) throw new ApiError("too_large", "That's too long.", { limit: MAX_REQUEST });
+    const raw = await readLimited(c.req.raw, MAX_PAGE_REQUEST);
     let message: { id?: unknown; method?: string; params?: Record<string, unknown> };
     try {
-      message = JSON.parse(raw);
+      message = JSON.parse(new TextDecoder().decode(raw));
     } catch {
       return c.json(rpcError(null, -32700, "That isn't JSON."), 400);
     }
     if (typeof message !== "object" || message === null || Array.isArray(message)) {
       return c.json(rpcError(null, -32600, "Send one message at a time."), 400);
     }
-    if (message.method === undefined || message.id === undefined) return c.body(null, 202);
-
     const { id, method, params = {} } = message;
+    if (raw.length > MAX_REQUEST && (method !== "tools/call" || params?.name !== "artifacts_publish_page")) {
+      throw new ApiError("too_large", "That's too long.", { limit: MAX_REQUEST });
+    }
+    if (method === undefined || id === undefined) return c.body(null, 202);
     const bodyVersion = (params._meta as Record<string, unknown> | undefined)?.[META_VERSION];
     const headerVersion = c.req.header("mcp-protocol-version");
     const modern = bodyVersion !== undefined;

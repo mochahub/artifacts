@@ -47,6 +47,7 @@ export function decorate(root: HTMLElement, threads: Thread[], open: (id: string
       !anchor ||
       anchor.type === "frame" ||
       anchor.type === "object" ||
+      anchor.type === "dom" ||
       thread.status === "resolved" ||
       thread.anchorState === "orphaned"
     )

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Request submission flow</title>
+  <link rel="stylesheet" href="vendor/artifacts-kit/tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/artifacts-kit/frames.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1 data-anchor="submission-flow">Request submission flow</h1>
+    <div class="screens">
+      <figure data-anchor="request-draft">
+        <div class="device">
+          <a-phone>
+            <div class="screen art-safe">
+              <h2>New request</h2>
+              <dl>
+                <dt>Subject</dt>
+                <dd>Export last month’s requests</dd>
+                <dt>Team</dt>
+                <dd>Support</dd>
+              </dl>
+              <a class="mock-action" href="#confirmation">Review sent state</a>
+            </div>
+          </a-phone>
+        </div>
+        <figcaption>Request draft</figcaption>
+      </figure>
+      <figure id="confirmation" data-anchor="request-sent">
+        <div class="device">
+          <a-phone>
+            <div class="screen art-safe">
+              <h2>Request sent</h2>
+              <p>Support will review your request and reply in the queue.</p>
+              <p class="receipt">Request 1042</p>
+            </div>
+          </a-phone>
+        </div>
+        <figcaption>Confirmation</figcaption>
+      </figure>
+    </div>
+  </main>
+</body>
+</html>

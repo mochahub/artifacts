@@ -12,8 +12,9 @@ import {
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { LoadedArtifact } from "../auth/access.ts";
-import { type Asker, agentOf, type Caller, limiterKey } from "../auth/caller.ts";
+import { type Asker, agentOf, type Caller, guestCommentLink, limiterKey } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
+import type { Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -23,9 +24,12 @@ import {
   comments,
   decisions,
   frames,
+  guestLinks,
+  pages,
   threads,
   versions,
 } from "../db/schema.ts";
+import { enqueueComment } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey, cropKey } from "../layout.ts";
@@ -40,7 +44,12 @@ export type CommentRow = typeof comments.$inferSelect;
 type Person = Extract<Caller, { kind: "person" }>;
 
 /** Who a comment is by. Tokens write as their person, shown as the agent when one was detected. */
-function authorOf(caller: Caller, artifactId: string, agent: string | null | undefined) {
+async function authorOf(
+  tx: Tx,
+  caller: Caller,
+  artifactId: string,
+  body: { agent?: string | null; guestName?: string },
+) {
   if (caller.kind === "person") {
     return {
       authorPersonId: caller.person.id,
@@ -54,7 +63,7 @@ function authorOf(caller: Caller, artifactId: string, agent: string | null | und
       authorPersonId: caller.person.id,
       authorGuestId: null,
       authorName: caller.person.name,
-      agent: agentOf(caller, agent),
+      agent: agentOf(caller, body.agent),
     };
   }
   if (caller.kind === "orgToken")
@@ -62,12 +71,24 @@ function authorOf(caller: Caller, artifactId: string, agent: string | null | und
       authorPersonId: caller.createdBy,
       authorGuestId: null,
       authorName: "Agent",
-      agent: agentOf(caller, agent),
+      agent: agentOf(caller, body.agent),
     };
   if (caller.kind === "guest") {
-    const link = caller.links.find((entry) => entry.artifactId === artifactId && entry.active);
-    if (link)
-      return { authorPersonId: null, authorGuestId: caller.guestId, authorName: link.name, agent: null };
+    const link = guestCommentLink(caller.links, artifactId);
+    if (link) {
+      let name = link.name;
+      if (!name) {
+        if (!body.guestName) throw new ApiError("invalid", "Enter your name to comment.");
+        const [named] = await tx
+          .update(guestLinks)
+          .set({ name: sql`coalesce(nullif(${guestLinks.name}, ''), ${body.guestName})` })
+          .where(and(eq(guestLinks.guestId, caller.guestId), eq(guestLinks.shareLinkId, link.shareLinkId)))
+          .returning({ name: guestLinks.name });
+        if (!named) throw new ApiError("forbidden", "You can't comment.");
+        name = named.name;
+      }
+      return { authorPersonId: null, authorGuestId: caller.guestId, authorName: name, agent: null };
+    }
   }
   throw new ApiError("forbidden", "You can't comment.");
 }
@@ -220,6 +241,8 @@ export function createReview(deps: Deps) {
         throw new ApiError("invalid", "That object isn't in this version.");
       return null;
     }
+    // A free-form page has no blocks: its anchor is checked by the page that shows it (16, "Anchors").
+    if (body.anchor?.type === "dom") return null;
     if (body.anchor) {
       const [block] = await db
         .select({ id: blocks.id })
@@ -242,13 +265,18 @@ export function createReview(deps: Deps) {
     const artifactId = resource.id;
     countComment(caller);
     const version = await liveVersion(artifactId, body.version);
+    const [page] = await db
+      .select({ pageKey: pages.pageKey })
+      .from(pages)
+      .where(and(eq(pages.versionId, version.id), eq(pages.pageKey, body.pageKey)));
+    if (!page) throw new ApiError("invalid", "That page isn't in this version.");
     const render = await anchoredOn(version.id, body);
 
-    const author = authorOf(caller, artifactId, body.agent);
     const threadId = Bun.randomUUIDv7();
     const now = clock.now();
-    const row = await db.transaction(async (tx) => {
+    const { row, agent } = await db.transaction(async (tx) => {
       await lockArtifact(tx, artifactId, "threads");
+      const author = await authorOf(tx, caller, artifactId, body);
       const [counted] = await tx
         .update(artifacts)
         .set({ threadCounter: sql`${artifacts.threadCounter} + 1` })
@@ -279,7 +307,9 @@ export function createReview(deps: Deps) {
         version: body.version,
         createdAt: now,
       });
-      return thread as ThreadRow;
+      if (!thread) throw new Error("Thread insert returned no row.");
+      await enqueueComment(tx, caller, thread, resource, now);
+      return { row: thread as ThreadRow, agent: author.agent };
     });
 
     let final = row;
@@ -303,7 +333,7 @@ export function createReview(deps: Deps) {
         log.warn("couldn't cut a crop", { thread: threadId, error: String(error) });
       }
     }
-    await record(asker, artifactId, "commented", { thread: row.n, version: body.version }, author.agent);
+    await record(asker, artifactId, "commented", { thread: row.n, version: body.version }, agent);
     void deps.events.emit(artifactId, "thread", { thread: row.n });
     return (await threadViews([final]))[0] as Thread;
   }
@@ -325,42 +355,50 @@ export function createReview(deps: Deps) {
     if (body.marksFixed && thread.status === "resolved") {
       throw new ApiError("conflict", "That thread is resolved. A person has to reopen it.");
     }
-    const author = authorOf(caller, thread.artifactId, body.agent);
     const latest = resource.row.latestVersion;
-    const [fixer] = await db
-      .select()
-      .from(comments)
-      .where(and(eq(comments.threadId, thread.id), eq(comments.marksFixed, true)))
-      .orderBy(desc(comments.createdAt))
-      .limit(1);
-    const byFixer =
-      fixer !== undefined &&
-      fixer.authorPersonId === author.authorPersonId &&
-      fixer.authorGuestId === author.authorGuestId &&
-      fixer.agent === author.agent;
+    const { comment, reopens, author } = await db.transaction(async (tx) => {
+      if (caller.kind === "person" || caller.kind === "guest")
+        await lockArtifact(tx, thread.artifactId, "threads");
+      const author = await authorOf(tx, caller, thread.artifactId, body);
+      const [fixer] = await tx
+        .select()
+        .from(comments)
+        .where(and(eq(comments.threadId, thread.id), eq(comments.marksFixed, true)))
+        .orderBy(desc(comments.createdAt))
+        .limit(1);
+      const byFixer =
+        fixer !== undefined &&
+        fixer.authorPersonId === author.authorPersonId &&
+        fixer.authorGuestId === author.authorGuestId &&
+        fixer.agent === author.agent;
 
-    const reopens = thread.status === "fixed" && !body.marksFixed && !byFixer;
-    const [comment] = (await db
-      .insert(comments)
-      .values({
-        id: Bun.randomUUIDv7(),
-        threadId: thread.id,
-        orgId: thread.orgId,
-        ...author,
-        body: body.body,
-        version: latest,
-        marksFixed: body.marksFixed ?? false,
-        createdAt: clock.now(),
-      })
-      .returning()) as [CommentRow];
-    if (body.marksFixed) {
-      await db
-        .update(threads)
-        .set({ status: "fixed", fixedVersion: latest })
-        .where(eq(threads.id, thread.id));
-    } else if (reopens) {
-      await db.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
-    }
+      const reopens = thread.status === "fixed" && !body.marksFixed && !byFixer;
+      const now = clock.now();
+      const [comment] = (await tx
+        .insert(comments)
+        .values({
+          id: Bun.randomUUIDv7(),
+          threadId: thread.id,
+          orgId: thread.orgId,
+          ...author,
+          body: body.body,
+          version: latest,
+          marksFixed: body.marksFixed ?? false,
+          createdAt: now,
+        })
+        .returning()) as [CommentRow];
+      if (!comment) throw new Error("Comment insert returned no row.");
+      if (body.marksFixed) {
+        await tx
+          .update(threads)
+          .set({ status: "fixed", fixedVersion: latest })
+          .where(eq(threads.id, thread.id));
+      } else if (reopens) {
+        await tx.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
+      }
+      await enqueueComment(tx, caller, thread, resource, now);
+      return { comment, reopens, author };
+    });
     await record(
       asker,
       thread.artifactId,

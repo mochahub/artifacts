@@ -1,4 +1,11 @@
-import type { AccessAdded, ArtifactAccess, ShareLinkCreated, ShareLinkPreview } from "@artifacts/schema";
+import { hkdfSync } from "node:crypto";
+import type {
+  AccessAdded,
+  ArtifactAccess,
+  ShareLinkCreated,
+  ShareLinkPreview,
+  ShareLinkState,
+} from "@artifacts/schema";
 import {
   AddAccess,
   CreateShareLink,
@@ -6,7 +13,6 @@ import {
   GuestName,
   HOUR_MS,
   OG_IMAGE,
-  PatchArtifact,
   ShareWithTeam,
 } from "@artifacts/schema";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -16,15 +22,16 @@ import { createInvite, findPersonByEmail } from "../auth/invites.ts";
 import { findLiveLink, isLiveLink } from "../auth/links.ts";
 import { randomSecret, sha256 } from "../auth/secrets.ts";
 import { GUEST_COOKIE, isSecureRequest, setSessionCookie } from "../auth/sessions.ts";
+import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
   artifactAccess,
-  artifacts,
   artifactTeamAccess,
   frames,
   guestLinks,
   guests,
   people,
+  projectAccess,
   projects,
   shareLinks,
   teamMembers,
@@ -38,6 +45,7 @@ import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import { type ApiContext, type Routes, requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
+import { decryptProviderKey, encryptProviderKey, type KeyEnvelope } from "../librarian/keys.ts";
 
 const GUEST_DAYS = 90;
 const EXPIRES = { "1d": DAY_MS, "7d": 7 * DAY_MS, "30d": 30 * DAY_MS };
@@ -46,23 +54,13 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
   const { db, env, clock, limits } = deps;
   const artifact = artifactParam(deps);
 
-  routes.patch(
-    "/api/artifacts/:id",
-    { action: "artifact.manage", resource: artifact, writes: true },
-    async (c) => {
-      const resource = c.var.resource;
-      const { visibility } = await parseBody(c, PatchArtifact);
-      if (visibility) await db.update(artifacts).set({ visibility }).where(eq(artifacts.id, resource.id));
-      return c.json({ visibility: visibility ?? resource.visibility });
-    },
-  );
-
   routes.get("/api/artifacts/:id/access", { action: "artifact.share", resource: artifact }, async (c) => {
     const resource = c.var.resource;
     const { id } = resource;
     const orgId = c.var.org.id;
     const now = clock.now();
-    const [added, links, granted] = await Promise.all([
+    const directory = can(c.var.caller, "people.search", { type: "org" });
+    const [added, links, granted, spaceTeams] = await Promise.all([
       db
         .select({ person: people, permission: artifactAccess.permission })
         .from(artifactAccess)
@@ -88,6 +86,19 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
         .innerJoin(teams, eq(teams.id, artifactTeamAccess.teamId))
         .where(eq(artifactTeamAccess.artifactId, id))
         .orderBy(asc(teams.name)),
+      directory && resource.visibility === "org"
+        ? db
+            .select({
+              id: teams.id,
+              slug: teams.slug,
+              name: teams.name,
+              permission: projectAccess.permission,
+            })
+            .from(projectAccess)
+            .innerJoin(teams, eq(teams.id, projectAccess.teamId))
+            .where(eq(projectAccess.projectId, resource.projectId))
+            .orderBy(asc(teams.name))
+        : [],
     ]);
     // Everyone who holds it some other way, with the reason. `effective` is what can() reads, so the
     // sheet can't say anything different from what happens.
@@ -95,7 +106,6 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     const direct = new Set(added.map(({ person }) => person.id));
     const inheritedIds = resource.inherited.map((row) => row.personId).filter((who) => !direct.has(who));
     // This is the directory by another route, so it stays where search is: in a browser, for members.
-    const directory = can(c.var.caller, "people.search", { type: "org" });
     const others = !directory
       ? []
       : await db
@@ -129,6 +139,15 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
         viaToken,
         members,
       })),
+      spaceTeams: spaceTeams.map(({ permission, ...team }) => ({
+        ...team,
+        permission:
+          permission === "publish" || permission === "edit"
+            ? resource.inWiki
+              ? "edit"
+              : "comment"
+            : permission,
+      })),
       inherited: others
         .filter((person) => !direct.has(person.id) || person.id === resource.publisherId)
         .map((person) => {
@@ -151,12 +170,14 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
                       ? { kind: "team", slug: source.team.slug, name: source.team.name }
                       : { kind: "project", slug: place?.slug ?? "", name: place?.name ?? "" },
                 ),
+            fromSpace: !staff && row?.sources.some((source) => source.kind === "project"),
             capped: row !== undefined && level !== row.level,
           };
         }),
       project: place ? { slug: place.slug, name: place.name, restricted: place.restricted } : null,
       /** Links and outside invites: in a restricted project they'd undo the restriction, so they take `manage`. */
       canShareOutside: can(c.var.caller, "artifact.share_outside", resource),
+      linkSharing: c.var.org.settings.linkSharing,
       links: links
         .filter((link) => isLiveLink(link, now))
         .map((link) => ({
@@ -352,6 +373,133 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     },
   );
 
+  const primary = (id: string) =>
+    and(eq(shareLinks.artifactId, id), eq(shareLinks.primary, true), isNull(shareLinks.revokedAt));
+  const linkPolicy = { action: "artifact.share", resource: artifact } as const;
+  const linkWrite = { ...linkPolicy, writes: true } as const;
+  // The deployment's required secret also protects content tokens. Derive a separate key for share links.
+  const ring = {
+    active: "share-v1",
+    keys: new Map([["share-v1", Buffer.from(hkdfSync("sha256", env.sessionSecret, "", "share-link", 32))]]),
+  };
+  const linkContext = (row: { orgId: string; id: string }) => `share-link:${row.orgId}:${row.id}`;
+  type LinkRow = typeof shareLinks.$inferSelect;
+  type LinkInput = typeof CreateShareLink._output;
+
+  function linkView(row: LinkRow): NonNullable<ShareLinkState["link"]> {
+    if (!row.tokenEnc || (row.permission !== "view" && row.permission !== "comment")) {
+      throw new Error("Invalid primary share link");
+    }
+    const token = decryptProviderKey(JSON.parse(row.tokenEnc) as KeyEnvelope, linkContext(row), 1, ring);
+    try {
+      return {
+        url: `${env.publicUrl}/s/${token.toString()}`,
+        permission: row.permission,
+        expiresAt: row.expiresAt?.toISOString() ?? null,
+      };
+    } finally {
+      token.fill(0);
+    }
+  }
+
+  routes.get("/api/artifacts/:id/link", linkPolicy, async (c) => {
+    const { resource, caller, org } = c.var;
+    const now = clock.now();
+    const rows = await db
+      .select()
+      .from(shareLinks)
+      .where(and(eq(shareLinks.artifactId, resource.id), isNull(shareLinks.revokedAt)))
+      .orderBy(asc(shareLinks.createdAt));
+    const live = rows.filter((row) => isLiveLink(row, now));
+    const row = live.find((row) => row.primary);
+    return c.json({
+      link:
+        row && org.settings.linkSharing && can(caller, "artifact.share_outside", resource)
+          ? linkView(row)
+          : null,
+      legacy: live
+        .filter((row) => !row.primary)
+        .map(({ id, permission, expiresAt }) => ({
+          id,
+          permission,
+          expiresAt: expiresAt?.toISOString() ?? null,
+        })),
+    } satisfies ShareLinkState);
+  });
+
+  async function savePrimary(artifactId: string, orgId: string, createdBy: string, input?: LinkInput) {
+    return db.transaction(async (tx) => {
+      await lockArtifact(tx, artifactId, "content");
+      const now = clock.now();
+      const [row] = await tx.select().from(shareLinks).where(primary(artifactId)).for("update");
+      const live = row && isLiveLink(row, now) ? row : undefined;
+      if (!input && !live) throw new ApiError("not_found", "There is no active link to reset.");
+      const expiresAt =
+        input?.expiresIn === undefined
+          ? (live?.expiresAt ?? null)
+          : input.expiresIn === null
+            ? null
+            : new Date(now.getTime() + EXPIRES[input.expiresIn]);
+      const permission = input?.permission ?? live?.permission ?? "view";
+      if (input && live) {
+        const updated = { ...live, permission, expiresAt };
+        await tx.update(shareLinks).set({ permission, expiresAt }).where(eq(shareLinks.id, live.id));
+        return linkView(updated);
+      }
+      if (row) await tx.update(shareLinks).set({ revokedAt: now }).where(eq(shareLinks.id, row.id));
+      const secret = randomSecret();
+      const id = Bun.randomUUIDv7();
+      const tokenEnc = JSON.stringify(
+        encryptProviderKey(Buffer.from(secret), linkContext({ orgId, id }), 1, ring),
+      );
+      const [inserted] = await tx
+        .insert(shareLinks)
+        .values({
+          id,
+          orgId,
+          artifactId,
+          createdBy,
+          createdAt: now,
+          permission,
+          expiresAt,
+          primary: true,
+          tokenHash: sha256(secret),
+          tokenEnc,
+        })
+        .returning();
+      if (!inserted) throw new Error("no primary share link row");
+      return linkView(inserted);
+    });
+  }
+
+  routes.put("/api/artifacts/:id/link", linkWrite, async (c) => {
+    const { caller, resource, org } = c.var;
+    requireCan(caller, "artifact.share_outside", resource);
+    if (!org.settings.linkSharing) {
+      throw new ApiError("forbidden", "Link sharing is turned off for this organization.");
+    }
+    const input = await parseBody(c, CreateShareLink);
+    return c.json({ link: await savePrimary(resource.id, org.id, caller.person.id, input) });
+  });
+
+  routes.post("/api/artifacts/:id/link/reset", linkWrite, async (c) => {
+    const { caller, resource, org } = c.var;
+    requireCan(caller, "artifact.share_outside", resource);
+    if (!org.settings.linkSharing) {
+      throw new ApiError("forbidden", "Link sharing is turned off for this organization.");
+    }
+    return c.json({ link: await savePrimary(resource.id, org.id, caller.person.id) });
+  });
+
+  routes.delete("/api/artifacts/:id/link", linkWrite, async (c) => {
+    const { id } = c.var.resource;
+    await db.transaction(async (tx) => {
+      await lockArtifact(tx, id, "content");
+      await tx.update(shareLinks).set({ revokedAt: clock.now() }).where(primary(id));
+    });
+    return c.json({ ok: true });
+  });
+
   routes.post(
     "/api/artifacts/:id/links",
     { action: "artifact.share", resource: artifact, writes: true },
@@ -428,17 +576,14 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
       .where(and(eq(versions.artifactId, row.id), eq(versions.n, row.latestVersion)))
       .orderBy(asc(frames.y), asc(frames.x))
       .limit(1);
-    const guest = getCookie(c, GUEST_COOKIE);
-    let named = false;
-    if (guest) {
-      const [known] = await db
-        .select({ id: guestLinks.guestId })
-        .from(guestLinks)
-        .innerJoin(guests, eq(guests.id, guestLinks.guestId))
-        .where(and(eq(guests.tokenHash, sha256(guest)), eq(guestLinks.shareLinkId, link.id)))
-        .limit(1);
-      named = known !== undefined;
-    }
+    const caller = c.var.caller;
+    const held =
+      caller.kind === "guest"
+        ? caller.links
+        : caller.kind === "person"
+          ? caller.sharedGuest?.links
+          : undefined;
+    const named = held?.some((entry) => entry.shareLinkId === link.id && entry.active && entry.name) ?? false;
     return c.json({
       artifact: {
         id: row.id,
@@ -470,8 +615,8 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
 
   routes.post("/api/s/:token/guest", { public: true }, async (c) => {
     limits.hit(`guest:${deps.clientIp(c)}`, 20, HOUR_MS);
-    const { link } = await liveLink(c);
-    const { name } = await parseBody(c, GuestName);
+    const { link, artifact: row, project } = await liveLink(c);
+    const { name } = await parseBody(c, GuestName.partial());
     const orgId = c.get("org").id;
     const now = clock.now();
 
@@ -493,12 +638,24 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     if (!guest || !secret) throw new Error("no guest row");
     // 90 days from first use, and never past the link's own expiry (02).
     const limit = now.getTime() + GUEST_DAYS * DAY_MS;
-    const expiresAt = new Date(link.expiresAt ? Math.min(limit, link.expiresAt.getTime()) : limit);
-    await db
+    const expiresAt = new Date(
+      !link.primary && link.expiresAt ? Math.min(limit, link.expiresAt.getTime()) : limit,
+    );
+    const [redemption] = await db
       .insert(guestLinks)
-      .values({ guestId: guest.id, orgId, shareLinkId: link.id, name, createdAt: now, expiresAt })
-      .onConflictDoUpdate({ target: [guestLinks.guestId, guestLinks.shareLinkId], set: { name } });
+      .values({ guestId: guest.id, orgId, shareLinkId: link.id, name: name ?? "", createdAt: now, expiresAt })
+      .onConflictDoUpdate({
+        target: [guestLinks.guestId, guestLinks.shareLinkId],
+        set: {
+          name: sql`coalesce(nullif(${guestLinks.name}, ''), excluded.name)`,
+          expiresAt: sql`case when ${guestLinks.expiresAt} <= ${now.toISOString()}::timestamptz then ${expiresAt.toISOString()}::timestamptz else ${guestLinks.expiresAt} end`,
+        },
+      })
+      .returning({ name: guestLinks.name });
     setSessionCookie(c, GUEST_COOKIE, secret, GUEST_DAYS, isSecureRequest(c, await deps.origins()));
-    return c.json({ guest: { id: guest.id, name } });
+    return c.json({
+      guest: { id: guest.id, name: redemption?.name ?? "" },
+      artifact: { id: row.id, project, slug: row.slug },
+    });
   });
 }

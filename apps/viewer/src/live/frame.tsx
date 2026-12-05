@@ -2,7 +2,7 @@ import type { Artifact, ContentToken, DataScope } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { message, post } from "../api.ts";
-import { startBridge } from "./bridge.ts";
+import { type AnchorMessage, startBridge } from "./bridge.ts";
 
 type Props = {
   artifact: Artifact;
@@ -11,16 +11,18 @@ type Props = {
   width?: number;
   height?: number;
   onUse?(scope: DataScope): void;
+  onAnchor?(message: AnchorMessage): void;
+  onFrameLoad?(iframe: HTMLIFrameElement): void;
 };
 
 /** A live page in its sandbox: only allow-scripts, never allow-same-origin (04). */
-export function LiveFrame({ artifact, version, path, width, height, onUse }: Props) {
+export function LiveFrame({ artifact, version, path, width, height, ...events }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const src = useSignal<string | null>(null);
   const error = useSignal<string | null>(null);
-  // Read when a frame first saves, so a new callback each render doesn't restart the bridge.
-  const used = useRef(onUse);
-  used.current = onUse;
+  // Keep the bridge attached while its handlers change.
+  const handlers = useRef(events);
+  handlers.current = events;
 
   useEffect(() => {
     post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version })
@@ -40,7 +42,8 @@ export function LiveFrame({ artifact, version, path, width, height, onUse }: Pro
       iframe: iframe.current,
       artifactId: artifact.id,
       canWrite: artifact.permissions.comment,
-      onUse: (scope) => used.current?.(scope),
+      onUse: (scope) => handlers.current.onUse?.(scope),
+      onAnchor: (message) => handlers.current.onAnchor?.(message),
     });
   }, [src.value, artifact.id, artifact.permissions.comment]);
 
@@ -49,6 +52,7 @@ export function LiveFrame({ artifact, version, path, width, height, onUse }: Pro
   return (
     <iframe
       ref={iframe}
+      onLoad={(event) => events.onFrameLoad?.(event.currentTarget)}
       class="live"
       title="Live preview"
       sandbox="allow-scripts"

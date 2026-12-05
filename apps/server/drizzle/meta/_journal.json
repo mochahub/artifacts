@@ -183,6 +183,13 @@
       "when": 1794111101768,
       "tag": "0025_mighty_kid_colt",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796508587337,
+      "tag": "0026_doc_store",
+      "breakpoints": true
     }
   ]
 }

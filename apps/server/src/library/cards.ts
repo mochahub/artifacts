@@ -27,6 +27,9 @@ import type { Deps } from "../deps.ts";
 import { changes, frameHashes } from "../versions/diff.ts";
 import { visibleTo } from "./visible.ts";
 
+export const matchesType = (row: { type: string | null }, type?: string) =>
+  !type || row.type === (type === "untyped" ? null : type);
+
 const clip = (text: string, max = SUMMARY_MAX) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1))}…`;
@@ -143,14 +146,17 @@ export async function libraryCards(
   return list.flatMap(({ row, project }) => {
     const card = byId.get(row.id);
     const version = head.get(row.id);
-    if (!card || !version) return [];
+    if (!card) return [];
     const decision = decisionRows.find((entry) => entry.artifactId === row.id);
     const result: LibraryCard = {
       project: project.slug,
       slug: row.slug,
       title: row.title,
-      summary: version.summary ?? fallback.get(version.id) ?? "",
-      tags: version.tags ?? [],
+      type: row.type,
+      properties: row.properties,
+      folderId: row.folderId,
+      summary: version ? (version.summary ?? fallback.get(version.id) ?? "") : "",
+      tags: version?.tags ?? [],
       status: card.status.kind,
       outcome: {
         decision: decision?.kind ?? null,
@@ -184,8 +190,11 @@ export async function buildCards(
   const { db } = deps;
   const ids = list.map(({ row }) => row.id);
   const who = viewerId(caller);
+  const draftIds = [
+    ...new Set(list.filter(({ row }) => row.latestVersion === 0).map(({ row }) => row.publisherId)),
+  ];
 
-  const [versionRows, decisionRows, threadRows, viewRows, pageCounts] = await Promise.all([
+  const [versionRows, decisionRows, threadRows, viewRows, pageCounts, draftPublishers] = await Promise.all([
     db
       .select({
         id: versions.id,
@@ -235,6 +244,9 @@ export async function buildCards(
       .innerJoin(versions, eq(versions.id, pages.versionId))
       .where(inArray(versions.artifactId, ids))
       .groupBy(pages.versionId),
+    draftIds.length
+      ? db.select({ id: people.id, name: people.name }).from(people).where(inArray(people.id, draftIds))
+      : [],
   ]);
 
   const latestByArtifact = new Map<string, (typeof versionRows)[number][]>();
@@ -312,7 +324,29 @@ export async function buildCards(
 
   return list.flatMap(({ row, project }) => {
     const [latest, previous] = latestByArtifact.get(row.id) ?? [];
-    if (!latest) return [];
+    if (!latest) {
+      if (row.latestVersion !== 0) return [];
+      return [
+        {
+          id: row.id,
+          project: project.slug,
+          slug: row.slug,
+          title: row.title,
+          cover: { title: row.title },
+          pageCount: 0,
+          latestVersion: 0,
+          status: { kind: "not_reviewed" },
+          counts: { open: 0, changedFrames: 0, repliesToYou: 0 },
+          publishedBy: draftPublishers.find(({ id }) => id === row.publisherId)?.name ?? "",
+          agent: null,
+          publishedAt: row.createdAt.toISOString(),
+          archivedAt: row.archivedAt?.toISOString() ?? null,
+          type: row.type,
+          properties: row.properties,
+          folderId: row.folderId,
+        },
+      ];
+    }
     const decision = decisionRows.find((entry) => entry.artifactId === row.id);
     const view = viewRows.find((entry) => entry.artifactId === row.id);
     const unseen = latest.n > (view?.lastSeenVersion ?? 0) || (replies.get(row.id) ?? 0) > 0;
@@ -341,6 +375,9 @@ export async function buildCards(
         project: project.slug,
         slug: row.slug,
         title: row.title,
+        type: row.type,
+        properties: row.properties,
+        folderId: row.folderId,
         cover: thumbnail
           ? { renderHash: thumbnail.hash, w: thumbnail.width, h: thumbnail.height }
           : first

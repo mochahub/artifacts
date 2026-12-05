@@ -19,12 +19,14 @@ import { SignInSettings } from "./sign-in.tsx";
 import { TeamDetail, Teams } from "./teams.tsx";
 import { Tokens } from "./tokens.tsx";
 
+const Agents = lazy(() => import("./agents.tsx").then((m) => m.Agents));
 const LibrarianSettings = lazy(() => import("../../librarian/settings.tsx").then((m) => m.LibrarianSettings));
 
 function Index() {
   const action = useAction();
   const rows = [
     ["/settings/sign-in", "Sign-in", "Passkeys, password and sessions"],
+    ["/settings/agents", "Agents", "T3 machines and MCP connections"],
     ["/settings/notifications", "Notifications", "On this device"],
     ...(isMemberOrUp() ? [["/settings/teams", "Teams", "Who works together, and what they share"]] : []),
     ...(isAdmin()
@@ -77,6 +79,7 @@ function Index() {
 const PAGES: Record<string, () => JSX.Element | null> = {
   "sign-in": SignInSettings,
   notifications: Notifications,
+  agents: Agents,
   people: People,
   teams: Teams,
   google: GoogleSetup,

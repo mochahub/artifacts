@@ -6,12 +6,22 @@ const MAX_IN_FLIGHT = 8;
 // This chunk loads with zod already, for BridgeRequest, so the codes come from the schema itself.
 const CODES = new Set<string>(BridgeErrorCode.options);
 
+export type AnchorMessage = {
+  kind: "anchor.pick" | "anchor.locate" | "anchor.layout";
+  id?: unknown;
+  anchor?: unknown;
+  rects?: unknown;
+  scrollTop?: unknown;
+  scrollHeight?: unknown;
+};
+
 type Options = {
   iframe: HTMLIFrameElement;
   artifactId: string;
   canWrite: boolean;
   /** The first time a frame saves or reads, so the viewer can say where it goes. */
   onUse?(scope: DataScope): void;
+  onAnchor?(message: AnchorMessage): void;
 };
 
 const path = (encoded: string) => encoded.split("/").map(encodeURIComponent).join("/");
@@ -20,7 +30,7 @@ const path = (encoded: string) => encoded.split("/").map(encodeURIComponent).joi
  * The viewer's side of the bridge (08). The artifact id comes from the iframe this viewer made, never
  * from the message, and only that iframe's window is listened to.
  */
-export function startBridge({ iframe, artifactId, canWrite, onUse }: Options) {
+export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor }: Options) {
   let inFlight = 0;
   const base = `/api/artifacts/${artifactId}`;
 
@@ -69,6 +79,11 @@ export function startBridge({ iframe, artifactId, canWrite, onUse }: Options) {
     // window that has since closed has no source, and a detached iframe has no contentWindow: null
     // equals null, so that case is refused outright.
     if (!event.source || event.source !== iframe.contentWindow || event.data?.artifacts !== 1) return;
+    const { kind } = event.data;
+    if (kind === "anchor.pick" || kind === "anchor.locate" || kind === "anchor.layout") {
+      onAnchor?.(event.data);
+      return;
+    }
     const target = event.source as Window;
     const parsed = BridgeRequest.safeParse(event.data);
     if (!parsed.success) {

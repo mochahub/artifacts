@@ -306,3 +306,166 @@
   white-space: nowrap;
   z-index: 40;
 }
+
+.tabbar {
+  background: var(--bg);
+  border: 1px solid var(--sep);
+}
+.rail-branch,
+.library-entry {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.rail-branch a {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rail-branch button,
+.library-folder,
+.type-tiles button,
+.type-filters button {
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.rail-branch button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 36px;
+}
+.rail-branch button svg,
+.rail-children summary svg {
+  width: 16px;
+  height: 16px;
+}
+.rail-branch button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.rail-children {
+  padding-inline-start: 12px;
+  overflow-wrap: anywhere;
+}
+.rail-children summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.library-folder {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  padding-inline: 12px;
+  overflow-wrap: anywhere;
+}
+.library-folder svg {
+  flex: none;
+  width: 20px;
+}
+.type-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.type-tiles button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 6px;
+  padding: 10px 8px;
+  border: 1px solid var(--sep);
+  border-radius: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.type-tiles button:hover,
+.type-filters button:hover,
+.library-folder:hover {
+  background: var(--hover);
+}
+.type-filters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.type-filters button {
+  padding: 8px;
+  min-height: 40px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+}
+.type-filters button[aria-pressed="true"] {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+.library-form,
+.library-form label {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.library-form {
+  gap: 14px;
+}
+.library-form :is(input, select, textarea),
+.library-details select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--sep);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--tx);
+  font: inherit;
+  font-size: 16px;
+}
+.sheet:has(> .library-form, > .type-tiles) {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 12px;
+}
+.library-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+}
+.library-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.home-types,
+.home-review.grid {
+  display: none;
+}
+.home-new.round {
+  flex: none;
+  background: #222;
+  color: white;
+}
+@media (min-width: 900px) {
+  .home-types,
+  .home-review.grid {
+    display: block;
+  }
+  .home-review.grid {
+    display: grid;
+  }
+  .home-types .type-tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .home-review-rows,
+  .home-tools {
+    display: none;
+  }
+}

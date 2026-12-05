@@ -51,6 +51,8 @@ export function reanchor(
     if (hash === undefined) return { anchor, state: "orphaned" };
     return { anchor, state: hash === then.frames.get(anchor.frameKey) ? "ok" : "updated" };
   }
+  // A spot on a free-form page: the page re-finds it when shown (16, "Anchors").
+  if (anchor.type === "dom") return { anchor, state: "ok" };
 
   const block = now.blocks.find((entry) => entry.key === anchor.blockKey);
   const unchanged = block !== undefined && block.hash === then.blocks.get(anchor.blockKey);

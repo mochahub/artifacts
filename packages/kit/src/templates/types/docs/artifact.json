@@ -1,0 +1,15 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "docs",
+  "summary": "A decision memo for a pilot intake workflow.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
+    }
+  ]
+}

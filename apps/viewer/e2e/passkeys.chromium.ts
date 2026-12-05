@@ -45,7 +45,7 @@ test("add a passkey, sign in with it alone, and re-authenticate with it", async 
   await page.getByRole("button", { name: "Use a password instead" }).click();
   await page.getByLabel("Password").fill("a perfectly long password");
   await page.getByRole("button", { name: "Join" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
 
   await page.goto("/settings/sign-in");
   await page.getByRole("button", { name: "Add a passkey" }).click();
@@ -56,7 +56,7 @@ test("add a passkey, sign in with it alone, and re-authenticate with it", async 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/sign-in/);
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
 
   // A sign-in this fresh is recent enough for anything, so the first answer stands in for an older one.
   await page.route(
@@ -92,7 +92,7 @@ test("join by invite with a passkey as the only credential", async ({ page, cont
   await page.goto(await inviteLink(request, baseURL as string));
   await page.getByLabel("Your name").fill("Sam");
   await page.getByRole("button", { name: "Create a passkey" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   await page.goto("/settings/sign-in");
   await expect(page.getByRole("button", { name: /^Remove / })).toBeVisible();
   await page.getByRole("button", { name: /^Remove / }).click();

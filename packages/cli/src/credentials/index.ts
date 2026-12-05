@@ -154,9 +154,12 @@ function envTokenFits(url: string) {
   }
 }
 
+export const getStoredToken = async (url: string): Promise<string | null> =>
+  (await withFallback((backend) => backend.get(url))) ?? (await fileBackend.get(url));
+
 export const getToken = async (url: string): Promise<string | null> => {
   if (process.env.ARTIFACTS_TOKEN && envTokenFits(url)) return process.env.ARTIFACTS_TOKEN;
-  return (await withFallback((backend) => backend.get(url))) ?? (await fileBackend.get(url));
+  return getStoredToken(url);
 };
 export const setToken = (url: string, token: string) => withFallback((backend) => backend.set(url, token));
 export async function removeToken(url: string) {

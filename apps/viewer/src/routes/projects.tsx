@@ -6,6 +6,7 @@ import { SignedIn } from "../components/guard.tsx";
 import { Loaded } from "../components/loaded.tsx";
 import { PlaceholderRows } from "../components/placeholder.tsx";
 import { ProjectTile, Shell } from "../components/shell.tsx";
+import { TypeFilters } from "../components/type-icon.tsx";
 import { ago, plural } from "../format.ts";
 import { projectHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
@@ -15,21 +16,28 @@ function List() {
   const q = useSignal("");
   const { query, route } = useLocation();
   const team = query.team ?? "";
+  const type = query.type ?? "";
+  const filter = (nextTeam: string, nextType: string) => {
+    const next = new URLSearchParams();
+    if (nextTeam) next.set("team", nextTeam);
+    if (nextType) next.set("type", nextType);
+    route(next.size ? `/projects?${next}` : "/projects");
+  };
   const poll = usePoll<ProjectRow[]>(
-    `/api/projects?${new URLSearchParams({ q: q.value, ...(team ? { team } : {}) })}`,
+    `/api/projects?${new URLSearchParams({ q: q.value, ...(type ? { type } : {}), ...(team ? { team } : {}) })}`,
     60_000,
   );
-  useTitle("Projects");
+  useTitle("Library");
   const teams = usePoll<TeamList>("/api/teams", 300_000);
   const choices = teams.data.value?.teams ?? [];
   return (
     <Shell>
-      <h1 class="h1 l">Projects</h1>
+      <h1 class="h1 l">Library</h1>
       <label class="search">
         <Search />
         <input
-          placeholder="Search projects"
-          aria-label="Search projects"
+          placeholder="Search spaces"
+          aria-label="Search spaces"
           value={q.value}
           onInput={(e) => {
             q.value = e.currentTarget.value;
@@ -41,9 +49,7 @@ function List() {
           <select
             aria-label="Filter by team"
             value={team}
-            onChange={(e) =>
-              route(e.currentTarget.value ? `/projects?team=${e.currentTarget.value}` : "/projects")
-            }
+            onChange={(e) => filter(e.currentTarget.value, type)}
           >
             <option value="">Every team</option>
             {choices.map((choice) => (
@@ -55,12 +61,17 @@ function List() {
           <ChevronsUpDown />
         </label>
       )}
+      <TypeFilters value={type} choose={(value) => filter(team, value)} />
       <Loaded from={[poll]} value={poll.data.value} placeholder={<PlaceholderRows rows={3} />}>
         {(projects) =>
           projects.length > 0 ? (
             <div class="group">
               {projects.map((project) => (
-                <a class="li" href={projectHref(project.slug)} key={project.id}>
+                <a
+                  class="li"
+                  href={projectHref(project.slug) + (type ? `?type=${encodeURIComponent(type)}` : "")}
+                  key={project.id}
+                >
                   <ProjectTile name={project.name} />
                   <div class="grow" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                     <div class="tt">{project.name}</div>
@@ -76,9 +87,7 @@ function List() {
               ))}
             </div>
           ) : (
-            !q.value && (
-              <p class="fn center">A project appears the first time an agent publishes from its repo.</p>
-            )
+            <p class="fn center">No spaces found.</p>
           )
         }
       </Loaded>

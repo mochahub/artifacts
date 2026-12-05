@@ -26,17 +26,22 @@ test("the poll works with no backend; shared counts add up and me stays personal
   await page.goto(`/demo/${slug}`);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Change general access" }).click();
+  await page.getByRole("button", { name: /^Anyone with the link/ }).click();
+  const permission = page.getByRole("group", { name: "Link permission" });
+  const canComment = permission.getByRole("button", { name: "Can comment" });
+  await canComment.click();
+  await expect(canComment).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Copy link" }).click();
   const url = (await page.getByTestId("share-url").textContent()) as string;
   const context = await stranger(browser);
   const guest = await context.newPage();
   await guest.goto(url);
-  await guest.getByLabel("Your name").fill("Riley");
-  await guest.getByRole("button", { name: "Start reviewing" }).click();
   await expect(guest).toHaveURL(new RegExp(`/demo/${slug}$`));
   await guest.goto(`/demo/${slug}/poll`);
   const theirs = live(guest);
   await expect(theirs.getByText("Pick one")).toBeVisible();
+  await expect(theirs.locator("#count-a")).toHaveText("1");
   await theirs.getByRole("button", { name: /^B/ }).click();
   await expect(theirs.getByText("You picked B")).toBeVisible();
   await expect(theirs.locator("#count-a")).toHaveText("1");
@@ -85,7 +90,10 @@ test("the bridge ignores other windows, and a frame can't name another artifact"
 test("a frame can't climb out of its data with a key", async ({ page }, info) => {
   const slug = slugFor(info.project.name);
   await page.goto(`/demo/${slug}/poll`);
-  await expect(live(page).getByRole("heading", { name: "Which direction?" })).toBeVisible();
+  // The viewer fetches the artifact and a content token before the iframe starts loading.
+  await expect(live(page).getByRole("heading", { name: "Which direction?" })).toBeVisible({
+    timeout: 15_000,
+  });
   const reached: string[] = [];
   page.on("request", (request) => {
     if (/\/api\/(people|me)(\/|$|\?)/.test(new URL(request.url()).pathname)) reached.push(request.url());

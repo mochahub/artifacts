@@ -34,7 +34,7 @@ test("search finds words inside an article, and opens that page", async ({ page 
 test("⌘K opens search anywhere", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "keyboards only");
   await page.goto("/projects");
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
   await page.keyboard.press("Meta+k");
   await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
   await page.keyboard.press("Escape");

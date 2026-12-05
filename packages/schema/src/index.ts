@@ -2,6 +2,7 @@ export * from "./api.ts";
 export * from "./boards.ts";
 export * from "./bundle.ts";
 export * from "./constants.ts";
+export * from "./doc-store.ts";
 export * from "./editing.ts";
 export * from "./librarian.ts";
 export * from "./manifest.ts";

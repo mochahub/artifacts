@@ -19,7 +19,7 @@ test("invite someone, they join, and see organization work", async ({ page, brow
   await guest.getByRole("button", { name: "Use a password instead" }).click();
   await guest.getByLabel("Password").fill("a perfectly long password");
   await guest.getByRole("button", { name: "Join" }).click();
-  await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Home");
   await guest.goto("/camerabuddy/roadmap");
   await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
   await context.close();
@@ -37,22 +37,22 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: "Share" }).click();
   await shot(page, "05-1-share");
+  await page.getByRole("button", { name: "Change general access" }).click();
+  await page.getByRole("button", { name: /^Anyone with the link/ }).click();
+  await page.getByRole("button", { name: "Can comment" }).click();
   await page.getByRole("button", { name: "Copy link" }).click();
   const url = await page.getByTestId("share-url").textContent();
 
   const context = await stranger(browser);
   const guest = await context.newPage();
   await guest.goto(url as string);
-  await expect(guest.getByText("Zahin shared this with you")).toBeVisible();
-  await guest.waitForTimeout(200);
-  await shot(guest, "05-2-guest");
-  await guest.getByLabel("Your name").fill("Riley");
-  await guest.getByRole("button", { name: "Start reviewing" }).click();
   await expect(guest).toHaveURL(new RegExp(`/camerabuddy/${slug}$`));
   await guest.getByRole("link", { name: /Start reviewing|Review changes/ }).click();
   await guest.locator(".vbar").getByRole("button", { name: "Comment", exact: true }).click();
   await guest.locator("[data-block]").first().click();
   const sheet = guest.getByRole("dialog", { name: "New comment" });
+  await shot(guest, "05-2-guest");
+  await sheet.getByLabel("Your name").fill("Riley");
   await sheet.getByLabel("Comment").fill(`From a guest ${info.project.name}`);
   await sheet.getByRole("button", { name: "Post" }).click();
   await expect(guest.getByRole("button", { name: /^Comment \d+$/ })).toBeVisible();
@@ -60,9 +60,9 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   await expect(guest.getByText(`From a guest ${info.project.name}`).last()).toBeVisible();
   await expect(guest.getByRole("button", { name: "Copy prompt for your agent" })).toHaveCount(0);
 
-  const revoke = page.getByRole("button", { name: "Revoke this link" });
-  await revoke.click();
-  await expect(revoke).toHaveCount(0);
+  await page.getByRole("button", { name: "Change general access" }).click();
+  await page.getByRole("button", { name: /^Only people added/ }).click();
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
   await guest.reload();
   await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
   await context.close();

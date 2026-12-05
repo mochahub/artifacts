@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   artifactAccess,
   artifacts,
@@ -7,8 +7,8 @@ import {
   projects,
   teamMembers,
   teams,
+  tombstones,
 } from "../db/schema.ts";
-import type { Deps } from "../deps.ts";
 import type { Caller } from "./caller.ts";
 import {
   type ArtifactResource,
@@ -19,6 +19,8 @@ import {
   type ProjectResource,
   projectLevels,
 } from "./can.ts";
+
+type AccessDb = { db: Pick<import("../db/index.ts").Db, "select"> };
 
 export type ArtifactRow = typeof artifacts.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
@@ -31,7 +33,7 @@ export type LoadedProject = ProjectResource & { row: ProjectRow };
  * that person's rows.
  */
 export async function projectGrants(
-  deps: Deps,
+  deps: AccessDb,
   orgId: string,
   scope: { projectIds: string[] } | { personId: string },
 ): Promise<Map<string, Grant[]>> {
@@ -79,7 +81,7 @@ export async function projectGrants(
  * per concern. `wikis` holds the ids of the rows' projects that are wikis, where project grants can edit.
  */
 export async function inheritedAccess(
-  deps: Deps,
+  deps: AccessDb,
   orgId: string,
   rows: ArtifactRow[],
   wikis: ReadonlySet<string>,
@@ -150,7 +152,7 @@ export const artifactResource = (
   inherited,
 });
 
-export async function toResources(deps: Deps, rows: ArtifactRow[]): Promise<LoadedArtifact[]> {
+export async function toResources(deps: AccessDb, rows: ArtifactRow[]): Promise<LoadedArtifact[]> {
   const [first] = rows;
   if (!first) return [];
   const artifactIds = rows.map((row) => row.id);
@@ -186,12 +188,12 @@ export async function toResources(deps: Deps, rows: ArtifactRow[]): Promise<Load
   });
 }
 
-export async function toResource(deps: Deps, row: ArtifactRow): Promise<LoadedArtifact> {
+export async function toResource(deps: AccessDb, row: ArtifactRow): Promise<LoadedArtifact> {
   const [resource] = await toResources(deps, [row]);
   return resource as LoadedArtifact;
 }
 
-export async function toProject(deps: Deps, row: ProjectRow): Promise<LoadedProject> {
+export async function toProject(deps: AccessDb, row: ProjectRow): Promise<LoadedProject> {
   const grants = await projectGrants(deps, row.orgId, { projectIds: [row.id] });
   return {
     type: "project",
@@ -205,7 +207,7 @@ export async function toProject(deps: Deps, row: ProjectRow): Promise<LoadedProj
 }
 
 /** Projects a person holds a grant on, seen or not through any artifact, as can() allows. */
-export async function heldProjects(deps: Deps, orgId: string, caller: Caller): Promise<ProjectRow[]> {
+export async function heldProjects(deps: AccessDb, orgId: string, caller: Caller): Promise<ProjectRow[]> {
   if (caller.kind !== "person" && caller.kind !== "cliToken") return [];
   const grants = await projectGrants(deps, orgId, { personId: caller.person.id });
   if (grants.size === 0) return [];
@@ -224,7 +226,11 @@ export async function heldProjects(deps: Deps, orgId: string, caller: Caller): P
   );
 }
 
-export async function findArtifact(deps: Deps, orgId: string, id: string): Promise<LoadedArtifact | null> {
+export async function findArtifact(
+  deps: AccessDb,
+  orgId: string,
+  id: string,
+): Promise<LoadedArtifact | null> {
   const [row] = await deps.db
     .select()
     .from(artifacts)
@@ -234,10 +240,11 @@ export async function findArtifact(deps: Deps, orgId: string, id: string): Promi
 }
 
 export async function findArtifactBySlug(
-  deps: Deps,
+  deps: AccessDb,
   orgId: string,
   project: string,
   slug: string,
+  followMoves = false,
 ): Promise<LoadedArtifact | null> {
   const [found] = await deps.db
     .select({ row: artifacts })
@@ -245,11 +252,26 @@ export async function findArtifactBySlug(
     .innerJoin(projects, eq(projects.id, artifacts.projectId))
     .where(and(eq(artifacts.orgId, orgId), eq(projects.slug, project), eq(artifacts.slug, slug)))
     .limit(1);
-  return found ? toResource(deps, found.row) : null;
+  if (found) return toResource(deps, found.row);
+  if (!followMoves) return null;
+  const [alias] = await deps.db
+    .select({ artifactId: tombstones.title })
+    .from(tombstones)
+    .where(
+      and(
+        eq(tombstones.orgId, orgId),
+        eq(tombstones.kind, "artifact_move"),
+        eq(tombstones.projectSlug, project),
+        eq(tombstones.slug, slug),
+      ),
+    )
+    .orderBy(desc(tombstones.purgedAt), desc(tombstones.id))
+    .limit(1);
+  return alias ? findArtifact(deps, orgId, alias.artifactId) : null;
 }
 
 /** Many at once, for feeds that would otherwise ask per artifact. */
-export async function findArtifacts(deps: Deps, orgId: string, ids: string[]) {
+export async function findArtifacts(deps: AccessDb, orgId: string, ids: string[]) {
   if (ids.length === 0) return new Map<string, LoadedArtifact>();
   const rows = await deps.db
     .select()

@@ -16,10 +16,10 @@ test("sign in, and stay signed in across a reload", { tag: "@smoke" }, async ({ 
     ),
   );
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   await loaded;
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   expect(errors).toEqual([]);
 });
 

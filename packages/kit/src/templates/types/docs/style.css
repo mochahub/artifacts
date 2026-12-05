@@ -1,0 +1,37 @@
+body {
+  background: var(--art-card);
+}
+main {
+  padding: clamp(32px, 7vw, 96px) 20px 88px;
+}
+article {
+  max-width: 68ch;
+  margin-inline: auto;
+  font-size: 17px;
+  line-height: 1.6;
+}
+h1 {
+  margin: 0;
+  font: 500 clamp(36px, 6vw, 56px) / 1.06 var(--art-serif);
+  text-wrap: balance;
+}
+.lead {
+  color: var(--art-tx2);
+  font-size: 20px;
+}
+section {
+  margin-block: 32px;
+}
+h2 {
+  font-size: 22px;
+  margin-block: 0 8px;
+}
+p, ul {
+  margin-block: 0 12px;
+}
+header p {
+  margin-block: 20px 28px;
+}
+ul {
+  padding-inline-start: 22px;
+}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { startBridge } from "./bridge.ts";
+import { type AnchorMessage, startBridge } from "./bridge.ts";
 
 type Listener = (event: MessageEvent) => unknown;
 const realAdd = globalThis.addEventListener;
@@ -89,6 +89,34 @@ describe("the bridge's sender check", () => {
     await deliver(frame, { artifacts: 2, id: "x", op: { kind: "whoami" } });
     await deliver(frame, "hello");
     await deliver(frame, null);
+    expect(frame.sent).toEqual([]);
+  });
+
+  test("only accepts anchor messages from the current iframe", async () => {
+    const frame = windowSpy();
+    const other = windowSpy();
+    const received: AnchorMessage[] = [];
+    const iframe = { contentWindow: frame as typeof frame | null };
+    startBridge({
+      iframe: iframe as unknown as HTMLIFrameElement,
+      artifactId: "art-1",
+      canWrite: false,
+      onAnchor: (data) => received.push(data),
+    });
+
+    for (const kind of ["anchor.pick", "anchor.locate", "anchor.layout"] as const) {
+      const message = { artifacts: 1, kind };
+      await deliver(other, message);
+      await deliver(null, message);
+      await deliver(frame, { ...message, artifacts: 2 });
+      expect(received).not.toContainEqual(message);
+      await deliver(frame, message);
+      expect(received.at(-1)).toEqual(message);
+    }
+    iframe.contentWindow = null;
+    await deliver(null, { artifacts: 1, kind: "anchor.layout" });
+    expect(received).toHaveLength(3);
+    expect(fetched).toEqual([]);
     expect(frame.sent).toEqual([]);
   });
 

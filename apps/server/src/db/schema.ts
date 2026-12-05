@@ -2,6 +2,8 @@ import {
   ACTIVITY_KINDS,
   ANCHOR_STATES,
   type Anchor,
+  ARTIFACT_TYPES,
+  type ArtifactHome,
   ATOM_KINDS,
   type BoardCaptureThread,
   type BoardEditRequest,
@@ -12,20 +14,28 @@ import {
   type Brand,
   CHECKPOINT_KINDS,
   COMMENT_MAX,
+  type ConnectorProject,
+  type ConnectorThread,
   DECISION_KINDS,
+  DELIVERY_KINDS,
+  DELIVERY_STATUSES,
+  type DeliveryResult,
   EDIT_MODES,
   type OAuthScope,
   type OrgSettings,
+  type Origin,
   PAGE_KINDS,
   type PageMeta,
   PERMISSIONS,
   PROJECT_KINDS,
   PROJECT_PERMISSIONS,
+  type Properties,
   type Renders,
   ROLES,
   RUN_STATUSES,
   SUGGESTION_OPS,
   SUGGESTION_STATUSES,
+  type T3Ref,
   TEAM_ROLES,
   THREAD_STATUSES,
   type TokenScope,
@@ -87,6 +97,9 @@ export const atomKind = pgEnum("atom_kind", ATOM_KINDS);
 export const suggestionStatus = pgEnum("suggestion_status", SUGGESTION_STATUSES);
 export const suggestionOp = pgEnum("suggestion_op", SUGGESTION_OPS);
 export const runStatus = pgEnum("run_status", RUN_STATUSES);
+export const artifactType = pgEnum("artifact_type", ARTIFACT_TYPES);
+export const deliveryStatus = pgEnum("delivery_status", DELIVERY_STATUSES);
+export const deliveryKind = pgEnum("delivery_kind", DELIVERY_KINDS);
 
 // Organization and people
 
@@ -392,6 +405,14 @@ export const artifacts = pgTable(
     agentMaintained: boolean("agent_maintained").notNull().default(false),
     agentMaintainedBy: uuid("agent_maintained_by").references(() => people.id),
     agentMaintainedAt: time("agent_maintained_at"),
+    /** What it is to people (16). Null is a plain page; the one-time migration filled it from the pages. */
+    type: artifactType("type"),
+    /** The T3 thread its comments go back to (16, "Deliveries"). */
+    home: jsonb("home").$type<ArtifactHome>(),
+    /** Status, owner and date (16, "Library"). */
+    properties: jsonb("properties").$type<Properties>().notNull().default({}),
+    /** Null is the top of its space. */
+    folderId: uuid("folder_id").references((): AnyPgColumn => folders.id),
     archivedAt: time("archived_at"),
     archivedBy: uuid("archived_by").references(() => people.id),
     deletedAt: time("deleted_at"),
@@ -457,23 +478,59 @@ export const artifactTeamAccess = pgTable(
   ],
 );
 
-export const shareLinks = pgTable("share_links", {
-  id: id(),
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => org.id),
-  artifactId: uuid("artifact_id")
-    .notNull()
-    .references(() => artifacts.id),
-  tokenHash: text("token_hash").notNull().unique(),
-  permission: permission("permission").notNull(),
-  createdBy: uuid("created_by")
-    .notNull()
-    .references(() => people.id),
-  createdAt: createdAt(),
-  expiresAt: time("expires_at"),
-  revokedAt: time("revoked_at"),
-});
+export const shareLinks = pgTable(
+  "share_links",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    artifactId: uuid("artifact_id")
+      .notNull()
+      .references(() => artifacts.id),
+    tokenHash: text("token_hash").notNull().unique(),
+    /**
+     * The artifact's one link (16, "Sharing"): its token, encrypted with the server key so it can be shown
+     * again. Older links have none and stay hashed only.
+     */
+    tokenEnc: text("token_enc"),
+    primary: boolean("primary").notNull().default(false),
+    permission: permission("permission").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => people.id),
+    createdAt: createdAt(),
+    expiresAt: time("expires_at"),
+    revokedAt: time("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("share_links_one_primary")
+      .on(t.artifactId)
+      .where(sql`${t.primary} and ${t.revokedAt} is null`),
+  ],
+);
+
+/** A folder inside a space (project). Folders nest; an item sits in at most one (16, "Library"). */
+export const folders = pgTable(
+  "folders",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    parentId: uuid("parent_id").references((): AnyPgColumn => folders.id),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => people.id),
+    createdAt: createdAt(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+    deletedAt: time("deleted_at"),
+  },
+  (t) => [index("folders_project_idx").on(t.projectId)],
+);
 
 export const guestLinks = pgTable(
   "guest_links",
@@ -683,6 +740,8 @@ export const versions = pgTable(
       .notNull()
       .references(() => people.id),
     agent: text("agent"),
+    /** What made it: the harness and T3 thread, as the publisher said (16). Untrusted; it only routes. */
+    origin: jsonb("origin").$type<Origin>(),
     restoredFrom: integer("restored_from"),
     /** What made this version, when an edited draft became it (13). Null for a publish or a restore. */
     checkpoint: checkpointKind("checkpoint"),
@@ -1579,4 +1638,74 @@ export const librarianEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("librarian_events_run").on(t.runId, t.createdAt, t.id)],
+);
+
+// The T3 connector (16, "Deliveries")
+
+/** A machine running `artifacts connect t3`, on behalf of the person who signed it in. */
+export const connectors = pgTable(
+  "connectors",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    tokenId: uuid("token_id").references(() => tokens.id),
+    environmentId: text("environment_id").notNull(),
+    label: text("label").notNull(),
+    platform: text("platform").notNull(),
+    version: text("version").notNull(),
+    projects: jsonb("projects").$type<ConnectorProject[]>().notNull().default([]),
+    threads: jsonb("threads").$type<ConnectorThread[]>().notNull().default([]),
+    lastSeenAt: time("last_seen_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+    revokedAt: time("revoked_at"),
+  },
+  (t) => [unique("connectors_org_environment_unique").on(t.orgId, t.environmentId)],
+);
+
+/**
+ * Work for a connector: comments to pass to an artifact's thread, or a new thread to start. One open
+ * `comments` delivery per artifact gathers everything new until it goes.
+ */
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    artifactId: uuid("artifact_id")
+      .notNull()
+      .references(() => artifacts.id),
+    kind: deliveryKind("kind").notNull(),
+    status: deliveryStatus("status").notNull(),
+    /** Null until a home thread or the router gives one. */
+    target: jsonb("target").$type<T3Ref>(),
+    /** The connector that should carry it: the target's machine, or the owner's for the router. */
+    connectorId: uuid("connector_id").references(() => connectors.id),
+    /** Review thread numbers it carries (comments), never their text. */
+    threadNs: integer("thread_ns").array().notNull().default(sql`'{}'::integer[]`),
+    commentCount: integer("comment_count").notNull().default(0),
+    /** A `start`: the prompt and where. */
+    payload: jsonb("payload").$type<{ prompt: string; t3ProjectId: string; type: string | null }>(),
+    requestedBy: uuid("requested_by").references(() => people.id),
+    readyAt: time("ready_at").notNull().defaultNow(),
+    claimedAt: time("claimed_at"),
+    sentAt: time("sent_at"),
+    result: jsonb("result").$type<DeliveryResult>(),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("deliveries_ready_idx").on(t.status, t.readyAt),
+    index("deliveries_artifact_idx").on(t.artifactId, t.createdAt.desc()),
+    uniqueIndex("deliveries_one_open_per_artifact")
+      .on(t.artifactId, t.status)
+      .where(sql`${t.kind} = 'comments' and ${t.status} in ('pending', 'held')`),
+  ],
 );

@@ -1,5 +1,5 @@
 import { TEMPLATE_SUMMARY } from "@artifacts/kit/templates";
-import { type Manifest, PublishPrepared, PublishResult, SUMMARY_MAX } from "@artifacts/schema";
+import { type Manifest, type Origin, PublishPrepared, PublishResult, SUMMARY_MAX } from "@artifacts/schema";
 import { detectAgent } from "./agent.ts";
 import { type LocalBrand, loadBrand } from "./brand/cache.ts";
 import { renderPath } from "./bundle/layout.ts";
@@ -12,6 +12,7 @@ import { renamedProblems } from "./lint/renamed.ts";
 import { staticLint } from "./lint/static.ts";
 import { CliError, type Output, UsageError } from "./output.ts";
 import { type RenderResult, render } from "./render/render.ts";
+import { detectOrigin } from "./t3/origin.ts";
 
 const MAX_FRAME_BYTES = 3 * 1024 * 1024;
 
@@ -160,7 +161,7 @@ function parseNotes(notes: string[]) {
   return parsed;
 }
 
-export type PublishFlags = { message?: string; name?: string; notes: string[] };
+export type PublishFlags = { message?: string; name?: string; notes: string[]; origin?: Origin };
 
 export async function publishRoot(
   root: string,
@@ -178,6 +179,7 @@ export async function publishRoot(
   out.say(`✓ render   ${rendered.frames.length} frames in WebKit at 1x, 2x and 3x`);
 
   const { declared, sources, commit } = publishBody(rendered, manifest, { ...flags, notes });
+  const origin = flags.origin ?? (await detectOrigin(root));
   const prepared = PublishPrepared.parse(
     await client.post("/api/publish/prepare", {
       project: manifest.project,
@@ -187,11 +189,12 @@ export async function publishRoot(
       title: manifest.title,
       visibility: manifest.visibility,
       files: declared,
+      origin,
     }),
   );
   await uploadFiles(prepared.missing, sources, out);
   return PublishResult.parse(
-    await client.post("/api/publish/commit", { uploadId: prepared.uploadId, ...commit }),
+    await client.post("/api/publish/commit", { uploadId: prepared.uploadId, ...commit, origin }),
   );
 }
 

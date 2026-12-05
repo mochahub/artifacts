@@ -26,9 +26,9 @@ export const projectParam = (deps: Deps, name = "slug") =>
 
 /** The `:id` artifact, for a route guard. Unknown ids are the same 404 as ones you can't see. */
 export const artifactParam = (deps: Deps, name = "id") =>
-  async function load(c: ApiContext): Promise<LoadedArtifact> {
+  async function load(c: Pick<ApiContext, "req" | "var">): Promise<LoadedArtifact> {
     const id = c.req.param(name);
-    const found = isUuid(id) ? await findArtifact(deps, c.get("org").id, id) : null;
+    const found = isUuid(id) ? await findArtifact(deps, c.var.org.id, id) : null;
     if (!found) throw new ApiError("not_found", "Not found.");
     return found;
   };
@@ -37,7 +37,7 @@ export const artifactParam = (deps: Deps, name = "id") =>
 export const artifactBySlug = (deps: Deps) =>
   async function load(c: ApiContext): Promise<LoadedArtifact> {
     const { project, slug } = c.req.param();
-    const found = await findArtifactBySlug(deps, c.get("org").id, project ?? "", slug ?? "");
+    const found = await findArtifactBySlug(deps, c.get("org").id, project ?? "", slug ?? "", true);
     if (!found) throw new ApiError("not_found", "Not found.");
     return found;
   };

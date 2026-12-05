@@ -1,0 +1,42 @@
+const stage = document.querySelector(".stage");
+const slides = Array.from(stage.querySelectorAll(".slide"));
+const previous = document.querySelector("#previous");
+const next = document.querySelector("#next");
+const counter = document.querySelector("#counter");
+
+let current = 0;
+function move(offset) {
+  const index = current + offset;
+  if (index < 0 || index >= slides.length) return;
+  slides[current].hidden = true;
+  current = index;
+  slides[current].hidden = false;
+  counter.value = `${current + 1} / ${slides.length}`;
+  previous.setAttribute("aria-disabled", String(current === 0));
+  next.setAttribute("aria-disabled", String(current === slides.length - 1));
+}
+
+previous.addEventListener("click", () => move(-1));
+next.addEventListener("click", () => move(1));
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    move(event.key === "ArrowLeft" ? -1 : 1);
+  }
+});
+
+let start;
+stage.addEventListener("pointerdown", (event) => {
+  if (event.isPrimary && event.pointerType === "touch") {
+    start = { x: event.clientX, y: event.clientY };
+  }
+});
+stage.addEventListener("pointercancel", () => { start = undefined; });
+stage.addEventListener("pointerup", (event) => {
+  if (!event.isPrimary || !start) return;
+  const x = event.clientX - start.x;
+  const y = event.clientY - start.y;
+  start = undefined;
+  if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y)) move(x < 0 ? 1 : -1);
+});

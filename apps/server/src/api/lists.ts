@@ -2,7 +2,7 @@ import type { Artifact, Home, SearchResults } from "@artifacts/schema";
 import { Seen } from "@artifacts/schema";
 import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { heldProjects, type LoadedArtifact, toProject } from "../auth/access.ts";
-import { type Caller, viewerId } from "../auth/caller.ts";
+import { type Caller, guestCommentLink, viewerId } from "../auth/caller.ts";
 import { can, canAfterReauth } from "../auth/can.ts";
 import { containing } from "../db/index.ts";
 import {
@@ -26,8 +26,10 @@ import { ApiError } from "../http/errors.ts";
 import { etagJson } from "../http/etag.ts";
 import { artifactBySlug, artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
-import { buildCards } from "../library/cards.ts";
+import { buildCards, matchesType } from "../library/cards.ts";
+import { spaceFolders } from "../library/folders.ts";
 import { rateLimitSearch, searchHits, snippet } from "../library/search.ts";
+import { ofType } from "../library/types.ts";
 import { visibleTo } from "../library/visible.ts";
 import { changedSince, hashesOf } from "../versions/diff.ts";
 import { wikiAudience } from "../wiki/service.ts";
@@ -69,7 +71,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     if (q.length < 2) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
     rateLimitSearch(deps, c.get("caller"));
     // SPEC 5.5: archived artifacts leave people's search. Agents ask for them through the library.
-    const list = (await visible(deps, c)).filter((entry) => !entry.row.archivedAt);
+    const list = ofType(await visible(deps, c), c.req.query("type")).filter((entry) => !entry.row.archivedAt);
     const known = new Map(list.map((entry) => [entry.row.id, entry]));
     const ids = [...known.keys()];
     if (ids.length === 0) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
@@ -138,7 +140,8 @@ export function listRoutes(routes: Routes, deps: Deps) {
   });
 
   routes.get("/api/home", { action: "home.read" }, async (c) => {
-    const list = await visible(deps, c);
+    const type = c.req.query("type");
+    const list = ofType(await visible(deps, c), type);
     const caller = c.get("caller");
     const cards = (await buildCards(deps, caller, list)).filter((card) => !card.archivedAt);
     const who = viewerId(caller);
@@ -146,22 +149,39 @@ export function listRoutes(routes: Routes, deps: Deps) {
       ? await db
           .select({ artifactId: views.artifactId })
           .from(views)
-          .where(eq(views.personId, who.person))
+          .where(
+            and(
+              eq(views.personId, who.person),
+              type === undefined
+                ? undefined
+                : inArray(
+                    views.artifactId,
+                    cards.map((card) => card.id),
+                  ),
+            ),
+          )
           .orderBy(desc(views.lastSeenAt))
           .limit(20)
       : [];
     const body: Home = {
       waiting: cards.filter((card) => card.status.kind === "waiting"),
-      recent: seen.flatMap(({ artifactId }) => cards.filter((card) => card.id === artifactId)),
+      recent: [
+        ...new Set([
+          ...list
+            .filter(({ row }) => row.latestVersion === 0 && row.publisherId === who.person)
+            .map(({ row }) => row.id),
+          ...seen.map(({ artifactId }) => artifactId),
+        ]),
+      ].flatMap((id) => cards.filter((card) => card.id === id)),
     };
     return etagJson(c, body);
   });
 
   routes.get("/api/projects", { action: "project.list" }, async (c) => {
-    const list = await visible(deps, c);
+    const list = ofType(await visible(deps, c), c.req.query("type"));
     const cards = await buildCards(deps, c.get("caller"), list);
     const orgId = c.get("org").id;
-    const held = await heldProjects(deps, orgId, c.get("caller"));
+    const held = c.req.query("type") === undefined ? await heldProjects(deps, orgId, c.get("caller")) : [];
     const projectIds = [...new Set(list.map(({ row }) => row.projectId))];
     const seen = projectIds.length
       ? await db.select().from(projects).where(inArray(projects.id, projectIds))
@@ -172,6 +192,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     const onTeam = team ? await teamProjects(orgId, c.get("caller"), team) : null;
     const rows = onTeam ? merged.filter((row) => onTeam.has(row.id)) : merged;
     const q = c.req.query("q");
+    const type = c.req.query("type");
     const sort = c.req.query("sort") === "name" ? "name" : "recent";
     const body = (
       await Promise.all(
@@ -179,13 +200,15 @@ export function listRoutes(routes: Routes, deps: Deps) {
           .filter((row) => matches(row.name, q) || matches(row.slug, q))
           .map(async (row) => {
             const own = list.filter((entry) => entry.row.projectId === row.id);
-            const live = own.filter((entry) => !entry.row.archivedAt);
+            const live = own.filter((entry) => !entry.row.archivedAt && matchesType(entry.row, type));
+            if (type && !live.length) return null;
             const updated = own.reduce(
               (latest, entry) => Math.max(latest, entry.row.updatedAt.getTime()),
               own.length === 0 ? row.updatedAt.getTime() : 0,
             );
             return {
               id: row.id,
+              canPublish: can(c.get("caller"), "project.publish", await toProject(deps, row)),
               slug: row.slug,
               name: row.name,
               repo: row.repo,
@@ -202,9 +225,11 @@ export function listRoutes(routes: Routes, deps: Deps) {
             };
           }),
       )
-    ).sort((a, b) =>
-      sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt),
-    );
+    )
+      .filter((row) => row !== null)
+      .sort((a, b) =>
+        sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt),
+      );
     return etagJson(c, body);
   });
 
@@ -218,16 +243,18 @@ export function listRoutes(routes: Routes, deps: Deps) {
     const place = project ? await toProject(deps, project) : null;
     const caller = c.get("caller");
     const holder = "person" in caller && place?.grants.some((row) => row.personId === caller.person.id);
-    if (!project || !place || (list.length === 0 && !holder)) throw new ApiError("not_found", "Not found.");
+    if (!project || !place || (list.length === 0 && !holder && !can(caller, "project.update", place)))
+      throw new ApiError("not_found", "Not found.");
     const status = c.req.query("status") ?? "all";
     const q = c.req.query("q");
-    const cards = (await buildCards(deps, c.get("caller"), list))
+    const cards = (await buildCards(deps, c.get("caller"), ofType(list, c.req.query("type"))))
       .filter((card) => matches(card.title, q))
       .filter((card) => {
         if (status === "archived") return card.archivedAt !== null;
         if (card.archivedAt) return false;
         if (status === "your_turn") return card.status.kind === "waiting";
         if (status === "approved") return card.status.kind === "approved";
+        if (status.startsWith("property:")) return card.properties?.status === status.slice(9);
         return true;
       })
       .sort((a, b) =>
@@ -235,7 +262,23 @@ export function listRoutes(routes: Routes, deps: Deps) {
           ? a.title.localeCompare(b.title)
           : b.publishedAt.localeCompare(a.publishedAt),
       );
+    const manageFolders = can(caller, "project.update", place);
+    const folders = await spaceFolders(db, place.id);
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const visibleFolders = new Set<string>();
+    for (const { row } of list) {
+      let id = row.folderId;
+      while (id && !visibleFolders.has(id)) {
+        visibleFolders.add(id);
+        id = byId.get(id)?.parentId ?? null;
+      }
+    }
     return etagJson(c, {
+      folders: manageFolders ? folders : folders.filter((folder) => visibleFolders.has(folder.id)),
+      manageFolders,
+      statuses: [
+        ...new Set(list.flatMap(({ row }) => (row.properties.status ? [row.properties.status] : []))),
+      ].sort(),
       project: {
         slug: project.slug,
         name: project.name,
@@ -285,9 +328,18 @@ export function listRoutes(routes: Routes, deps: Deps) {
       .orderBy(desc(decisions.createdAt))
       .limit(1);
 
+    const [owner] = row.properties.ownerId
+      ? await db
+          .select({ name: people.name })
+          .from(people)
+          .where(
+            and(eq(people.orgId, row.orgId), eq(people.id, row.properties.ownerId), isNull(people.removedAt)),
+          )
+      : [];
     const body: Artifact = {
       ...card,
       projectName: project.name,
+      ownerName: owner?.name ?? null,
       projectKind: project.kind,
       visibility: row.visibility,
       publisherId: row.publisherId,
@@ -310,7 +362,9 @@ export function listRoutes(routes: Routes, deps: Deps) {
           }
         : null,
       permissions: {
+        publish: can(caller, "artifact.publish", resource),
         comment: can(caller, "artifact.comment", resource),
+        guestNeedsName: caller.kind === "guest" && guestCommentLink(caller.links, resource.id)?.name === "",
         decide: can(caller, "artifact.decide", resource),
         manage: can(caller, "artifact.manage", resource),
         share: can(caller, "artifact.share", resource),
@@ -324,7 +378,16 @@ export function listRoutes(routes: Routes, deps: Deps) {
   routes.get(
     "/api/artifacts/by-slug/:project/:slug",
     { action: "artifact.read", resource: artifactBySlug(deps), page: true },
-    async (c) => etagJson(c, await detail(c.var.caller, c.var.resource)),
+    async (c) => {
+      const { project, row } = c.var.resource;
+      if (project.slug !== c.req.param("project") || row.slug !== c.req.param("slug")) {
+        return c.redirect(
+          `/api/artifacts/by-slug/${encodeURIComponent(project.slug)}/${encodeURIComponent(row.slug)}`,
+          307,
+        );
+      }
+      return etagJson(c, await detail(c.var.caller, c.var.resource));
+    },
   );
 
   routes.get(

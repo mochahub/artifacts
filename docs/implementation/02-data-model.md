@@ -35,6 +35,9 @@
 | `suggestion_status` | `open`, `accepted`, `rejected`, `stale`, `expired`, `withdrawn` |
 | `suggestion_op` | `replace`, `insert`, `delete`, `meta` |
 | `run_status` | `active`, `finished`, `accepted`, `rejected`, `cancelled`, `expired` |
+| `artifact_type` | `docs`, `slides`, `sheets`, `design`, `data`, `whiteboard` (16) |
+| `delivery_kind` | `comments`, `start` |
+| `delivery_status` | `held`, `pending`, `routing`, `asking`, `sent`, `waiting`, `failed`, `cancelled` |
 
 ## Tables
 
@@ -209,6 +212,10 @@ Index: unique `(org_id, lower(email)) where removed_at is null`.
 | `agent_maintained`, `agent_maintained_by`, `agent_maintained_at` | bool not null default false, uuid null FK people, timestamptz null | An owner let agents edit this wiki page directly, whatever its audience (13). Lasts across versions. |
 | `archived_at`, `archived_by` | timestamptz, uuid null | Archived = read-only (SPEC §5.5). |
 | `deleted_at`, `deleted_by`, `purge_after` | timestamptz, uuid null, timestamptz | In Recently deleted while set; `purge_after` = `deleted_at` + 30 days. |
+| `type` | `artifact_type` null | One of the six types (16). Null is a plain page. Set at publish, or by a person. |
+| `home` | jsonb null | The T3 thread its comments go to: `ArtifactHome` (16). |
+| `properties` | jsonb not null default `{}` | Doc-store properties: status, owner, date (16). |
+| `folder_id` | uuid null FK folders | Its folder within the project; null is the project's top level. |
 | `created_at`, `updated_at` | timestamptz | |
 
 Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_at is null`; `(purge_after) where deleted_at is not null`.
@@ -217,7 +224,13 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 
 **`artifact_team_access`**: a team's access to one artifact. PK `(artifact_id, team_id)`, `org_id`, `permission`, `granted_by`, `via_token` (boolean not null default false, as on `artifact_access`), `created_at`. Index `(team_id)`. It's separate from `artifact_access` because that table's key needs a person, and widening it wouldn't be additive.
 
-**`share_links`**: `id`, `org_id`, `artifact_id`, `token_hash` unique (URL `/s/<secret>`), `permission`, `created_by`, `created_at`, `expires_at` null, `revoked_at` null.
+**`share_links`**: `id`, `org_id`, `artifact_id`, `token_hash` unique (URL `/s/<secret>`), `permission`, `created_by`, `created_at`, `expires_at` null, `revoked_at` null, `token_enc` text null (the primary link's token, encrypted so it can be shown again, 16), `primary` boolean not null default false (at most one live primary per artifact).
+
+**`folders`**: folders within a project (16). `id`, `org_id`, `project_id`, `parent_id` uuid null FK folders, `name`, `position` int, `created_by`, `created_at`, `updated_at`, `deleted_at` null.
+
+**`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `projects` jsonb, `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
+
+**`deliveries`**: comments or a start waiting to go to T3 (16). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `payload` jsonb, `requested_by` null, `ready_at`, `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
 
 ### Versions and content
 
@@ -238,6 +251,7 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 | `summary` | text null | The manifest's `summary`, at most 280 characters. Null on versions from before it existed; those show their first text instead (03). |
 | `tags` | text[] null | The manifest's `tags`, at most 8 of at most 32 characters. |
 | `published_by` | uuid FK people | |
+| `origin` | jsonb null | What made it: harness, T3 thread, repo and branch (`Origin`, 16). Untrusted; it only routes. |
 | `agent` | text null | "Claude Code", from the CLI's detection. |
 | `restored_from` | int null | Set when the version was made by restoring version n. |
 | `checkpoint` | `checkpoint_kind` null | What made the version from an edited draft (13). Null for a publish or a restore. |

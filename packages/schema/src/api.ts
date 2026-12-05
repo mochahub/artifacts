@@ -3,6 +3,7 @@ import {
   ACTIVITY_KINDS,
   AGENT_MAX,
   ANCHOR_STATES,
+  ARTIFACT_TYPES,
   BLOCK_ID_PATTERN,
   CHECKPOINT_KINDS,
   COMMENT_MAX,
@@ -27,6 +28,7 @@ import {
   VERSION_NAME_MAX,
   WIKI_ROLES,
 } from "./constants.ts";
+import { ArtifactTypeSchema, Origin, Properties } from "./doc-store.ts";
 import { ArticleTheme, Brand, Key, Slug, Summary, Tags, Visibility, WikiMeta } from "./manifest.ts";
 
 export const ProjectKind = z.enum(PROJECT_KINDS);
@@ -354,6 +356,14 @@ export const ArtifactCard = z.object({
   agent: z.string().nullable(),
   publishedAt: Time,
   archivedAt: Time.nullable(),
+  /** What it is (16). Null is a plain page. Absent from older servers. */
+  type: z.enum(ARTIFACT_TYPES).nullable().optional(),
+  /** Status, owner and date (16, "Library"). Absent from older servers. */
+  properties: z
+    .object({ status: z.string().optional(), ownerId: z.string().optional(), date: z.string().optional() })
+    .optional(),
+  /** Its folder in its space, or null at the top. Absent from older servers. */
+  folderId: Id.nullable().optional(),
 });
 export type ArtifactCard = z.infer<typeof ArtifactCard>;
 
@@ -368,6 +378,7 @@ export const Decision = z.object({
 export const Artifact = ArtifactCard.extend({
   /** The project's display name, for the back link. Absent from older servers. */
   projectName: z.string().optional(),
+  ownerName: z.string().nullable().optional(),
   /** `wiki` when the project is a wiki, so the viewer shows links and sources. Absent from older servers. */
   projectKind: ProjectKind.optional(),
   visibility: Visibility,
@@ -385,7 +396,9 @@ export const Artifact = ArtifactCard.extend({
   ),
   decision: Decision.nullable(),
   permissions: z.object({
+    publish: z.boolean().optional(),
     comment: z.boolean(),
+    guestNeedsName: z.boolean().optional(),
     /** Approve, request changes or resolve: people only, and not on access a token granted. Absent from older servers. */
     decide: z.boolean().optional(),
     manage: z.boolean(),
@@ -556,6 +569,8 @@ export type CanvasFrame = z.infer<typeof CanvasFrame>;
 const FileRef = z.object({ hash: Sha256, size: z.number().int().nonnegative(), type: z.string() });
 
 export const PublishPrepare = z.object({
+  type: ArtifactTypeSchema.optional(),
+  origin: Origin.optional(),
   project: Slug,
   projectName: z.string().optional(),
   repo: z.string().max(500).nullable().optional(),
@@ -643,6 +658,8 @@ export type PageMeta = PageRecord["meta"];
 export type Renders = FrameRecord["renders"];
 
 export const PublishCommit = z.object({
+  type: ArtifactTypeSchema.optional(),
+  origin: Origin.optional(),
   uploadId: z.string(),
   /**
    * Retire a page's draft without saving it first, when it can't be saved (13, "When a version is made
@@ -717,6 +734,21 @@ export const Anchor = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("block"), blockKey: z.string() }),
   ObjectAnchor,
+  /**
+   * A spot on a free-form page, reported by the anchor script the content host adds (16, "Anchors").
+   * `path` is a `data-anchor` id when the page has one, else a CSS path; `quote` is selected text.
+   */
+  z.object({
+    type: z.literal("dom"),
+    path: z.string().max(500),
+    quote: z
+      .object({ exact: z.string().max(500), prefix: z.string().max(64), suffix: z.string().max(64) })
+      .optional(),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    /** Where the page was scrolled to, as a share of its height, for a fallback when `path` is gone. */
+    scroll: z.number().min(0).max(1).optional(),
+  }),
 ]);
 export type Anchor = z.infer<typeof Anchor>;
 
@@ -755,6 +787,7 @@ export const Thread = z.object({
 export type Thread = z.infer<typeof Thread>;
 
 export const CreateThread = z.object({
+  guestName: GuestName.shape.name.optional(),
   pageKey: z.string(),
   anchor: Anchor.nullable(),
   body: Body,
@@ -762,6 +795,7 @@ export const CreateThread = z.object({
   agent: AgentName.nullable().optional(),
 });
 export const CreateComment = z.object({
+  guestName: GuestName.shape.name.optional(),
   body: Body,
   marksFixed: z.boolean().optional(),
   agent: AgentName.nullable().optional(),
@@ -842,6 +876,9 @@ export const LibraryMatch = z.object({
   snippet: z.string(),
 });
 export const LibraryCard = z.object({
+  type: ArtifactTypeSchema.nullable().optional(),
+  properties: Properties.optional(),
+  folderId: Id.nullable().optional(),
   project: z.string(),
   slug: z.string(),
   title: z.string(),
@@ -1080,16 +1117,21 @@ export const ArtifactAccess = z.object({
       members: z.number().int(),
     }),
   ),
+  spaceTeams: z
+    .array(z.object({ id: Id, slug: z.string(), name: z.string(), permission: ProjectPermission }))
+    .optional(),
   inherited: z.array(
     Person.extend({
       level: Level,
       via: z.enum(["publisher", "role", "grant"]),
       sources: z.array(z.object({ kind: z.enum(["team", "project"]), slug: z.string(), name: z.string() })),
+      fromSpace: z.boolean().optional(),
       capped: z.boolean(),
     }),
   ),
   project: z.object({ slug: z.string(), name: z.string(), restricted: z.boolean() }).nullable(),
   canShareOutside: z.boolean(),
+  linkSharing: z.boolean().optional(),
   links: z.array(z.object({ id: Id, permission: Permission, expiresAt: Time.nullable(), createdAt: Time })),
 });
 export type ArtifactAccess = z.infer<typeof ArtifactAccess>;

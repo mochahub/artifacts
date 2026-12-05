@@ -12,6 +12,8 @@ import { createApp } from "../http/app.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { bucketOrigin } from "../s3.ts";
+import anchorScript from "./anchor.js" with { type: "text" };
+import { injectAnchors, isHtml } from "./anchor-html.ts";
 import { corsPreflight, runBackend } from "./proxy.ts";
 import { type ContentPayload, verifyContentToken } from "./token.ts";
 
@@ -97,6 +99,13 @@ export function createContentApp(deps: Deps) {
     c.header("X-Content-Type-Options", "nosniff");
   });
 
+  app.get("/_a/anchor.js", (c) =>
+    c.body(anchorScript, 200, {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "public, max-age=86400",
+    }),
+  );
+
   /** The token proves who; this proves they still may (04). Cached at most 5 seconds. */
   async function stillAllowed(token: string, payload: ContentPayload): Promise<boolean> {
     const now = clock.now().getTime();
@@ -130,11 +139,15 @@ export function createContentApp(deps: Deps) {
       .where(and(eq(people.id, payload.c.id), isNull(people.removedAt)))
       .limit(1);
     if (!person) return null;
+    const org = payload.c.sharedGuestId ? await findOrg(db) : null;
+    const shared =
+      org && payload.c.sharedGuestId ? await guestCaller(deps, org, payload.c.sharedGuestId) : null;
     return {
       kind: "person",
       sessionId: "",
       recentAuth: false,
       person: personView(person),
+      sharedGuest: shared ? { id: shared.guestId, links: shared.links } : undefined,
     };
   }
 
@@ -158,7 +171,8 @@ export function createContentApp(deps: Deps) {
     const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("range") ?? "");
     const ranged = range !== null && (range[1] !== "" || range[2] !== "");
     // The size was proved when the version was published, so a big file needn't be loaded to know it.
-    const pieces = ranged && file.size > PIECE_BYTES;
+    const html = isHtml(file.type);
+    const pieces = ranged && !html && file.size > PIECE_BYTES;
 
     let body: Uint8Array | undefined;
     if (!pieces) {
@@ -169,6 +183,10 @@ export function createContentApp(deps: Deps) {
         body = object.body;
         blobs.set(file.hash, body);
       }
+    }
+    if (html && body) {
+      const response = await injectAnchors(new Response(body as Uint8Array<ArrayBuffer>));
+      body = new Uint8Array(await response.arrayBuffer());
     }
     if (range && ranged) {
       const size = body?.length ?? file.size;
@@ -226,7 +244,15 @@ export function createContentApp(deps: Deps) {
     const prefix = `/t/${c.req.param("token")}/${c.req.param("version")}/api/`;
     const { payload, caller } = await authorize(c.req.param("token"), Number(match[1]));
     if (c.req.method === "OPTIONS") return corsPreflight();
-    return runBackend(c, deps, deps.sandbox, payload, caller, c.req.path.slice(prefix.length));
+    const response = await runBackend(
+      c,
+      deps,
+      deps.sandbox,
+      payload,
+      caller,
+      c.req.path.slice(prefix.length),
+    );
+    return response.body && isHtml(response.headers.get("Content-Type")) ? injectAnchors(response) : response;
   });
 
   app.get("/t/:token/:version/*", async (c) => {

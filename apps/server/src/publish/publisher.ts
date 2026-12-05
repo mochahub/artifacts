@@ -1,4 +1,7 @@
 import {
+  type ArtifactHome,
+  type ArtifactType,
+  ArtifactTypeSchema,
   agentLabel,
   type BlockRecord,
   type CheckpointKind,
@@ -6,16 +9,19 @@ import {
   type FrameRecord,
   HOUR_MS,
   isBundlePath,
+  MANIFEST,
   normalizeRepo,
+  type Origin,
   type PageRecord,
   type PublishCommit,
   type PublishPrepare,
   type PublishResult,
+  typeOfPages,
 } from "@artifacts/schema";
 import type { BoardSnapshot } from "@artifacts/schema/boards";
 import { sanitizeArticle } from "@artifacts/schema/sanitize";
 import { articleLinks } from "@artifacts/schema/wiki";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { type ArtifactRow, findArtifact, type ProjectRow, toProject, toResource } from "../auth/access.ts";
 import { type Asker, actorOf, agentOf } from "../auth/caller.ts";
@@ -24,7 +30,17 @@ import { signPayload, verifyPayload } from "../auth/signed.ts";
 import { carryBoardLocked, publishOntoBoardLocked } from "../boards/merge.ts";
 import type { Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
-import { activity, artifacts, blobs, people, projectAccess, projects, versions } from "../db/schema.ts";
+import {
+  activity,
+  artifacts,
+  blobs,
+  pages,
+  people,
+  projectAccess,
+  projects,
+  versions,
+} from "../db/schema.ts";
+import { noAgent } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { carryIds } from "../editing/carry.ts";
 import { outsideDraft } from "../editing/checkpoint.ts";
@@ -58,6 +74,8 @@ type UploadTicket = {
   isNew: boolean;
   project: string;
   projectName: string;
+  type?: ArtifactType;
+  origin?: Origin;
   repo: string | null;
   slug: string;
   title: string;
@@ -84,6 +102,8 @@ export type Publisher = ReturnType<typeof createPublisher>;
 /** What a new version holds, from a publish, an article or a checkpoint (13, "Checkpoints"). */
 export type VersionInput = {
   artifactId: string;
+  type?: ArtifactType;
+  origin?: Origin;
   orgId: string;
   projectId: string;
   title: string;
@@ -139,6 +159,7 @@ export async function commitVersion(
     summary: input.summary,
     tags: input.tags,
     wiki: input.wiki,
+    origin: input.origin,
     links: input.links,
     publishedBy: by.personId,
     agent: by.agent,
@@ -157,12 +178,35 @@ export async function commitVersion(
     input.boards,
   );
   const board = input.boards?.[0];
+  const type =
+    input.type ??
+    (n === 1
+      ? (current?.type ??
+        typeOfPages(
+          input.pages.map((page) => page.kind),
+          { board: Boolean(board) },
+        ))
+      : undefined);
+  const home: ArtifactHome | undefined =
+    input.origin?.t3 && !(await noAgent(tx, input.artifactId))
+      ? {
+          ...input.origin.t3,
+          setBy: "publish",
+          setAt: input.now.toISOString(),
+          personId: by.personId,
+        }
+      : undefined;
   const before = previous ? await hashesOf(tx, previous.id) : NOTHING;
   const after = { frames: frameHashes(input.frames), blocks: blockHashes(input.blocks) };
   await tx
     .update(artifacts)
     .set({
       latestVersion: n,
+      type,
+      home: home
+        ? sql`case when ${artifacts.home} is null or ${artifacts.home}->>'setBy' in ('publish', 'start')
+            then ${JSON.stringify(home)}::jsonb else ${artifacts.home} end`
+        : undefined,
       title: input.title,
       hasBackend: Boolean(input.backendHash),
       updatedAt: input.now,
@@ -318,6 +362,8 @@ export function createPublisher(deps: Deps) {
       isNew: !existing,
       project: body.project,
       projectName: body.projectName ?? body.project,
+      type: body.type,
+      origin: body.origin,
       // Whatever a client sends: a remote can hold a password, and lookups need one form for one repo.
       repo: normalizeRepo(body.repo),
       slug: body.slug,
@@ -336,12 +382,30 @@ export function createPublisher(deps: Deps) {
     };
   }
 
+  async function manifestType(file: { hash: string } | undefined): Promise<ArtifactType | undefined> {
+    if (!file) return undefined;
+    const object = await bucket.get(blobKey(file.hash));
+    if (!object) return undefined;
+    try {
+      const value: unknown = JSON.parse(new TextDecoder().decode(object.body));
+      if (value && typeof value === "object" && "type" in value) {
+        return ArtifactTypeSchema.safeParse(value.type).data;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    return undefined;
+  }
+
   async function commit(
     asker: Asker,
     body: z.infer<typeof PublishCommit>,
     payload: string | null = null,
-    /** Server-only: `POST /api/boards` starts an empty native board on this page. Never a body field. */
-    internal: { nativeBoard?: string } = {},
+    /** Server-only options for board creation and replacing a hosted prototype. */
+    internal: {
+      nativeBoard?: string;
+      singlePrototype?: { pageKey: string; generatedFiles: readonly string[] };
+    } = {},
   ) {
     const { org } = asker;
     const ticket = verifyPayload<UploadTicket>(body.uploadId, env.sessionSecret, UPLOAD_INFO);
@@ -447,6 +511,10 @@ export function createPublisher(deps: Deps) {
       taken.set(block.pageKey, at + 1);
       return list[at] ?? block;
     });
+    const metadata = {
+      type: body.type ?? ticket.type ?? (await manifestType(body.files[MANIFEST])),
+      origin: body.origin ?? ticket.origin,
+    };
     const publisher = actorOf(caller);
     const agent = agentOf(caller, body.agent);
     const now = clock.now();
@@ -454,6 +522,7 @@ export function createPublisher(deps: Deps) {
     let boardPlacement: PublishResult["board"];
     const result = await db.transaction(async (tx) => {
       await lockArtifact(tx, ticket.artifactId, "content");
+      if (metadata.origin?.t3) await lockArtifact(tx, ticket.artifactId, "threads");
 
       let [project] = await tx
         .select()
@@ -540,6 +609,23 @@ export function createPublisher(deps: Deps) {
           .where(and(eq(versions.artifactId, current.id), eq(versions.n, current.latestVersion)));
         if (base?.files["__librarian_source.json"])
           throw new ApiError("read_only", "Imported sources are immutable.");
+        if (base && internal.singlePrototype) {
+          const { generatedFiles } = internal.singlePrototype;
+          const extraFiles = Object.keys(base.files).filter((path) => !generatedFiles.includes(path));
+          if (base.backendHash || extraFiles.length > 1)
+            throw new ApiError(
+              "conflict",
+              "This publish would replace a backend or bundled files. Use artifacts pack.",
+            );
+          const prior = await tx.select().from(pages).where(eq(pages.versionId, base.id)).limit(2);
+          if (
+            prior.length !== 1 ||
+            prior[0]?.kind !== "prototype" ||
+            prior[0]?.pageKey !== internal.singlePrototype.pageKey
+          ) {
+            throw new ApiError("conflict", "This publish would replace other pages. Use artifacts pack.");
+          }
+        }
       }
       // Checked again under the lock: it may have been archived or deleted during the uploads above.
       if (current?.archivedAt)
@@ -582,6 +668,7 @@ export function createPublisher(deps: Deps) {
             orgId: org.id,
             projectId: project.id,
             title: ticket.title,
+            ...metadata,
             files: board.files,
             backendHash: null,
             message: body.message ?? null,
@@ -652,6 +739,7 @@ export function createPublisher(deps: Deps) {
           orgId: org.id,
           projectId: project.id,
           title: ticket.title,
+          ...metadata,
           files: native?.files ?? body.files,
           backendHash: body.backendHash ?? null,
           message: body.message ?? null,
