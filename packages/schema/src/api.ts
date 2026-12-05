@@ -28,6 +28,7 @@ import {
   VERSION_NAME_MAX,
   WIKI_ROLES,
 } from "./constants.ts";
+import { ArtifactTypeSchema, Origin, Properties } from "./doc-store.ts";
 import { ArticleTheme, Brand, Key, Slug, Summary, Tags, Visibility, WikiMeta } from "./manifest.ts";
 
 export const ProjectKind = z.enum(PROJECT_KINDS);
@@ -565,6 +566,8 @@ export type CanvasFrame = z.infer<typeof CanvasFrame>;
 const FileRef = z.object({ hash: Sha256, size: z.number().int().nonnegative(), type: z.string() });
 
 export const PublishPrepare = z.object({
+  type: ArtifactTypeSchema.optional(),
+  origin: Origin.optional(),
   project: Slug,
   projectName: z.string().optional(),
   repo: z.string().max(500).nullable().optional(),
@@ -652,6 +655,8 @@ export type PageMeta = PageRecord["meta"];
 export type Renders = FrameRecord["renders"];
 
 export const PublishCommit = z.object({
+  type: ArtifactTypeSchema.optional(),
+  origin: Origin.optional(),
   uploadId: z.string(),
   /**
    * Retire a page's draft without saving it first, when it can't be saved (13, "When a version is made
@@ -866,6 +871,9 @@ export const LibraryMatch = z.object({
   snippet: z.string(),
 });
 export const LibraryCard = z.object({
+  type: ArtifactTypeSchema.nullable().optional(),
+  properties: Properties.optional(),
+  folderId: Id.nullable().optional(),
   project: z.string(),
   slug: z.string(),
   title: z.string(),

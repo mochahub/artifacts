@@ -190,6 +190,7 @@ export const WikiMeta = z
 export type WikiMeta = z.infer<typeof WikiMeta>;
 
 export const Manifest = z.object({
+  type: ArtifactTypeSchema.optional(),
   project: Slug,
   type: ArtifactTypeSchema.optional(),
   projectName: z.string().optional(),
