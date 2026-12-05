@@ -34,12 +34,12 @@ unless the requested change calls for an edit there.
 Use this key for a new model. Put it near the grid and mark roles with text
 or editability as well as colour.
 
-| Cell role | Treatment |
-| --- | --- |
-| Hard-coded input or scenario control | Blue text, such as `#174ea6` on a light cell. Label the editable range. |
-| Formula | Black text on a light sheet. Use legible neutral ink on a dark sheet. |
-| Link to another sheet | Green text, such as `#137333` on a light cell. Name the source sheet in the legend or note. |
-| Key assumption | Pale yellow fill, such as `#fff4cc`. Keep the input text readable and label the assumption. |
+| Cell role                            | Treatment                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Hard-coded input or scenario control | Blue text, such as `#174ea6` on a light cell. Label the editable range.                     |
+| Formula                              | Black text on a light sheet. Use legible neutral ink on a dark sheet.                       |
+| Link to another sheet                | Green text, such as `#137333` on a light cell. Name the source sheet in the legend or note. |
+| Key assumption                       | Pale yellow fill, such as `#fff4cc`. Keep the input text readable and label the assumption. |
 
 Bright yellow `#ffd84d` belongs to a person's mark in Artifacts. Use the
 paler fill for assumptions. The model's blue input ink also has a different
@@ -56,15 +56,15 @@ Put currency and scale in the column heading, such as `Revenue (USD millions)`.
 Set precision by the decision the numbers support. Use the same decimals
 throughout a comparable column and right-align numeric cells.
 
-| Value | Display convention |
-| --- | --- |
-| Year label | Store as text. Show `2026` with no thousands separator. |
-| Currency | Group thousands and keep the currency and scale visible in the header. |
-| Zero | Display `-` where the model uses this convention. Identify it as zero in the legend and keep the stored value numeric. |
-| Negative | Use parentheses, such as `(1,240)` or `(3.0%)`. |
-| Percentage | Store the fraction `0.15` and display `15.0%`. |
-| Multiple | Use a format such as `6.2x`. |
-| Missing | Leave blank or use a distinct missing-data label. Explain which convention the grid uses. |
+| Value      | Display convention                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Year label | Store as text. Show `2026` with no thousands separator.                                                                |
+| Currency   | Group thousands and keep the currency and scale visible in the header.                                                 |
+| Zero       | Display `-` where the model uses this convention. Identify it as zero in the legend and keep the stored value numeric. |
+| Negative   | Use parentheses, such as `(1,240)` or `(3.0%)`.                                                                        |
+| Percentage | Store the fraction `0.15` and display `15.0%`.                                                                         |
+| Multiple   | Use a format such as `6.2x`.                                                                                           |
+| Missing    | Leave blank or use a distinct missing-data label. Explain which convention the grid uses.                              |
 
 Apply formatting to formula results and inputs alike. Preserve enough
 precision in storage to reproduce totals. Use one labelled assumption cell

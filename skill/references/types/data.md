@@ -30,14 +30,14 @@ Write the question in the reader's terms before picking a chart. Put the
 answer in the chart heading and keep the time window and units nearby.
 Start with a text value or a small table when people need exact lookup.
 
-| Question | Chart |
-| --- | --- |
-| How did it change over time? | Line chart with a chronological axis and breaks for missing observations. |
-| Which category is larger? | Sorted horizontal bars on a common zero baseline. Keep meaningful category order when the categories have one. |
-| How far is it from a target? | Dot plot or bars with a clearly labelled target line and one common scale. |
-| What makes up the total? | Stacked bar for a few categories, or a flat pie for at most three distinct slices of a meaningful whole. |
-| How are values distributed? | Histogram with equal-width bins and the count or share on the vertical axis. |
-| Do two measures move together? | Scatter plot with one measure per axis. Label notable observations and describe the association carefully. |
+| Question                       | Chart                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| How did it change over time?   | Line chart with a chronological axis and breaks for missing observations.                                      |
+| Which category is larger?      | Sorted horizontal bars on a common zero baseline. Keep meaningful category order when the categories have one. |
+| How far is it from a target?   | Dot plot or bars with a clearly labelled target line and one common scale.                                     |
+| What makes up the total?       | Stacked bar for a few categories, or a flat pie for at most three distinct slices of a meaningful whole.       |
+| How are values distributed?    | Histogram with equal-width bins and the count or share on the vertical axis.                                   |
+| Do two measures move together? | Scatter plot with one measure per axis. Label notable observations and describe the association carefully.     |
 
 Use matching axes for charts meant to be compared. Give bars a common zero
 baseline so length represents magnitude. Label reference lines with what they

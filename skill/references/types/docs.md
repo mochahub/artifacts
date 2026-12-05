@@ -80,12 +80,12 @@ Use the team's established format where one exists. Gather recent facts
 from the people and records responsible for the work. Write the most
 important information first and keep links beside the claims they support.
 
-| Format | Structure |
-| --- | --- |
-| 3P update | Name the team and dates. **Progress** covers recent outcomes and metrics. **Plans** names the next priorities. **Problems** names blockers, impacts and any help needed. Use one to three sentences per section. |
-| Newsletter | Open with the items that affect the most people. Group short entries by company announcements, major milestones and leadership updates. Link to the original announcements and use the company's voice. |
-| FAQ | Use one real reader question per heading. Give the answer in one or two sentences, link the authoritative source and identify who can confirm any open point. Prioritize questions people ask repeatedly. |
-| Incident report | Lead with status, who was affected and for how long. Give a dated timeline, then cover the cause or current evidence, mitigation, recovery and follow-up actions with owners and dates. |
+| Format          | Structure                                                                                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3P update       | Name the team and dates. **Progress** covers recent outcomes and metrics. **Plans** names the next priorities. **Problems** names blockers, impacts and any help needed. Use one to three sentences per section. |
+| Newsletter      | Open with the items that affect the most people. Group short entries by company announcements, major milestones and leadership updates. Link to the original announcements and use the company's voice.          |
+| FAQ             | Use one real reader question per heading. Give the answer in one or two sentences, link the authoritative source and identify who can confirm any open point. Prioritize questions people ask repeatedly.        |
+| Incident report | Lead with status, who was affected and for how long. Give a dated timeline, then cover the cause or current evidence, mitigation, recovery and follow-up actions with owners and dates.                          |
 
 Keep a 3P update readable in under a minute. Match detail to scope, with
 company outcomes for a company update and concrete work for a team update.

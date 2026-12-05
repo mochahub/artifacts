@@ -62,15 +62,15 @@ most of the area, use quieter tones for depth, and reserve a sharp accent for
 an action or focal element. Use the names and colours below as starting
 points. The fonts are adaptations for web use, listed as display then body.
 
-| Theme | Dominant surface | Ink | Support and accent | Type |
-| --- | --- | --- | --- | --- |
-| Ocean depths | `#1a2332` | `#f1faee` | `#a8dadc`, `#2d8b8b` | Barlow Condensed / DM Sans |
-| Forest canopy | `#faf9f6` | `#2d4a2b` | `#7d8471`, `#a4ac86` | Fraunces / Source Sans 3 |
-| Arctic frost | `#fafafa` | `#29394d` | `#d4e4f7`, `#4a6fa5` | Archivo Narrow / Instrument Sans |
-| Sunset boulevard | `#fbf3e5` | `#264653` | `#e9c46a`, `#e76f51` | DM Serif Text / Barlow |
-| Desert rose | `#e8d5c4` | `#5d2e46` | `#d4a5a5`, `#b87d6d` | Gloock / Work Sans |
-| Botanical garden | `#f5f3ed` | `#24392b` | `#4a7c59`, `#b7472a` | Cormorant Garamond / Mulish |
-| Modern minimalist | `#ffffff` | `#36454f` | `#d3d3d3`, `#708090` | Archivo Black / Chivo |
+| Theme             | Dominant surface | Ink       | Support and accent   | Type                             |
+| ----------------- | ---------------- | --------- | -------------------- | -------------------------------- |
+| Ocean depths      | `#1a2332`        | `#f1faee` | `#a8dadc`, `#2d8b8b` | Barlow Condensed / DM Sans       |
+| Forest canopy     | `#faf9f6`        | `#2d4a2b` | `#7d8471`, `#a4ac86` | Fraunces / Source Sans 3         |
+| Arctic frost      | `#fafafa`        | `#29394d` | `#d4e4f7`, `#4a6fa5` | Archivo Narrow / Instrument Sans |
+| Sunset boulevard  | `#fbf3e5`        | `#264653` | `#e9c46a`, `#e76f51` | DM Serif Text / Barlow           |
+| Desert rose       | `#e8d5c4`        | `#5d2e46` | `#d4a5a5`, `#b87d6d` | Gloock / Work Sans               |
+| Botanical garden  | `#f5f3ed`        | `#24392b` | `#4a7c59`, `#b7472a` | Cormorant Garamond / Mulish      |
+| Modern minimalist | `#ffffff`        | `#36454f` | `#d3d3d3`, `#708090` | Archivo Black / Chivo            |
 
 Create a named palette and type pair from the brief when the presets feel
 wrong. Check contrast in the intended combinations, including icons, muted

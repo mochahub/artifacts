@@ -64,14 +64,14 @@ Select the layout that makes the evidence easiest to understand. Keep the
 deck's margins, title alignment and spacing consistent while allowing
 individual slides to use different shapes.
 
-| Layout | Use it for |
-| --- | --- |
-| Two columns | Pair a claim or explanation with a chart, drawing or supporting facts. Align the starts and give the evidence enough width. |
+| Layout          | Use it for                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Two columns     | Pair a claim or explanation with a chart, drawing or supporting facts. Align the starts and give the evidence enough width.   |
 | Image with text | Show a tangible subject, environment or change. Crop around what matters and keep the caption or claim on a readable surface. |
-| Big number | Put one decisive measurement first. Keep its unit, period and comparison close to the figure. |
-| Timeline | Show order or elapsed time. Use dates for milestones and arrows where the direction needs to be explicit. |
-| Comparison | Put options or before and after views side by side. Use matching labels and scales for comparable measures. |
-| Quote | Give a short, telling line the full slide. Add the speaker and context near it. Typography can carry the visual here. |
+| Big number      | Put one decisive measurement first. Keep its unit, period and comparison close to the figure.                                 |
+| Timeline        | Show order or elapsed time. Use dates for milestones and arrows where the direction needs to be explicit.                     |
+| Comparison      | Put options or before and after views side by side. Use matching labels and scales for comparable measures.                   |
+| Quote           | Give a short, telling line the full slide. Add the speaker and context near it. Typography can carry the visual here.         |
 
 Vary layouts as the story moves. Use the same comparison layout when the
 reader needs to compare several slides as a set. Replace routine
