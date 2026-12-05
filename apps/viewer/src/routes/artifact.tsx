@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Diff, Ellipsis, FileText, Images } from "luc
 import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
+import { useArtifactAddress } from "../components/artifact-address.ts";
 import { StatusWord } from "../components/cards.tsx";
 import { Gate, Loaded } from "../components/loaded.tsx";
 import { ArchivedBanner, ArtifactMenu } from "../components/manage.tsx";
@@ -33,9 +34,13 @@ export function ArtifactPage() {
   const remote = usePoll<Artifact>(artifactApi({ project, slug: params.artifact ?? "" }), 10_000);
   // Another artifact's detail must not stand in for this one while it loads: the shape does.
   const artifact = remote.loading ? null : remote.data.value;
+  useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
   useTitle(artifact?.title);
   // One page is the work itself, like any web page: open it, with the rest in its corner sheet.
-  const single = artifact?.pages.length === 1 ? artifactHref(artifact, artifact.pages[0]?.key) : null;
+  const single =
+    artifact?.project === project && artifact.pages.length === 1
+      ? artifactHref(artifact, artifact.pages[0]?.key)
+      : null;
   useEffect(() => {
     // The query rides along: `?edit=1` opens the editor on the page it lands on.
     if (single) route(`${single}${url.includes("?") ? url.slice(url.indexOf("?")) : ""}`, true);
@@ -100,20 +105,22 @@ function Detail({ artifact, refresh }: { artifact: Artifact; refresh(): Promise<
       <ArchivedBanner artifact={artifact} onChanged={refresh} />
       <h1 class="h1">{artifact.title}</h1>
       <div class="byline">
-        <span>
-          <button
-            type="button"
-            class="vchip"
-            style="padding:4px 0;min-height:0"
-            aria-label="Version history"
-            onClick={() => {
-              history.value = true;
-            }}
-          >
-            v{artifact.latestVersion}
-          </button>{" "}
-          by {agentShort(artifact.agent ?? artifact.publishedBy)}, {ago(artifact.publishedAt)}
-        </span>
+        {artifact.latestVersion > 0 && (
+          <span>
+            <button
+              type="button"
+              class="vchip"
+              style="padding:4px 0;min-height:0"
+              aria-label="Version history"
+              onClick={() => {
+                history.value = true;
+              }}
+            >
+              v{artifact.latestVersion}
+            </button>{" "}
+            by {agentShort(artifact.agent ?? artifact.publishedBy)}, {ago(artifact.publishedAt)}
+          </span>
+        )}
         <StatusWord card={artifact} />
       </div>
       {changed.length > 0 && (
@@ -125,7 +132,7 @@ function Detail({ artifact, refresh }: { artifact: Artifact; refresh(): Promise<
           <div class="ss">{changed.map((page) => page.title ?? page.key).join(", ")}</div>
         </div>
       )}
-      <span class="gh">{plural(artifact.pages.length, "page")}</span>
+      {artifact.latestVersion > 0 && <span class="gh">{plural(artifact.pages.length, "page")}</span>}
       <div class="group">
         {artifact.pages.map((page) => (
           <a class="li" href={artifactHref(artifact, page.key)} key={page.key}>

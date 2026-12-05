@@ -14,6 +14,7 @@ import type { Remote } from "../poll.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
 import { firstChange, markChanges } from "./diff.ts";
+import { markLinkCards } from "./link-cards.ts";
 import { useLiquidChrome, usePool } from "./liquid.ts";
 import { decorate, quoteFromSelection } from "./marks.ts";
 
@@ -217,6 +218,7 @@ export function ArticleView({
         }
         body.current.innerHTML = html;
         changed.value = old === undefined ? null : old === null ? "new" : markChanges(body.current, old);
+        markLinkCards(body.current);
         loaded.value += 1;
       },
       () => {

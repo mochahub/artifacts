@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   artifactAccess,
   artifacts,
@@ -7,6 +7,7 @@ import {
   projects,
   teamMembers,
   teams,
+  tombstones,
 } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import type { Caller } from "./caller.ts";
@@ -238,6 +239,7 @@ export async function findArtifactBySlug(
   orgId: string,
   project: string,
   slug: string,
+  followMoves = false,
 ): Promise<LoadedArtifact | null> {
   const [found] = await deps.db
     .select({ row: artifacts })
@@ -245,7 +247,22 @@ export async function findArtifactBySlug(
     .innerJoin(projects, eq(projects.id, artifacts.projectId))
     .where(and(eq(artifacts.orgId, orgId), eq(projects.slug, project), eq(artifacts.slug, slug)))
     .limit(1);
-  return found ? toResource(deps, found.row) : null;
+  if (found) return toResource(deps, found.row);
+  if (!followMoves) return null;
+  const [alias] = await deps.db
+    .select({ artifactId: tombstones.title })
+    .from(tombstones)
+    .where(
+      and(
+        eq(tombstones.orgId, orgId),
+        eq(tombstones.kind, "artifact_move"),
+        eq(tombstones.projectSlug, project),
+        eq(tombstones.slug, slug),
+      ),
+    )
+    .orderBy(desc(tombstones.purgedAt), desc(tombstones.id))
+    .limit(1);
+  return alias ? findArtifact(deps, orgId, alias.artifactId) : null;
 }
 
 /** Many at once, for feeds that would otherwise ask per artifact. */

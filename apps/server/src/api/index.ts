@@ -6,7 +6,9 @@ import type { Routes } from "../http/routes.ts";
 import { ingestionRoutes } from "../librarian/ingestion/routes.ts";
 import { proposalRoutes } from "../librarian/proposal-routes.ts";
 import { librarianRoutes } from "../librarian/routes.ts";
+import { artifactPatchRoutes } from "../library/artifact-patch.ts";
 import { brandRoutes } from "../library/brand.ts";
+import { folderRoutes } from "../library/folders.ts";
 import { libraryRoutes } from "../library/routes.ts";
 import { mcpRoutes } from "../mcp/routes.ts";
 import { oauthRoutes } from "../oauth/routes.ts";
@@ -48,6 +50,8 @@ export function mountApi(routes: Routes, deps: Deps) {
   sharingRoutes(routes, deps);
   teamRoutes(routes, deps);
   projectRoutes(routes, deps);
+  folderRoutes(routes, deps);
+  artifactPatchRoutes(routes, deps);
   deviceRoutes(routes, deps);
   publishRoutes(routes, publisher, deps);
   listRoutes(routes, deps);

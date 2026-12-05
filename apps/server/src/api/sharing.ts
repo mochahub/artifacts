@@ -6,7 +6,6 @@ import {
   GuestName,
   HOUR_MS,
   OG_IMAGE,
-  PatchArtifact,
   ShareWithTeam,
 } from "@artifacts/schema";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -19,7 +18,6 @@ import { GUEST_COOKIE, isSecureRequest, setSessionCookie } from "../auth/session
 import {
   activity,
   artifactAccess,
-  artifacts,
   artifactTeamAccess,
   frames,
   guestLinks,
@@ -45,17 +43,6 @@ const EXPIRES = { "1d": DAY_MS, "7d": 7 * DAY_MS, "30d": 30 * DAY_MS };
 export function sharingRoutes(routes: Routes, deps: Deps) {
   const { db, env, clock, limits } = deps;
   const artifact = artifactParam(deps);
-
-  routes.patch(
-    "/api/artifacts/:id",
-    { action: "artifact.manage", resource: artifact, writes: true },
-    async (c) => {
-      const resource = c.var.resource;
-      const { visibility } = await parseBody(c, PatchArtifact);
-      if (visibility) await db.update(artifacts).set({ visibility }).where(eq(artifacts.id, resource.id));
-      return c.json({ visibility: visibility ?? resource.visibility });
-    },
-  );
 
   routes.get("/api/artifacts/:id/access", { action: "artifact.share", resource: artifact }, async (c) => {
     const resource = c.var.resource;

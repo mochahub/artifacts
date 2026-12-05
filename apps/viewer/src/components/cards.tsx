@@ -2,6 +2,7 @@ import type { ArtifactCard } from "@artifacts/schema";
 import { Check, Pencil } from "lucide-preact";
 import { agentShort, ago, plural } from "../format.ts";
 import { artifactHref, renderUrl } from "../paths.ts";
+import { TypeIcon } from "./type-icon.tsx";
 
 /** An agent edits in blue pencil. It isn't a person, so it gets no initial, and no sparkle. */
 export const AgentMark = () => (
@@ -24,6 +25,7 @@ export function Byline({ card }: { card: ArtifactCard }) {
 }
 
 export function StatusWord({ card }: { card: ArtifactCard }) {
+  if (card.latestVersion === 0) return <span class="word agent">Being made</span>;
   const { status } = card;
   if (status.kind === "waiting") return <span class="word mark">Waiting on you</span>;
   if (status.kind === "with_agent") {
@@ -57,6 +59,12 @@ export function Cover({ card, wide }: { card: ArtifactCard; wide?: boolean }) {
       </span>
     );
   }
+  if (card.type)
+    return (
+      <div class="type-cover" style={style}>
+        <TypeIcon type={card.type} />
+      </div>
+    );
   return (
     <div class="paper" style={style}>
       {card.title}
@@ -94,6 +102,19 @@ export function ArtifactTile({ card }: { card: ArtifactCard }) {
         <div class="ss">{plural(card.pageCount, "page")}</div>
         <StatusWord card={card} />
       </div>
+    </a>
+  );
+}
+
+export function ArtifactRow({ card }: { card: ArtifactCard }) {
+  return (
+    <a class="li" href={artifactHref(card)}>
+      <TypeIcon type={card.type} />
+      <div class="grow">
+        <div class="tt">{card.title}</div>
+        <div class="ss">{card.project}</div>
+      </div>
+      <StatusWord card={card} />
     </a>
   );
 }

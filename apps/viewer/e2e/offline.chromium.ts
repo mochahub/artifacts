@@ -5,7 +5,7 @@ import { publishPreparedCopy } from "./seed.ts";
 test("a version you've opened works with no network", async ({ page, context }) => {
   publishPreparedCopy("offline", token());
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   await page.goto("/camerabuddy/offline/mocks");
   await page.evaluate(() => navigator.serviceWorker.ready);
   // The first load came before the worker took over, so this one fills its cache.

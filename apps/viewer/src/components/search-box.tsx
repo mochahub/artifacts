@@ -14,9 +14,17 @@ const contentLink = (hit: ContentHit) =>
   hit.source === "frame" && hit.ref ? frameHref(hit, hit.pageKey, hit.ref) : artifactHref(hit, hit.pageKey);
 
 /** The results list, shared by the Search tab and ⌘K. */
-export function SearchBox({ onPick }: { onPick?(): void }) {
-  const q = useSignal("");
-  const settled = useSignal("");
+export function SearchBox({
+  onPick,
+  initial = "",
+  type,
+}: {
+  onPick?(): void;
+  initial?: string;
+  type?: string;
+}) {
+  const q = useSignal(initial);
+  const settled = useSignal(initial);
   // A pause, not every key: each search reads everything this person can see.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -28,7 +36,7 @@ export function SearchBox({ onPick }: { onPick?(): void }) {
   useEffect(() => field.current?.focus(), []);
   const query = settled.value.trim();
   const poll = usePoll<SearchResults>(
-    query.length >= 2 ? `/api/search?q=${encodeURIComponent(query)}` : null,
+    query.length >= 2 ? `/api/search?${new URLSearchParams({ q: query, ...(type ? { type } : {}) })}` : null,
     3_600_000,
   );
   const row = (href: string, title: string, sub: string, key: string) => (

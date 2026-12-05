@@ -19,7 +19,7 @@ test("invite someone, they join, and see organization work", async ({ page, brow
   await guest.getByRole("button", { name: "Use a password instead" }).click();
   await guest.getByLabel("Password").fill("a perfectly long password");
   await guest.getByRole("button", { name: "Join" }).click();
-  await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Home");
   await guest.goto("/camerabuddy/roadmap");
   await expect(guest.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
   await context.close();

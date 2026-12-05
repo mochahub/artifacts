@@ -38,7 +38,7 @@ test("restrict a project: it says what happens, and it's gone for everyone else"
   await nora.page.goto(`/${project}/${slug}`);
   await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
   await nora.page.goto("/projects");
-  await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText("Projects");
+  await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText("Library");
   await expect(nora.page.getByRole("link", { name: new RegExp(project) })).toHaveCount(0);
   await kai.page.goto(`/${project}/${slug}`);
   await expect(kai.page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);

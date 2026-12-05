@@ -1,34 +1,83 @@
-import type { Home as HomeData } from "@artifacts/schema";
-import { FileText } from "lucide-preact";
-import { ReviewCard } from "../components/cards.tsx";
+import type { ArtifactType, Home as HomeData } from "@artifacts/schema";
+import { useSignal } from "@preact/signals";
+import { Plus, Search } from "lucide-preact";
+import { lazy, useLocation } from "preact-iso";
+import { ArtifactRow, ReviewCard } from "../components/cards.tsx";
 import { SignedIn } from "../components/guard.tsx";
 import { Loaded } from "../components/loaded.tsx";
 import { PlaceholderCard, PlaceholderRows } from "../components/placeholder.tsx";
 import { Shell } from "../components/shell.tsx";
-import { artifactHref } from "../paths.ts";
+import { TypeTiles } from "../components/type-icon.tsx";
 import { usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { useTitle } from "../title.ts";
 
-function Review() {
-  const poll = usePoll<HomeData>("/api/home", 60_000);
-  useTitle("Review");
+const NewSheet = lazy(() => import("../components/new-sheet.tsx").then((m) => m.NewSheet));
+
+function HomeScreen() {
+  const { query, route } = useLocation();
+  const poll = usePoll<HomeData>(
+    query.type ? `/api/home?type=${encodeURIComponent(query.type)}` : "/api/home",
+    60_000,
+  );
+  const creating = useSignal<ArtifactType | null | undefined>(undefined);
+  const search = useSignal("");
+  const close = () => {
+    creating.value = undefined;
+  };
+  useTitle("Home");
   return (
-    <Shell>
+    <Shell wide>
       <div class="top">
-        <h1 class="h1 l">Review</h1>
+        <h1 class="h1 l">Home</h1>
         <a class="av you" href="/settings" aria-label="Settings">
           {me.value?.name[0]}
         </a>
+      </div>
+      <div class="home-tools row">
+        <form
+          class="search grow"
+          onSubmit={(event) => {
+            event.preventDefault();
+            route(
+              `/search?${new URLSearchParams({ q: search.value.trim(), ...(query.type ? { type: query.type } : {}) })}`,
+            );
+          }}
+        >
+          <Search />
+          <input
+            type="search"
+            aria-label="Search"
+            placeholder="Search"
+            value={search.value}
+            onInput={(event) => {
+              search.value = event.currentTarget.value;
+            }}
+          />
+        </form>
+        <button
+          type="button"
+          class="round home-new"
+          aria-label="New item"
+          onClick={() => {
+            creating.value = null;
+          }}
+        >
+          <Plus />
+        </button>
+      </div>
+      <div class="home-types">
+        <TypeTiles
+          choose={(type) => {
+            creating.value = type;
+          }}
+        />
       </div>
       <Loaded
         from={[poll]}
         value={poll.data.value}
         placeholder={
           <>
-            <span class="gh" aria-hidden="true">
-              Waiting on you
-            </span>
             <PlaceholderCard />
             <PlaceholderRows rows={2} />
           </>
@@ -36,36 +85,52 @@ function Review() {
       >
         {(home) => (
           <>
-            {home.waiting.length > 0 && <span class="gh">Waiting on you</span>}
-            {home.waiting.map((card) => (
-              <ReviewCard card={card} key={card.id} />
-            ))}
-            {home.waiting.length === 0 && <div class="empty">Nothing is waiting on you.</div>}
-            {home.recent.length > 0 && <span class="gh">Recently viewed</span>}
-            {home.recent.length > 0 && (
+            <h2 class="gh">Waiting on you</h2>
+            {home.waiting.length ? (
+              <>
+                <div class="home-review grid">
+                  {home.waiting.map((card) => (
+                    <ReviewCard card={card} key={card.id} />
+                  ))}
+                </div>
+                <div class="home-review-rows group">
+                  {home.waiting.map((card) => (
+                    <ArtifactRow card={card} key={card.id} />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div class="empty">Nothing is waiting on you.</div>
+            )}
+            <h2 class="gh">Recent</h2>
+            {home.recent.length ? (
               <div class="group">
                 {home.recent.map((card) => (
-                  <a class="li" href={artifactHref(card)} key={card.id}>
-                    <span class="kind">
-                      <FileText />
-                    </span>
-                    <div class="grow">
-                      <div class="tt">{card.title}</div>
-                      <div class="ss">{card.project}</div>
-                    </div>
-                  </a>
+                  <ArtifactRow card={card} key={card.id} />
                 ))}
               </div>
+            ) : (
+              <div class="empty">No recent items.</div>
             )}
           </>
         )}
       </Loaded>
+      {creating.value !== undefined && (
+        <NewSheet
+          initial={creating.value}
+          onClose={close}
+          onStarted={() => {
+            close();
+            void poll.refresh();
+          }}
+        />
+      )}
     </Shell>
   );
 }
 
 export const Home = () => (
   <SignedIn>
-    <Review />
+    <HomeScreen />
   </SignedIn>
 );

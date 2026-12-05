@@ -14,7 +14,7 @@ import { can } from "../auth/can.ts";
 import { blocks, frames, pages, projects } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
-import { libraryCards } from "./cards.ts";
+import { libraryCards, matchesType } from "./cards.ts";
 import { liveVersion } from "./read.ts";
 import { rateLimitSearch, searchHits, snippet } from "./search.ts";
 import { visibleTo } from "./visible.ts";
@@ -59,6 +59,7 @@ async function scopedProjects(deps: Deps, orgId: string, scope: LibraryScope) {
 export type SearchInput = LibraryScope & {
   q: string;
   tag?: string;
+  type?: string;
   archived?: boolean;
   limit?: string;
   cursor?: string;
@@ -72,7 +73,7 @@ export async function librarySearch(deps: Deps, orgId: string, caller: Caller, i
   rateLimitSearch(deps, caller);
   const projectIds = await scopedProjects(deps, orgId, input);
   const list = (await visibleTo(deps, orgId, caller, { projectIds })).filter(
-    (entry) => input.archived !== false || !entry.row.archivedAt,
+    ({ row }) => (input.archived !== false || !row.archivedAt) && matchesType(row, input.type),
   );
   const known = new Map(list.map((entry) => [entry.row.id, entry]));
   const hits = await searchHits(deps, { ids: [...known.keys()], q, limit: limit + 1, offset });
@@ -96,12 +97,14 @@ export async function libraryProjects(
   deps: Deps,
   orgId: string,
   caller: Caller,
-  input: { repo?: string; limit?: string; cursor?: string },
+  input: { repo?: string; type?: string; limit?: string; cursor?: string },
 ) {
   const { limit, offset } = paging(input.limit, input.cursor);
   const projectIds = await scopedProjects(deps, orgId, { repo: input.repo });
-  const list = await visibleTo(deps, orgId, caller, { projectIds });
-  const held = await heldProjects(deps, orgId, caller);
+  const list = (await visibleTo(deps, orgId, caller, { projectIds })).filter(({ row }) =>
+    matchesType(row, input.type),
+  );
+  const held = input.type ? [] : await heldProjects(deps, orgId, caller);
   const ids = [
     ...new Set([
       ...list.map(({ row }) => row.projectId),
@@ -136,17 +139,18 @@ export async function libraryArtifacts(
   deps: Deps,
   orgId: string,
   caller: Caller,
-  input: { project: string; limit?: string; cursor?: string },
+  input: { project: string; type?: string; limit?: string; cursor?: string },
 ) {
   const { limit, offset } = paging(input.limit, input.cursor);
   const projectIds = (await scopedProjects(deps, orgId, { project: input.project })) ?? [];
   const list = await visibleTo(deps, orgId, caller, { projectIds });
   // The same answer for nothing there and nothing visible (03).
   if (list.length === 0) throw new ApiError("not_found", "Not found.");
-  const page = list.slice(offset, offset + limit);
+  const filtered = list.filter(({ row }) => matchesType(row, input.type));
+  const page = filtered.slice(offset, offset + limit);
   return {
     cards: await libraryCards(deps, caller, page),
-    nextCursor: nextCursor(offset, limit, list.length > offset + limit),
+    nextCursor: nextCursor(offset, limit, filtered.length > offset + limit),
   } satisfies LibraryPage;
 }
 
