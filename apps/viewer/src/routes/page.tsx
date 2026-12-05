@@ -1,8 +1,8 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { lazy, useLocation, useRoute } from "preact-iso";
+import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
-import { PageSwitcher } from "../components/page-switcher.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
@@ -61,6 +61,7 @@ export function PageRoute() {
               version={version}
               previous={loaded.previous}
               threads={threads}
+              onChanged={remote.refresh}
             />
           ) : (
             <NotFound />
@@ -77,12 +78,14 @@ function PageView({
   version,
   previous,
   threads,
+  onChanged,
 }: {
   artifact: Artifact;
   page: VersionPage;
   version: number;
   previous: number | null;
   threads: Remote<Thread[]>;
+  onChanged(): void;
 }) {
   const pages = useSignal(false);
   const versions = useSignal(false);
@@ -103,8 +106,8 @@ function PageView({
           artifact={artifact}
           page={page}
           version={version}
+          open={threads.data.value?.filter((thread) => thread.status === "open").length ?? 0}
           onPages={chrome.onPages}
-          onVersions={chrome.onVersions}
         />
       ) : page.kind === "gallery" ? (
         <GalleryView
@@ -120,9 +123,11 @@ function PageView({
         <CanvasView artifact={artifact} page={page} version={version} {...chrome} />
       )}
       {pages.value && (
-        <PageSwitcher
+        <ArtifactSheet
           artifact={artifact}
           current={page.key}
+          version={version}
+          onChanged={onChanged}
           onClose={() => {
             pages.value = false;
           }}

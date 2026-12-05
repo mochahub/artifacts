@@ -85,7 +85,9 @@ In setup mode, every route renders the "Almost ready" page (06·1).
    - **"What changed in vN"** as plain text with a blue heading.
    - **"N pages"** list with blue dots for changed pages and yellow counts.
    - **Primary:** "Review changes" (opens the first changed page at its first change). Secondary: Approve.
-5. **Page switcher.** Opened from the title bar on any page: a sheet listing every page grouped as in the manifest, with changed dots and open counts.
+5. **Artifact sheet.** Opened from the title bar, or the corner button of a prototype, on any page: every page grouped as in the manifest (when there's more than one), with changed dots and open counts, then Share, Approve or request changes, Version history, the project, and Archive or delete for managers.
+   - **One page opens straight onto it.** An artifact with a single page skips this overview screen (`/:project/:artifact` redirects to the page), like any web page. The artifact sheet carries what the overview offered.
+   - **Prototypes fill the window.** A `prototype` page is a free-form web page: the live frame takes the whole viewport at any width, and the viewer's only chrome is one small solid button in the bottom-right corner, with the open comment count, which opens the artifact sheet. It never sits over the page's own navigation.
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
 ### Wikis

@@ -1,0 +1,169 @@
+import type { Artifact } from "@artifacts/schema";
+import { useSignal } from "@preact/signals";
+import { Ellipsis, FileText, Folder, History, Images, Scale, Share } from "lucide-preact";
+import { artifactHref, projectHref } from "../paths.ts";
+import { DecideSheet } from "../review/sheets.tsx";
+import { me } from "../session.ts";
+import { ArtifactMenu } from "./manage.tsx";
+import { ShareSheet } from "./share.tsx";
+import { Sheet } from "./sheet.tsx";
+import { VersionSheet } from "./version-sheet.tsx";
+
+type Open = "menu" | "share" | "decide" | "versions" | "more";
+
+/**
+ * Everything around an artifact, in one sheet opened from its page: the other pages, share, decide,
+ * versions and the project. An artifact opens straight onto its work, so this replaces the overview screen.
+ */
+export function ArtifactSheet({
+  artifact,
+  current,
+  version,
+  onClose,
+  onChanged,
+}: {
+  artifact: Artifact;
+  current: string;
+  version: number;
+  onClose(): void;
+  onChanged(): void;
+}) {
+  const open = useSignal<Open>("menu");
+  const canDecide = artifact.permissions.comment && artifact.permissions.decide !== false && me.value;
+  const back = () => {
+    open.value = "menu";
+  };
+  if (open.value === "share") return <ShareSheet artifact={artifact} onClose={back} onChanged={onChanged} />;
+  if (open.value === "decide") return <DecideSheet artifact={artifact} onClose={back} onDone={onChanged} />;
+  if (open.value === "versions") return <VersionSheet artifact={artifact} onClose={back} />;
+  if (open.value === "more")
+    return (
+      <ArtifactMenu
+        artifact={artifact}
+        onClose={back}
+        onChanged={onChanged}
+        onShare={() => {
+          open.value = "share";
+        }}
+        onHistory={() => {
+          open.value = "versions";
+        }}
+      />
+    );
+
+  const groups = new Map<string | null, Artifact["pages"]>();
+  for (const page of artifact.pages) groups.set(page.group, [...(groups.get(page.group) ?? []), page]);
+  return (
+    <Sheet
+      title={artifact.title}
+      onClose={onClose}
+      extra={
+        <button
+          type="button"
+          class="vchip"
+          aria-label="Version history"
+          onClick={() => {
+            open.value = "versions";
+          }}
+        >
+          v{version}
+        </button>
+      }
+    >
+      {artifact.pages.length > 1 &&
+        [...groups.entries()].map(([group, pages]) => (
+          <>
+            {group && (
+              <span class="gh split">
+                <span>{group}</span>
+                <span>{pages.length}</span>
+              </span>
+            )}
+            <div class="group" key={group}>
+              {pages.map((page, index) => (
+                <a
+                  class={`li${page.key === current ? " on" : ""}`}
+                  href={artifactHref(artifact, page.key)}
+                  onClick={onClose}
+                  key={page.key}
+                >
+                  {group ? (
+                    <span class="fn num">{String(index + 1).padStart(2, "0")}</span>
+                  ) : (
+                    <span class="kind">{page.kind === "article" ? <FileText /> : <Images />}</span>
+                  )}
+                  <div class="grow">
+                    <div class="tt">{page.title ?? page.key}</div>
+                  </div>
+                  {page.changed && <span class="dot" title="Changed" />}
+                  {page.open > 0 && <b class="count">{page.open}</b>}
+                </a>
+              ))}
+            </div>
+          </>
+        ))}
+      <div class="group">
+        {artifact.permissions.share && !artifact.archivedAt && (
+          <button
+            type="button"
+            class="li btn-li"
+            onClick={() => {
+              open.value = "share";
+            }}
+          >
+            <Share />
+            <div class="grow">
+              <div class="tt">Share</div>
+            </div>
+          </button>
+        )}
+        {canDecide && (
+          <button
+            type="button"
+            class="li btn-li"
+            onClick={() => {
+              open.value = "decide";
+            }}
+          >
+            <Scale />
+            <div class="grow">
+              <div class="tt">Approve or request changes</div>
+            </div>
+          </button>
+        )}
+        <button
+          type="button"
+          class="li btn-li"
+          onClick={() => {
+            open.value = "versions";
+          }}
+        >
+          <History />
+          <div class="grow">
+            <div class="tt">Version history</div>
+          </div>
+        </button>
+        <a class="li" href={projectHref(artifact.project)} onClick={onClose}>
+          <Folder />
+          <div class="grow">
+            <div class="tt">{artifact.projectName ?? artifact.project}</div>
+          </div>
+        </a>
+        {artifact.permissions.manage && (
+          <button
+            type="button"
+            class="li btn-li"
+            onClick={() => {
+              open.value = "more";
+            }}
+          >
+            <Ellipsis />
+            <div class="grow">
+              <div class="tt">Archive or delete</div>
+            </div>
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}

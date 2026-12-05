@@ -11,12 +11,41 @@
 }
 .stage {
   position: absolute;
-  inset: calc(env(safe-area-inset-top) + 74px) 0 0;
-  display: flex;
-  justify-content: center;
+  inset: 0;
 }
-.stage .live {
-  max-width: 480px;
+/* The one piece of viewer chrome on a free-form page: small, solid, out of the page's way. */
+.corner {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 14px);
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  display: grid;
+  place-items: center;
+  background: #1b1d22;
+  color: #f2f2f4;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  z-index: 40;
+  transition: transform 140ms ease-out;
+}
+.corner svg {
+  width: 20px;
+  height: 20px;
+}
+.corner:active {
+  transform: scale(0.94);
+}
+.corner .count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+}
+:where(.corner):focus-visible {
+  outline: 2px solid #ffd84d;
+  outline-offset: 2px;
 }
 .fr .live {
   position: absolute;
