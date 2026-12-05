@@ -1,15 +1,14 @@
 import type { Home as HomeData, ProjectRow } from "@artifacts/schema";
 import { BookOpen, Folder, House, Inbox, Menu, Search } from "lucide-preact";
 import type { ComponentChildren, Ref } from "preact";
-import { lazy, useLocation } from "preact-iso";
+import { useLocation } from "preact-iso";
 import { initials } from "../format.ts";
 import { artifactHref, projectHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
 
+import { SpaceTree } from "./space-tree.tsx";
 import { starred } from "./starred.ts";
-
-const SpaceTree = lazy(() => import("./space-tree.tsx").then((m) => m.SpaceTree));
 
 const TABS = [
   { href: "/", label: "Home", Icon: House },

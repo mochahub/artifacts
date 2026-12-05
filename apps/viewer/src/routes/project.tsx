@@ -46,7 +46,12 @@ function Project() {
   const q = useSignal("");
   const status = useSignal("all");
   const sort = useSignal("recent");
-  const query = new URLSearchParams({ q: q.value, status: status.value, sort: sort.value, type });
+  const query = new URLSearchParams({
+    q: q.value,
+    status: status.value,
+    sort: sort.value,
+    ...(type ? { type } : {}),
+  });
   const sharing = useSignal(false);
   const poll = usePoll<SpaceContents>(`${spaceApi(slug)}/artifacts?${query}`, 60_000);
   const project = poll.data.value?.project;
