@@ -3,6 +3,7 @@ import {
   ACTIVITY_KINDS,
   AGENT_MAX,
   ANCHOR_STATES,
+  ARTIFACT_TYPES,
   BLOCK_ID_PATTERN,
   CHECKPOINT_KINDS,
   COMMENT_MAX,
@@ -354,6 +355,14 @@ export const ArtifactCard = z.object({
   agent: z.string().nullable(),
   publishedAt: Time,
   archivedAt: Time.nullable(),
+  /** What it is (16). Null is a plain page. Absent from older servers. */
+  type: z.enum(ARTIFACT_TYPES).nullable().optional(),
+  /** Status, owner and date (16, "Library"). Absent from older servers. */
+  properties: z
+    .object({ status: z.string().optional(), ownerId: z.string().optional(), date: z.string().optional() })
+    .optional(),
+  /** Its folder in its space, or null at the top. Absent from older servers. */
+  folderId: Id.nullable().optional(),
 });
 export type ArtifactCard = z.infer<typeof ArtifactCard>;
 
@@ -717,6 +726,21 @@ export const Anchor = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("block"), blockKey: z.string() }),
   ObjectAnchor,
+  /**
+   * A spot on a free-form page, reported by the anchor script the content host adds (16, "Anchors").
+   * `path` is a `data-anchor` id when the page has one, else a CSS path; `quote` is selected text.
+   */
+  z.object({
+    type: z.literal("dom"),
+    path: z.string().max(500),
+    quote: z
+      .object({ exact: z.string().max(500), prefix: z.string().max(64), suffix: z.string().max(64) })
+      .optional(),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    /** Where the page was scrolled to, as a share of its height, for a fallback when `path` is gone. */
+    scroll: z.number().min(0).max(1).optional(),
+  }),
 ]);
 export type Anchor = z.infer<typeof Anchor>;
 

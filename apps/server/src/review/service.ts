@@ -220,6 +220,8 @@ export function createReview(deps: Deps) {
         throw new ApiError("invalid", "That object isn't in this version.");
       return null;
     }
+    // A free-form page has no blocks: its anchor is checked by the page that shows it (16, "Anchors").
+    if (body.anchor?.type === "dom") return null;
     if (body.anchor) {
       const [block] = await db
         .select({ id: blocks.id })

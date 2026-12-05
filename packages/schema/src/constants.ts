@@ -14,6 +14,30 @@ export const PERMISSIONS = ["view", "comment", "edit", "publish"] as const;
 export const PROJECT_PERMISSIONS = ["view", "comment", "edit", "publish", "manage"] as const;
 export const TEAM_ROLES = ["lead", "member"] as const;
 export const PAGE_KINDS = ["canvas", "article", "prototype", "gallery", "deck"] as const;
+/**
+ * What an item is, for people: a label and the design guide an agent follows (16). Not a viewer: every
+ * type opens full window. Null is a plain page. Old artifacts get one from their pages (`typeOfPages`).
+ */
+export const ARTIFACT_TYPES = ["docs", "slides", "sheets", "design", "data", "whiteboard"] as const;
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+/** Where a delivery to a T3 thread stands (16, "Deliveries"). */
+export const DELIVERY_STATUSES = [
+  "held",
+  "pending",
+  "routing",
+  "asking",
+  "sent",
+  "waiting",
+  "failed",
+  "cancelled",
+] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+export const DELIVERY_KINDS = ["comments", "start"] as const;
+export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
+/** Quiet time after the last person's comment before its delivery goes (16). */
+export const DELIVERY_QUIET_MS = 2 * 60 * 1000;
+/** A connector that hasn't been heard from for this long is shown as asleep. */
+export const CONNECTOR_STALE_MS = 2 * 60 * 1000;
 export const THREAD_STATUSES = ["open", "fixed", "resolved"] as const;
 export const ANCHOR_STATES = ["ok", "updated", "orphaned", "moved_version"] as const;
 export const DECISION_KINDS = ["approved", "changes_requested"] as const;
