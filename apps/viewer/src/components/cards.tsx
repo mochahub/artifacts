@@ -16,6 +16,7 @@ export const Avatar = ({ name, you }: { name: string; you?: boolean }) => (
 );
 
 export function Byline({ card }: { card: ArtifactCard }) {
+  if (card.latestVersion === 0) return null;
   return (
     <div class="who">
       {agentShort(card.agent ?? card.publishedBy)} published v{card.latestVersion}, {ago(card.publishedAt)}
@@ -24,6 +25,7 @@ export function Byline({ card }: { card: ArtifactCard }) {
 }
 
 export function StatusWord({ card }: { card: ArtifactCard }) {
+  if (card.latestVersion === 0) return <span class="word">Being made</span>;
   const { status } = card;
   if (status.kind === "waiting") return <span class="word mark">Waiting on you</span>;
   if (status.kind === "with_agent") {

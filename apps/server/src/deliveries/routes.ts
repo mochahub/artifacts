@@ -1,0 +1,351 @@
+import { type DeliveryState, T3Ref } from "@artifacts/schema";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { z } from "zod";
+import type { LoadedArtifact } from "../auth/access.ts";
+import type { Caller } from "../auth/caller.ts";
+import { lockArtifact } from "../db/locks.ts";
+import { artifacts, deliveries } from "../db/schema.ts";
+import type { Deps } from "../deps.ts";
+import { parseBody } from "../http/body.ts";
+import { ApiError } from "../http/errors.ts";
+import { isUuid } from "../http/params.ts";
+import { artifactParam } from "../http/resources.ts";
+import type { Routes } from "../http/routes.ts";
+import { connectorRoutes, notFound } from "./connectors.ts";
+import {
+  type Delivery,
+  latestOrigin,
+  type Machine,
+  online,
+  ownMachines,
+  type Person,
+  readableMachines,
+  setHome,
+  threadLink,
+} from "./service.ts";
+import { startRoutes } from "./start.ts";
+
+const ChangeHome = z.union([T3Ref, z.strictObject({ threadId: z.enum(["new", "none"]) })]);
+const Answer = z.strictObject({ threadId: T3Ref.shape.threadId });
+
+function person(caller: Caller): Person {
+  if (caller.kind === "person" || caller.kind === "cliToken") return caller;
+  throw new ApiError("forbidden", "Sign in to change delivery settings.");
+}
+
+export function deliveryRoutes(routes: Routes, deps: Deps) {
+  connectorRoutes(routes, deps);
+  startRoutes(routes, deps);
+  const { db, clock } = deps;
+  const read = { action: "artifact.read", resource: artifactParam(deps) } as const;
+  const write = { ...read, action: "artifact.comment", writes: true } as const;
+
+  async function state(resource: LoadedArtifact, caller: Person): Promise<DeliveryState> {
+    const { row } = resource;
+    const now = clock.now();
+    const [machines, own, active, finished] = await Promise.all([
+      readableMachines(db, resource, now, { live: false }),
+      ownMachines(db, row.orgId, caller.person.id),
+      db
+        .select()
+        .from(deliveries)
+        .where(
+          and(
+            eq(deliveries.artifactId, row.id),
+            inArray(deliveries.status, ["pending", "held", "waiting", "routing", "asking"]),
+          ),
+        )
+        .orderBy(desc(deliveries.createdAt), desc(deliveries.id)),
+      db
+        .select()
+        .from(deliveries)
+        .where(
+          and(eq(deliveries.artifactId, row.id), inArray(deliveries.status, ["sent", "failed", "cancelled"])),
+        )
+        .orderBy(desc(deliveries.updatedAt))
+        .limit(1),
+    ]);
+    const machine = machines.find((m) => m.environmentId === row.home?.environmentId);
+    const pending = active.find(
+      (d) => d.status === "pending" || d.status === "waiting" || d.status === "routing",
+    );
+    const held = active.find((d) => d.status === "held");
+    const asking = active.find((d) => d.status === "asking");
+    const last = finished[0];
+    return {
+      home: row.home && {
+        ...row.home,
+        link: threadLink(row.home),
+        machine: machine?.label ?? null,
+        online: !!machine && online(machine, now),
+      },
+      connected: own.length > 0 || machines.some((m) => m.personId === row.publisherId),
+      pending:
+        (pending && {
+          id: pending.id,
+          count: pending.commentCount,
+          readyAt: pending.readyAt.toISOString(),
+          status: pending.status,
+        }) ||
+        null,
+      held: (held && { id: held.id, count: held.commentCount }) || null,
+      asking:
+        asking?.result?.outcome === "ask" ? { id: asking.id, candidates: asking.result.candidates } : null,
+      last: last
+        ? {
+            status: last.status,
+            at: last.updatedAt.toISOString(),
+            link: last.status === "sent" && last.target ? threadLink(last.target) : null,
+          }
+        : null,
+    };
+  }
+
+  routes.get("/api/artifacts/:id/deliveries", read, async (c) =>
+    c.json(await state(c.var.resource, person(c.var.caller))),
+  );
+
+  routes.get("/api/artifacts/:id/home/candidates", write, async (c) => {
+    const { resource } = c.var;
+    const caller = person(c.var.caller);
+    const { row } = resource;
+    const [machines, { repo }] = await Promise.all([
+      ownMachines(db, row.orgId, caller.person.id),
+      latestOrigin(db, row),
+    ]);
+    const home = row.home;
+    const candidates = machines.flatMap((machine) =>
+      machine.threads.map((thread) => ({
+        ...thread,
+        environmentId: machine.environmentId,
+        machine: machine.label as string | null,
+        home: home?.environmentId === machine.environmentId && home.threadId === thread.threadId,
+      })),
+    );
+    candidates.sort(
+      (a, b) =>
+        Number(b.home) - Number(a.home) ||
+        Number(!!repo && b.repo === repo) - Number(!!repo && a.repo === repo) ||
+        Number(a.settled) - Number(b.settled) ||
+        (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
+    );
+    if (home && !candidates.some((candidate) => candidate.home)) {
+      candidates.unshift({
+        environmentId: home.environmentId,
+        threadId: home.threadId,
+        title: home.title ?? "Current thread",
+        machine: null,
+        home: true,
+        updatedAt: home.setAt,
+        projectId: "",
+        settled: false,
+        status: "",
+      });
+    }
+    return c.json(candidates);
+  });
+
+  async function changeHome(
+    resource: LoadedArtifact,
+    caller: Person,
+    change: z.infer<typeof ChangeHome>,
+    askingId?: string,
+  ) {
+    const now = clock.now();
+    await db.transaction(async (tx) => {
+      await lockArtifact(tx, resource.id, "threads");
+      const [artifact] = await tx.select().from(artifacts).where(eq(artifacts.id, resource.id));
+      if (!artifact || artifact.deletedAt) throw notFound();
+      if (artifact.archivedAt)
+        throw new ApiError("read_only", "This artifact is archived, so it's read-only.");
+      const [asking] = askingId
+        ? await tx
+            .select()
+            .from(deliveries)
+            .where(
+              and(
+                eq(deliveries.id, askingId),
+                eq(deliveries.artifactId, resource.id),
+                eq(deliveries.status, "asking"),
+              ),
+            )
+        : [];
+      if (askingId && !asking) throw notFound();
+      const previous = artifact.home;
+      const own = await ownMachines(tx, artifact.orgId, caller.person.id);
+      const available = await readableMachines(tx, resource, now, { live: false });
+      const askMachine = available.find((m) => m.id === asking?.connectorId);
+      const update = (row: Delivery, patch: Partial<Delivery>) =>
+        tx
+          .update(deliveries)
+          .set({ ...patch, updatedAt: now })
+          .where(eq(deliveries.id, row.id));
+      if (!("environmentId" in change) && change.threadId === "none") {
+        await setHome(tx, resource, caller, null, now);
+        await tx
+          .update(deliveries)
+          .set({ status: "cancelled", updatedAt: now })
+          .where(
+            and(
+              eq(deliveries.artifactId, resource.id),
+              eq(deliveries.kind, "comments"),
+              inArray(deliveries.status, ["pending", "routing", "waiting", "asking"]),
+              isNull(deliveries.claimedAt),
+            ),
+          );
+        return;
+      }
+      if (!("environmentId" in change)) {
+        const machine =
+          askMachine ??
+          own.find((m) => m.environmentId === previous?.environmentId && m.projects.length) ??
+          own.find((m) => online(m, now) && m.projects.length);
+        const oldThread = machine?.threads.find(
+          (t) => previous?.environmentId === machine.environmentId && t.threadId === previous.threadId,
+        );
+        const t3ProjectId = oldThread?.projectId ?? machine?.projects[0]?.id;
+        if (!machine || !t3ProjectId)
+          throw new ApiError("conflict", "Connect a T3 machine with a project first.");
+        await setHome(tx, resource, caller, null, now, true);
+        const start = {
+          kind: "start",
+          target: previous ? { environmentId: previous.environmentId, threadId: previous.threadId } : null,
+          connectorId: machine.id,
+          status: "pending",
+          readyAt: now,
+          requestedBy: caller.person.id,
+          payload: { prompt: "", t3ProjectId, type: artifact.type },
+        } as const;
+        if (asking) await update(asking, { ...start, attempts: 0 });
+        else
+          await tx.insert(deliveries).values({
+            id: Bun.randomUUIDv7(),
+            ...start,
+            orgId: artifact.orgId,
+            artifactId: artifact.id,
+            createdAt: now,
+            updatedAt: now,
+          });
+        return;
+      }
+      const machine: Machine | undefined = asking
+        ? askMachine
+        : own.find((m) => m.environmentId === change.environmentId);
+      const candidate =
+        asking?.result?.outcome === "ask"
+          ? asking.result.candidates.find((item) => item.threadId === change.threadId)
+          : machine?.threads.find((item) => item.threadId === change.threadId);
+      if (!machine || machine.environmentId !== change.environmentId || (asking && !candidate))
+        throw notFound();
+      await setHome(
+        tx,
+        resource,
+        caller,
+        { ...change, title: candidate?.title, setBy: "person", setAt: now.toISOString() },
+        now,
+      );
+      if (asking)
+        await update(asking, {
+          target: change,
+          connectorId: machine.id,
+          status: "routing",
+          readyAt: now,
+          attempts: 0,
+        });
+    });
+  }
+
+  routes.put("/api/artifacts/:id/home", write, async (c) => {
+    await changeHome(c.var.resource, person(c.var.caller), await parseBody(c, ChangeHome));
+    return c.json({ ok: true });
+  });
+
+  routes.post("/api/artifacts/:id/deliveries/send", write, async (c) => {
+    person(c.var.caller);
+    const now = clock.now();
+    await db
+      .update(deliveries)
+      .set({ readyAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(deliveries.artifactId, c.var.resource.id),
+          eq(deliveries.kind, "comments"),
+          inArray(deliveries.status, ["pending", "waiting"]),
+        ),
+      );
+    return c.json({ ok: true });
+  });
+
+  routes.post("/api/artifacts/:id/deliveries/:delivery/release", write, async (c) => {
+    const caller = person(c.var.caller);
+    if (caller.kind !== "person" || !["owner", "admin", "member"].includes(caller.person.role))
+      throw new ApiError("forbidden", "Only members can send guest comments.");
+    const id = c.req.param("delivery");
+    if (!isUuid(id)) throw notFound();
+    const artifactId = c.var.resource.id;
+    const now = clock.now();
+    await db.transaction(async (tx) => {
+      await lockArtifact(tx, artifactId, "threads");
+      const [held] = await tx
+        .select()
+        .from(deliveries)
+        .where(
+          and(eq(deliveries.artifactId, artifactId), eq(deliveries.id, id), eq(deliveries.status, "held")),
+        );
+      if (!held) throw notFound();
+      const [pending] = await tx
+        .select()
+        .from(deliveries)
+        .where(
+          and(
+            eq(deliveries.artifactId, artifactId),
+            eq(deliveries.status, "pending"),
+            eq(deliveries.kind, "comments"),
+          ),
+        );
+      if (pending) {
+        await tx
+          .update(deliveries)
+          .set({
+            threadNs: [...pending.threadNs, ...held.threadNs],
+            commentCount: pending.commentCount + held.commentCount,
+            requestedBy: null,
+            readyAt: now,
+            updatedAt: now,
+          })
+          .where(eq(deliveries.id, pending.id));
+        await tx.delete(deliveries).where(eq(deliveries.id, held.id));
+      } else {
+        await tx
+          .update(deliveries)
+          .set({ status: "pending", readyAt: now, updatedAt: now })
+          .where(eq(deliveries.id, held.id));
+      }
+    });
+    return c.json({ ok: true });
+  });
+
+  routes.post("/api/artifacts/:id/deliveries/:delivery/answer", write, async (c) => {
+    const caller = person(c.var.caller);
+    const { resource } = c.var;
+    const id = c.req.param("delivery");
+    if (!isUuid(id)) throw notFound();
+    const { threadId } = await parseBody(c, Answer);
+    if (threadId === "new" || threadId === "none") {
+      await changeHome(resource, caller, { threadId }, id);
+    } else {
+      const [asking] = await db
+        .select()
+        .from(deliveries)
+        .where(
+          and(eq(deliveries.id, id), eq(deliveries.artifactId, resource.id), eq(deliveries.status, "asking")),
+        );
+      const machine = (await readableMachines(db, resource, clock.now(), { live: false })).find(
+        (m) => m.id === asking?.connectorId,
+      );
+      if (!machine) throw notFound();
+      await changeHome(resource, caller, { environmentId: machine.environmentId, threadId }, id);
+    }
+    return c.json({ ok: true });
+  });
+}

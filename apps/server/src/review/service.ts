@@ -26,6 +26,7 @@ import {
   threads,
   versions,
 } from "../db/schema.ts";
+import { enqueueComment } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey, cropKey } from "../layout.ts";
@@ -281,6 +282,8 @@ export function createReview(deps: Deps) {
         version: body.version,
         createdAt: now,
       });
+      if (!thread) throw new Error("Thread insert returned no row.");
+      await enqueueComment(tx, caller, thread, author, now);
       return thread as ThreadRow;
     });
 
@@ -342,27 +345,35 @@ export function createReview(deps: Deps) {
       fixer.agent === author.agent;
 
     const reopens = thread.status === "fixed" && !body.marksFixed && !byFixer;
-    const [comment] = (await db
-      .insert(comments)
-      .values({
-        id: Bun.randomUUIDv7(),
-        threadId: thread.id,
-        orgId: thread.orgId,
-        ...author,
-        body: body.body,
-        version: latest,
-        marksFixed: body.marksFixed ?? false,
-        createdAt: clock.now(),
-      })
-      .returning()) as [CommentRow];
-    if (body.marksFixed) {
-      await db
-        .update(threads)
-        .set({ status: "fixed", fixedVersion: latest })
-        .where(eq(threads.id, thread.id));
-    } else if (reopens) {
-      await db.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
-    }
+    const comment = await db.transaction(async (tx) => {
+      if (caller.kind === "person" || caller.kind === "guest")
+        await lockArtifact(tx, thread.artifactId, "threads");
+      const now = clock.now();
+      const [created] = await tx
+        .insert(comments)
+        .values({
+          id: Bun.randomUUIDv7(),
+          threadId: thread.id,
+          orgId: thread.orgId,
+          ...author,
+          body: body.body,
+          version: latest,
+          marksFixed: body.marksFixed ?? false,
+          createdAt: now,
+        })
+        .returning();
+      if (!created) throw new Error("Comment insert returned no row.");
+      if (body.marksFixed) {
+        await tx
+          .update(threads)
+          .set({ status: "fixed", fixedVersion: latest })
+          .where(eq(threads.id, thread.id));
+      } else if (reopens) {
+        await tx.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
+      }
+      await enqueueComment(tx, caller, thread, author, now);
+      return created;
+    });
     await record(
       asker,
       thread.artifactId,

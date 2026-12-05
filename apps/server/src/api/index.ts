@@ -1,5 +1,6 @@
 import { createPasskeys } from "../auth/passkeys.ts";
 import { dataRoutes } from "../data/routes.ts";
+import { deliveryRoutes } from "../deliveries/routes.ts";
 import type { Deps } from "../deps.ts";
 import { editingRoutes } from "../editing/routes.ts";
 import type { Routes } from "../http/routes.ts";
@@ -56,6 +57,7 @@ export function mountApi(routes: Routes, deps: Deps) {
   libraryRoutes(routes, deps);
   brandRoutes(routes, deps);
   reviewRoutes(routes, deps, review);
+  deliveryRoutes(routes, deps);
   versionRoutes(routes, deps);
   lifecycleRoutes(routes, deps);
   fileRoutes(routes, deps);

@@ -75,6 +75,17 @@ function Detail({ artifact, refresh }: { artifact: Artifact; refresh(): Promise<
   const menu = useSignal(false);
   const history = useSignal(false);
   const deciding = useSignal(false);
+  if (artifact.latestVersion === 0)
+    return (
+      <Shell>
+        <a class="back" href={projectHref(artifact.project)}>
+          <ChevronLeft />
+          {artifact.projectName ?? artifact.project}
+        </a>
+        <h1 class="h1">{artifact.title}</h1>
+        <p>Being made</p>
+      </Shell>
+    );
   const first = artifact.pages.find((page) => page.changed) ?? artifact.pages[0];
   const changed = artifact.pages.filter((page) => page.changed);
   const canDecide = artifact.permissions.comment && artifact.permissions.decide !== false && me.value;
