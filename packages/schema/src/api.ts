@@ -378,6 +378,7 @@ export const Decision = z.object({
 export const Artifact = ArtifactCard.extend({
   /** The project's display name, for the back link. Absent from older servers. */
   projectName: z.string().optional(),
+  ownerName: z.string().nullable().optional(),
   /** `wiki` when the project is a wiki, so the viewer shows links and sources. Absent from older servers. */
   projectKind: ProjectKind.optional(),
   visibility: Visibility,
@@ -395,6 +396,7 @@ export const Artifact = ArtifactCard.extend({
   ),
   decision: Decision.nullable(),
   permissions: z.object({
+    publish: z.boolean().optional(),
     comment: z.boolean(),
     guestNeedsName: z.boolean().optional(),
     /** Approve, request changes or resolve: people only, and not on access a token granted. Absent from older servers. */
@@ -880,6 +882,7 @@ export const LibraryCard = z.object({
   project: z.string(),
   slug: z.string(),
   title: z.string(),
+  type: z.enum(ARTIFACT_TYPES).nullable().optional(),
   summary: z.string(),
   tags: z.array(z.string()),
   status: ArtifactStatus.shape.kind,

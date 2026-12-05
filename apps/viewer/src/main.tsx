@@ -17,8 +17,6 @@ import { GuestLanding } from "./routes/guest.tsx";
 import { Home } from "./routes/home.tsx";
 import { Join } from "./routes/join.tsx";
 import { PageRoute } from "./routes/page.tsx";
-import { ProjectPage } from "./routes/project.tsx";
-import { Projects } from "./routes/projects.tsx";
 import { Reset } from "./routes/reset.tsx";
 import { SearchPage } from "./routes/search.tsx";
 import { RecentlyDeleted } from "./routes/settings/deleted.tsx";
@@ -27,6 +25,8 @@ import { SignIn } from "./routes/sign-in.tsx";
 import { boot, bootFailed, me, meta, ready } from "./session.ts";
 import "./styles/index.css";
 
+const ProjectPage = lazy(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
+const Projects = lazy(() => import("./routes/projects.tsx").then((m) => m.Projects));
 const Inbox = lazy(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
 const RunLogs = lazy(() => import("./librarian/runs.tsx").then((m) => m.RunLogs));
 const Proposal = lazy(() => import("./librarian/proposal.tsx").then((m) => m.Proposal));

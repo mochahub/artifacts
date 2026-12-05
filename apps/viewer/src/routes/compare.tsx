@@ -2,6 +2,7 @@ import type { Artifact, Compare } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { ChevronLeft } from "lucide-preact";
 import { useLocation, useRoute } from "preact-iso";
+import { useArtifactAddress } from "../components/artifact-address.ts";
 import { Gate, Loaded } from "../components/loaded.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { artifactApi, artifactHref, renderUrl } from "../paths.ts";
@@ -121,7 +122,9 @@ export function ComparePage() {
     artifactApi({ project: params.project ?? "", slug: params.artifact ?? "" }),
     60_000,
   );
-  const artifact = remote.data.value;
+  const artifact = remote.loading ? null : remote.data.value;
+  useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
+
   const compare = usePoll<Compare>(
     artifact
       ? `/api/artifacts/${artifact.id}/compare?from=${Number(query.from)}&to=${Number(query.to)}`

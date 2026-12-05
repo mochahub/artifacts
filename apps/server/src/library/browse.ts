@@ -14,7 +14,7 @@ import { can } from "../auth/can.ts";
 import { blocks, frames, pages, projects } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
-import { libraryCards } from "./cards.ts";
+import { libraryCards, matchesType } from "./cards.ts";
 import { liveVersion } from "./read.ts";
 import { rateLimitSearch, searchHits, snippet } from "./search.ts";
 import { ofType } from "./types.ts";
@@ -61,6 +61,7 @@ export type SearchInput = LibraryScope & {
   q: string;
   type?: string;
   tag?: string;
+  type?: string;
   archived?: boolean;
   limit?: string;
   cursor?: string;

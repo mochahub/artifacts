@@ -72,3 +72,26 @@
   outline: 2px solid var(--tx);
   outline-offset: 2px;
 }
+
+.type-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: var(--cover-ar);
+  background: var(--soft);
+}
+.type-cover .type-icon {
+  width: 56px;
+  height: 56px;
+}
+.type-cover svg {
+  width: 28px;
+  height: 28px;
+}
+.library-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.library-item .btn {
+  justify-self: start;
+}

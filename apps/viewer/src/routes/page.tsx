@@ -1,6 +1,7 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { lazy, useLocation, useRoute } from "preact-iso";
+import { useArtifactAddress } from "../components/artifact-address.ts";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
@@ -24,6 +25,7 @@ export function PageRoute() {
   );
   // Another artifact's answer must not stand in for this one while it loads.
   const artifact = remote.loading ? null : remote.data.value;
+  useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
   const pinned = Number(params.n ?? query.v) || null;
   const version = pinned ?? artifact?.latestVersion ?? null;
   const detail = usePoll<VersionDetail>(

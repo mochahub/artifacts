@@ -18,7 +18,7 @@ const roadmapTile = (page: Page) => page.getByRole("link", { name: /Camera Buddy
 test("projects and a project list the fixture", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await expect(page.getByText("Camera Buddy roadmap").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Camera Buddy roadmap/ }).first()).toBeVisible();
 
   await page.goto("/projects");
   await expect(page.getByRole("link", { name: /Camera Buddy/ }).last()).toBeVisible();
@@ -31,7 +31,9 @@ test("projects and a project list the fixture", async ({ page }) => {
   expect(await overflowsSideways(page)).toBe(false);
   const width = (page.viewportSize() as { width: number }).width;
   for (const name of ["All", "Your turn", "Approved", "Archived"]) {
-    const button = page.locator(".seg button", { hasText: name });
+    const button = page
+      .getByRole("group", { name: "Filter by status" })
+      .getByRole("button", { name, exact: true });
     const b = await button.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { right: r.right, clipped: el.scrollWidth > el.clientWidth };
@@ -52,7 +54,7 @@ test("projects and a project list the fixture", async ({ page }) => {
     { times: 1 },
   );
   const asked = page.waitForRequest("**/artifacts?*");
-  await page.getByLabel("Find in this project").fill("ro");
+  await page.getByLabel("Find in this space").fill("ro");
   await asked;
   await expect(roadmapTile(page)).toBeVisible();
   await expect(page.getByText("Nothing here.")).toHaveCount(0);
@@ -60,9 +62,9 @@ test("projects and a project list the fixture", async ({ page }) => {
   await page.getByRole("button", { name: "Approved" }).click();
   await expect(page.getByText("Nothing here.")).toBeVisible();
   await page.getByRole("button", { name: "All" }).click();
-  await page.getByLabel("Find in this project").fill("nope");
+  await page.getByLabel("Find in this space").fill("nope");
   await expect(page.getByText("Nothing here.")).toBeVisible();
-  await page.getByLabel("Find in this project").fill("road");
+  await page.getByLabel("Find in this space").fill("road");
   await expect(roadmapTile(page)).toBeVisible();
   await shot(page, "01-3-project", desktop);
   expect(errors).toEqual([]);

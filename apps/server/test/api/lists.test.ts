@@ -125,6 +125,7 @@ describe("lists and artifacts", () => {
       ["mocks", true, 1],
     ]);
     expect(body.permissions).toEqual({
+      publish: true,
       comment: true,
       decide: false, // This caller is a CLI token, and tokens never decide.
       manage: true,

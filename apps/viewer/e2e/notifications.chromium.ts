@@ -30,7 +30,7 @@ test("tapping a notification moves an app that's already open", async ({ page, r
   await thread("Second");
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
