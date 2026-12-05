@@ -41,8 +41,8 @@ test("make a team, add someone, and share with it from a phone", async ({ page, 
   await page.getByRole("button", { name: new RegExp(`^Design ${run}`) }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByRole("link", { name: `Design ${run}` }).first()).toBeVisible();
-  await expect(sheet.getByText(`Sam ${run}`)).toBeVisible();
-  await expect(sheet.getByText("Can comment, via")).toBeVisible();
+  const member = sheet.locator(".li").filter({ has: page.getByText(`Sam ${run}`, { exact: true }) });
+  await expect(member.getByText("Can comment, from this item", { exact: true })).toBeVisible();
   await shot(page, "08-4-share-with-team");
 
   await sam.page.goto(`/camerabuddy/${slug}`);

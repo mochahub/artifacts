@@ -24,7 +24,7 @@ function List() {
     route(next.size ? `/projects?${next}` : "/projects");
   };
   const poll = usePoll<ProjectRow[]>(
-    `/api/projects?${new URLSearchParams({ q: q.value, type, ...(team ? { team } : {}) })}`,
+    `/api/projects?${new URLSearchParams({ q: q.value, ...(type ? { type } : {}), ...(team ? { team } : {}) })}`,
     60_000,
   );
   useTitle("Library");
