@@ -34,10 +34,8 @@ export function ArtifactPage() {
   // Another artifact's detail must not stand in for this one while it loads: the shape does.
   const artifact = remote.loading ? null : remote.data.value;
   useTitle(artifact?.title);
-  const single =
-    artifact?.projectKind === "wiki" && artifact.pages.length === 1
-      ? artifactHref(artifact, artifact.pages[0]?.key)
-      : null;
+  // One page is the work itself, like any web page: open it, with the rest in its corner sheet.
+  const single = artifact?.pages.length === 1 ? artifactHref(artifact, artifact.pages[0]?.key) : null;
   useEffect(() => {
     // The query rides along: `?edit=1` opens the editor on the page it lands on.
     if (single) route(`${single}${url.includes("?") ? url.slice(url.indexOf("?")) : ""}`, true);
