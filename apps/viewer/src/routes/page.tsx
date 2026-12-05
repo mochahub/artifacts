@@ -103,11 +103,12 @@ function PageView({
     <>
       {page.kind === "prototype" ? (
         <PrototypeView
+          key={`${artifact.id}/${version}/${page.key}`}
           artifact={artifact}
           page={page}
           version={version}
-          open={threads.data.value?.filter((thread) => thread.status === "open").length ?? 0}
-          onPages={chrome.onPages}
+          threads={threads}
+          onChanged={onChanged}
         />
       ) : page.kind === "gallery" ? (
         <GalleryView
@@ -122,7 +123,7 @@ function PageView({
       ) : (
         <CanvasView artifact={artifact} page={page} version={version} {...chrome} />
       )}
-      {pages.value && (
+      {page.kind !== "prototype" && pages.value && (
         <ArtifactSheet
           artifact={artifact}
           current={page.key}
