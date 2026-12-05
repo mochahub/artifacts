@@ -1,16 +1,9 @@
-import type { ArtifactCard } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { ChevronLeft, ChevronsUpDown, Ellipsis, Folder as FolderIcon, Search, Share } from "lucide-preact";
 import { lazy, useLocation, useRoute } from "preact-iso";
 import { ArtifactTile } from "../components/cards.tsx";
 import { SignedIn } from "../components/guard.tsx";
-import {
-  type Folder,
-  FolderSheet,
-  MoveSheet,
-  type SpaceContents,
-  spaceApi,
-} from "../components/library-folders.tsx";
+import { type Folder, FolderSheet, type SpaceContents, spaceApi } from "../components/library-folders.tsx";
 import { Loaded, NotFound } from "../components/loaded.tsx";
 import { PlaceholderTiles } from "../components/placeholder.tsx";
 import { ProjectShareSheet } from "../components/share.tsx";
@@ -36,7 +29,6 @@ function Project() {
   const type = address.type ?? "";
   const folderId = address.folder ?? null;
   const editingFolder = useSignal<Folder | null | undefined>(undefined);
-  const moving = useSignal<ArtifactCard | null>(null);
   const navigate = (folder: string | null, selectedType = type) => {
     const next = new URLSearchParams();
     if (folder) next.set("folder", folder);
@@ -146,7 +138,7 @@ function Project() {
         {managing && (
           <button
             type="button"
-            class="btn soft"
+            class="btn soft fit"
             onClick={() => {
               editingFolder.value = null;
             }}
@@ -190,18 +182,6 @@ function Project() {
                 {filtered.map((card) => (
                   <div class="library-item" key={card.id}>
                     <ArtifactTile card={card} />
-                    {managing && (
-                      <button
-                        type="button"
-                        class="btn soft"
-                        aria-label={`Move ${card.title}`}
-                        onClick={() => {
-                          moving.value = card;
-                        }}
-                      >
-                        Move to
-                      </button>
-                    )}
                   </div>
                 ))}
               </div>
@@ -220,20 +200,6 @@ function Project() {
           }}
           onSaved={() => {
             editingFolder.value = undefined;
-            void poll.refresh();
-          }}
-        />
-      )}
-      {moving.value && (
-        <MoveSheet
-          item={moving.value}
-          folders={folders}
-          spaces={[]}
-          onClose={() => {
-            moving.value = null;
-          }}
-          onSaved={() => {
-            moving.value = null;
             void poll.refresh();
           }}
         />
