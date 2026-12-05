@@ -1,0 +1,15 @@
+{
+  "project": "{{project}}",
+  "slug": "{{slug}}",
+  "title": "{{title}}",
+  "type": "design",
+  "summary": "Two phone screens showing how a request is submitted and confirmed.",
+  "pages": [
+    {
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
+    }
+  ]
+}

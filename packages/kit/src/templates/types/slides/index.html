@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Request intake pilot</title>
+  <link rel="stylesheet" href="vendor/artifacts-kit/tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <main aria-label="Request intake pilot">
+    <div class="stage">
+      <section class="slide" data-anchor="pilot-proposal">
+        <h1>Give every request a first review</h1>
+        <p>Run a two-week trial with one shared queue and one on-call reviewer.</p>
+      </section>
+      <section class="slide" data-anchor="handoff-gap" hidden>
+        <h2>Handoffs lose requests</h2>
+        <p>Chat and email each show part of the workload. The queue gives both shifts the same list.</p>
+      </section>
+      <section class="slide" data-anchor="pilot-measurement" hidden>
+        <h2>Measure the wait</h2>
+        <p>Compare the median time to first review before and after the pilot.</p>
+      </section>
+    </div>
+    <nav aria-label="Slides">
+      <button type="button" id="previous" aria-disabled="true">Previous</button>
+      <output id="counter" aria-live="polite" aria-atomic="true">1 / 3</output>
+      <button type="button" id="next">Next</button>
+    </nav>
+  </main>
+</body>
+</html>

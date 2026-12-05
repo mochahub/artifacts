@@ -60,6 +60,20 @@ Some things reach outside the org or destroy data, so they still need an explici
 - Give every frame a stable `data-frame` id, and write stable headings. Comments attach to them, so never rename an id that has comments.
 - `references/manifest.md` has the schema, with examples.
 
+### Choose a type
+
+Choose `docs`, `slides`, `sheets`, `design`, `data` or `whiteboard` and read
+`references/types/<type>.md` before starting. MCP callers can read
+`artifacts://types/<type>`. Start with `artifacts init --type <type>` or set
+`"type"` in `artifact.json`. Pass `type` when publishing through MCP.
+
+Keep big files in Nextcloud or another file-sharing service and add plain share links.
+
+MCP publish callers pass `origin: { harness, t3: { environmentId, threadId } }`
+when they know those values. In T3, read `T3CODE_THREAD_ID` and the environment
+id from `~/.t3/userdata/environment-id` (or `$T3CODE_HOME/userdata/environment-id`
+when set). Supply only known fields, with both IDs required for `t3`.
+
 ## 5. The kit
 
 `artifacts init` copies device frames, components, icons and theme tokens into `vendor/artifacts-kit/`. See `references/kit.md`.

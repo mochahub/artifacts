@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { TEMPLATES } from "@artifacts/kit/templates";
-import { SLUG_PATTERN } from "@artifacts/schema";
+import { TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
+import { ARTIFACT_TYPES, ArtifactTypeSchema, SLUG_PATTERN } from "@artifacts/schema";
 import { openBrowser } from "../browser.ts";
 import { FIXTURES, KIT_DIR, LOCAL, MANIFEST, WORK } from "../bundle/layout.ts";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
@@ -98,14 +98,27 @@ function ignoreArtifacts(root: string) {
 export function initCommand(
   {
     flags: { "in-repo": inRepo, ...flags },
-  }: Input<never, { project?: string; slug?: string; kind?: string; template?: string; "in-repo"?: boolean }>,
+  }: Input<
+    never,
+    { project?: string; slug?: string; kind?: string; template?: string; type?: string; "in-repo"?: boolean }
+  >,
   out: Output,
 ) {
   if (flags.template && flags.kind) throw new UsageError("Use --template or --kind, not both.");
+  const type = ArtifactTypeSchema.safeParse(flags.type);
+  if (flags.type !== undefined) {
+    if (flags.template || flags.kind)
+      throw new UsageError("Use --type on its own instead of --template or --kind.");
+    if (!type.success) throw new UsageError(`--type is one of: ${ARTIFACT_TYPES.join(", ")}.`);
+  }
   const kind = (flags.kind ?? "canvas") as keyof typeof STARTERS;
   // hasOwn, so "--kind constructor" isn't taken for a starter.
   if (!Object.hasOwn(STARTERS, kind)) throw new UsageError("--kind is canvas, article or prototype.");
-  const template = flags.template ? TEMPLATES[flags.template] : undefined;
+  const template = type.success
+    ? TYPE_STARTERS[type.data]
+    : flags.template
+      ? TEMPLATES[flags.template]
+      : undefined;
   if (flags.template && (!template || !Object.hasOwn(TEMPLATES, flags.template))) {
     throw new UsageError(`--template is one of: ${Object.keys(TEMPLATES).join(", ")}.`);
   }
@@ -118,7 +131,7 @@ export function initCommand(
       .slice(0, 40);
   const base = inRepo ? process.cwd() : repoRoot();
   const project = flags.project ?? (slugify(basename(base)) || "project");
-  const slug = flags.slug ?? flags.template ?? "overview";
+  const slug = flags.slug ?? flags.template ?? type.data ?? "overview";
   // It becomes a folder name, and only the server's own check looks at it otherwise.
   if (!SLUG_PATTERN.test(slug)) throw new UsageError("--slug uses a-z, 0-9 and -, up to 40 characters.");
   const root = inRepo ? base : join(base, WORK, slug);
@@ -160,7 +173,7 @@ export function initCommand(
   for (const [path, body] of Object.entries(kitFiles())) writeFileSync(join(root, path), body);
   ignoreArtifacts(base);
   out.result(
-    { project, slug, kind: flags.template ? "template" : kind, template: flags.template, root },
+    { project, slug, kind: template ? "template" : kind, template: flags.template, type: type.data, root },
     () => {
       out.say(`✓ Wrote ${project}/${slug} in ${root}`);
       out.say(

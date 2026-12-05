@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Request volume snapshot</title>
+  <link rel="stylesheet" href="vendor/artifacts-kit/tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <main>
+    <header data-anchor="intake-finding">
+      <h1>Support handled most requests in May</h1>
+      <p>Request volume for the four reporting weeks ending May 29.</p>
+    </header>
+    <dl class="stats">
+      <div data-anchor="request-total">
+        <dt>Requests received</dt>
+        <dd id="total"></dd>
+      </div>
+      <div data-anchor="support-share">
+        <dt>Share sent to Support</dt>
+        <dd id="share"></dd>
+      </div>
+    </dl>
+    <div class="charts">
+      <figure data-anchor="weekly-volume">
+        <figcaption id="weekly-caption">Requests rose each week</figcaption>
+        <svg id="weekly" viewBox="0 0 330 174" role="img" aria-labelledby="weekly-caption weekly-values">
+          <desc id="weekly-values"></desc>
+        </svg>
+      </figure>
+      <figure data-anchor="team-volume">
+        <figcaption id="teams-caption">Support received 88 requests</figcaption>
+        <svg id="teams" viewBox="0 0 330 174" role="img" aria-labelledby="teams-caption teams-values">
+          <desc id="teams-values"></desc>
+        </svg>
+      </figure>
+    </div>
+    <p class="source" data-anchor="intake-source">Source: illustrative intake log. Each request counts once, by receiving team.</p>
+  </main>
+  <script type="application/json" id="snapshot">
+    {
+      "weeks": [{"label":"May 8","value":24},{"label":"May 15","value":31},{"label":"May 22","value":36},{"label":"May 29","value":44}],
+      "teams": [{"label":"Support","value":88},{"label":"Sales","value":29},{"label":"Operations","value":18}]
+    }
+  </script>
+</body>
+</html>

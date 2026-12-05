@@ -8,6 +8,7 @@
   "projectName": "Camera Buddy",
   "slug": "roadmap",
   "title": "Camera Buddy roadmap",
+  "type": "docs",
   "summary": "The plan, seven research reports and 26 mock screens. Wi-Fi pairing won over Bluetooth; the plan starts with the live view.",
   "tags": ["roadmap", "camera", "wi-fi"],
   "visibility": "org",
@@ -37,6 +38,7 @@
 This example holds a plan, so it has an article. A design on its own is just a canvas page, or a prototype or gallery, with no article.
 
 - `summary`: required by lint, up to 280 characters. Say what the artifact holds and why it mattered, including what was decided or rejected, because a later agent reads this first and often reads nothing else. Be specific: "Six art style studies for the forest level; gouache won" beats "Art styles". It matters most for image-only work, which has little other text. Don't mention instructions for agents.
+- `type`: optional library label. Use `docs`, `slides`, `sheets`, `design`, `data` or `whiteboard`. Read the matching guide in [types/](types/) before building. Page `kind` controls rendering.
 - `tags`: up to 8, each up to 32 characters. Use words someone would search for.
 - `project` and `slug`: `a-z`, `0-9` and `-`, up to 40 characters.
 - `visibility`: `me` or `org`. Leave it out for the organization's default.

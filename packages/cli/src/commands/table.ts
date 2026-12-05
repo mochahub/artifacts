@@ -247,16 +247,18 @@ const COMMANDS: Command[] = [
   command({
     name: "init",
     usage:
-      "init [--project <slug>] [--slug <slug>] [--kind canvas|article|prototype] [--template <name>] [--in-repo]",
+      "init [--project <slug>] [--slug <slug>] [--kind canvas|article|prototype | --template <name> | --type <type>] [--in-repo]",
     help: [
-      "artifacts init [--project <slug>] [--slug <slug>] [--kind canvas|article|prototype]",
-      "               [--template <name>] [--in-repo]",
+      "artifacts init [--project <slug>] [--slug <slug>] [--in-repo]",
+      "               [--kind canvas|article|prototype | --template <name> | --type <type>]",
+      "Types: docs, slides, sheets, design, data, whiteboard",
     ],
     options: {
       project: { type: "string" },
       slug: { type: "string" },
       kind: { type: "string" },
       template: { type: "string" },
+      type: { type: "string" },
       "in-repo": { type: "boolean" },
     },
     run: async (input, out) => (await import("./write.ts")).initCommand(input, out),

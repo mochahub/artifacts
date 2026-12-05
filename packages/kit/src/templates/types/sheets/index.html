@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intake sheet</title>
+  <link rel="stylesheet" href="vendor/artifacts-kit/tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="page.js"></script>
+</head>
+<body>
+  <main>
+    <h1 data-anchor="intake-sheet">Intake sheet</h1>
+    <p id="instructions">Select a cell to edit it. Use Tab or the arrow keys to move, and Enter to save.</p>
+    <div class="save-line">
+      <p id="status" role="status">Loading sheet…</p>
+      <button id="retry" type="button" hidden>Retry save</button>
+    </div>
+    <div class="grid-scroll">
+      <table aria-label="Intake requests" aria-describedby="instructions">
+        <thead><tr id="columns"><td></td></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

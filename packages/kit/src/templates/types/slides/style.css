@@ -1,0 +1,56 @@
+body {
+  background: var(--art-bg);
+}
+main {
+  min-height: 100dvh;
+  padding: 12px 12px 76px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+.stage {
+  width: min(100%, max(224px, calc((100dvh - 156px) * 16 / 9)));
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  touch-action: pan-y pinch-zoom;
+}
+.slide {
+  height: 100%;
+  align-content: center;
+  padding: 7cqw;
+  border: 1px solid var(--art-sep);
+  background: var(--art-card);
+}
+h1, h2 {
+  margin: 0;
+  max-width: 17ch;
+  font: 680 5.42cqw / 1.08 var(--art-ui);
+  text-wrap: balance;
+}
+p {
+  margin: 2.5cqw 0 0;
+  max-width: 38ch;
+  color: var(--art-tx2);
+  font-size: max(13px, 2.92cqw);
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--art-sep);
+  border-radius: 6px;
+  background: var(--art-card);
+  color: var(--art-tx);
+  font: inherit;
+}
+button[aria-disabled="true"] {
+  color: var(--art-tx2);
+}
+output {
+  font-variant-numeric: tabular-nums;
+}
