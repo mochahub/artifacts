@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
-import { ARTIFACT_TYPES, ArtifactTypeSchema, SLUG_PATTERN } from "@artifacts/schema";
+import { ARTIFACT_TYPES, ArtifactTypeSchema, Origin, SLUG_PATTERN } from "@artifacts/schema";
 import { openBrowser } from "../browser.ts";
 import { FIXTURES, KIT_DIR, LOCAL, MANIFEST, WORK } from "../bundle/layout.ts";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
@@ -47,11 +47,19 @@ export async function publishCommand(
   {
     args: { slug },
     flags,
-  }: Input<"slug", { message?: string; name?: string; note?: string[]; server?: string }>,
+  }: Input<"slug", { message?: string; name?: string; note?: string[]; server?: string; origin?: string }>,
   out: Output,
 ) {
   const root = findRoot(undefined, slug);
-  const publish = { message: flags.message, name: flags.name, notes: flags.note ?? [] };
+  let origin: Origin | undefined;
+  if (flags.origin !== undefined) {
+    try {
+      origin = Origin.parse(JSON.parse(flags.origin));
+    } catch {
+      throw new UsageError("--origin needs a valid JSON origin object.");
+    }
+  }
+  const publish = { message: flags.message, name: flags.name, notes: flags.note ?? [], origin };
   const result = await publishRoot(root, publish, await signedIn(flags.server), out);
   out.result(result, () => {
     out.say(

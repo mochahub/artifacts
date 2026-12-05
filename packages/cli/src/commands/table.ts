@@ -287,6 +287,7 @@ const COMMANDS: Command[] = [
       message: { type: "string", short: "m" },
       name: { type: "string" },
       note: { type: "string", multiple: true },
+      origin: { type: "string" },
       ...server,
     },
     run: async (input, out) => (await import("./write.ts")).publishCommand(input, out),
@@ -421,6 +422,20 @@ const COMMANDS: Command[] = [
       if (input.args.sub) throw input.usage();
       return (await import("./mcp.ts")).mcpCommand();
     },
+  }),
+  command({
+    name: "connect",
+    usage: "connect t3 [--label <name>] [--project <path>]... [--foreground | --status | --uninstall]",
+    args: ["sub"],
+    options: {
+      label: { type: "string" },
+      project: { type: "string", multiple: true },
+      foreground: { type: "boolean" },
+      status: { type: "boolean" },
+      uninstall: { type: "boolean" },
+      ...server,
+    },
+    run: async (input, out) => (await import("./connect.ts")).connectT3(input, out),
   }),
   command({
     name: "pack",
