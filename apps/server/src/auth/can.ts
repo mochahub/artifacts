@@ -182,7 +182,7 @@ export type Resource = ArtifactResource | TeamResource | ProjectResource | { typ
 
 const isAdmin = (person: { role: CallerPerson["role"] }) =>
   person.role === "owner" || person.role === "admin";
-const isMemberOrUp = (person: CallerPerson) => isAdmin(person) || person.role === "member";
+export const isMemberOrUp = (person: CallerPerson) => isAdmin(person) || person.role === "member";
 
 /** The person a session or CLI token acts as. */
 const personOf = (caller: Caller): CallerPerson | null =>
@@ -258,7 +258,7 @@ export function seesArtifact(caller: Caller, artifact: ArtifactResource): boolea
   }
 }
 
-function mayComment(caller: Caller, artifact: ArtifactResource, allowLink = true): boolean {
+export function mayComment(caller: Caller, artifact: ArtifactResource, allowLink = true): boolean {
   if (caller.kind === "orgToken")
     return caller.projectIds?.includes(artifact.projectId) === true && hasScope(caller, "comment");
   if (caller.kind === "guest") return guestCommentLink(caller.links, artifact.id) !== undefined;

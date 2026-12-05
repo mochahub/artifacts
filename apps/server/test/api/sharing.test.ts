@@ -442,6 +442,25 @@ describe("sharing", () => {
     expect(decide.status).toBe(403);
   });
 
+  test("redeeming a link again preserves the first guest name", async () => {
+    const { url } = await link("comment");
+    const cookie = await guestOn(url);
+    const redeemed = await t.api(`/api/s/${secretOf(url)}/guest`, {
+      method: "POST",
+      cookie,
+      json: { name: "Different name" },
+    });
+    expect(redeemed.status).toBe(200);
+    expect(await redeemed.json()).toMatchObject({ guest: { name: "Riley" } });
+    const made = await t.api(`/api/artifacts/${id}/threads`, {
+      method: "POST",
+      cookie,
+      json: { pageKey: "plan", anchor: null, body: "Still the same guest", version: 1 },
+    });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({ author: { name: "Riley", kind: "guest" } });
+  });
+
   test("a view-only guest can read but not comment", async () => {
     const { url } = await link("view");
     const cookie = await guestOn(url, "Viewer");

@@ -8,18 +8,9 @@ import {
 import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
-import { can } from "../auth/can.ts";
+import { can, isMemberOrUp, mayComment } from "../auth/can.ts";
 import type { Tx } from "../db/index.ts";
-import {
-  activity,
-  artifacts,
-  connectors,
-  deliveries,
-  oauthGrants,
-  people,
-  tokens,
-  versions,
-} from "../db/schema.ts";
+import { activity, artifacts, connectors, deliveries, people, tokens, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 
 export type Delivery = typeof deliveries.$inferSelect;
@@ -65,7 +56,6 @@ export async function readableMachines(
     .from(connectors)
     .innerJoin(people, eq(people.id, connectors.personId))
     .innerJoin(tokens, eq(tokens.id, connectors.tokenId))
-    .leftJoin(oauthGrants, eq(oauthGrants.id, tokens.grantId))
     .where(
       and(
         eq(connectors.orgId, row.orgId),
@@ -74,10 +64,7 @@ export async function readableMachines(
         isNull(people.removedAt),
         isNull(tokens.revokedAt),
         or(isNull(tokens.expiresAt), gt(tokens.expiresAt, now)),
-        or(
-          sql`${tokens.kind} <> 'oauth'`,
-          and(eq(oauthGrants.id, tokens.grantId), isNull(oauthGrants.revokedAt)),
-        ),
+        eq(tokens.kind, "cli"),
       ),
     )
     .orderBy(desc(connectors.lastSeenAt), connectors.id);
@@ -138,11 +125,14 @@ export async function enqueueComment(
   tx: Tx,
   caller: Caller,
   thread: { orgId: string; artifactId: string; n: number },
-  author: { agent: string | null; authorGuestId: string | null },
+  artifact: LoadedArtifact,
   now: Date,
 ) {
-  if (author.agent || (caller.kind !== "person" && caller.kind !== "guest")) return;
-  const status = author.authorGuestId ? "held" : "pending";
+  if (caller.kind !== "person" && caller.kind !== "guest") return;
+  const status =
+    caller.kind === "person" && isMemberOrUp(caller.person) && mayComment(caller, artifact, false)
+      ? "pending"
+      : "held";
   const readyAt = new Date(now.getTime() + DELIVERY_QUIET_MS);
   await tx
     .insert(deliveries)

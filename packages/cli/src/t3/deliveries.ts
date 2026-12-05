@@ -94,7 +94,11 @@ export function deliveryHandler(run: T3Runner, state: ConnectorState, persist: (
     };
   };
 
-  return async (job: DeliveryJob, projects: LocalProject[]): Promise<DeliveryResult> => {
+  return async (
+    job: DeliveryJob,
+    projects: LocalProject[],
+    threadIds: ReadonlySet<string>,
+  ): Promise<DeliveryResult> => {
     try {
       if (job.kind === "start") {
         if (!job.start) throw new T3Error("Start delivery has no T3 project or title.", false);
@@ -145,7 +149,13 @@ export function deliveryHandler(run: T3Runner, state: ConnectorState, persist: (
         throw error;
       }
       if (answer.confidence >= 0.8) {
-        if (answer.action === "send" && answer.threadId && answer.threadId !== state.routerThreadId)
+        if (
+          answer.action === "send" &&
+          answer.threadId &&
+          answer.threadId !== state.routerThreadId &&
+          (threadIds.has(answer.threadId) ||
+            job.route?.candidates.some((item) => item.threadId === answer.threadId))
+        )
           return DeliveryResult.parse(await send(answer.threadId, job.message, "router"));
         if (answer.action === "new_thread") {
           const repo = normalizeRepo(job.route?.repo);

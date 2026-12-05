@@ -129,6 +129,8 @@ export function connectorRoutes(routes: Routes, deps: Deps) {
         throw new ApiError("invalid", "The thread has to be on this machine.");
       if (row.status !== "routing" || !row.claimedAt || row.claimedAt <= leaseCutoff(now))
         throw new ApiError("conflict", "This delivery has no current claim.");
+      if (result.claim !== undefined && result.claim !== row.claimedAt.toISOString())
+        throw new ApiError("conflict", "This receipt does not match the current claim.");
       if (result.outcome === "sent") {
         const direct = row.kind !== "start" && row.target;
         const expected = row.kind === "start" ? "start" : direct ? "home" : "router";
@@ -147,7 +149,7 @@ export function connectorRoutes(routes: Routes, deps: Deps) {
             updatedAt: now,
           })
           .where(match);
-        await recordSentHome(tx, { ...row, result }, now);
+        await recordSentHome(tx, { ...row, result }, machine.personId, now);
       } else {
         const retry = result.outcome === "failed" && result.retry && row.attempts < MAX_ATTEMPTS;
         const status = result.outcome === "ask" ? "asking" : retry ? "pending" : "failed";

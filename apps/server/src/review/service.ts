@@ -25,6 +25,7 @@ import {
   decisions,
   frames,
   guestLinks,
+  pages,
   threads,
   versions,
 } from "../db/schema.ts";
@@ -264,6 +265,11 @@ export function createReview(deps: Deps) {
     const artifactId = resource.id;
     countComment(caller);
     const version = await liveVersion(artifactId, body.version);
+    const [page] = await db
+      .select({ pageKey: pages.pageKey })
+      .from(pages)
+      .where(and(eq(pages.versionId, version.id), eq(pages.pageKey, body.pageKey)));
+    if (!page) throw new ApiError("invalid", "That page isn't in this version.");
     const render = await anchoredOn(version.id, body);
 
     const threadId = Bun.randomUUIDv7();
@@ -302,7 +308,7 @@ export function createReview(deps: Deps) {
         createdAt: now,
       });
       if (!thread) throw new Error("Thread insert returned no row.");
-      await enqueueComment(tx, caller, thread, author, now);
+      await enqueueComment(tx, caller, thread, resource, now);
       return { row: thread as ThreadRow, agent: author.agent };
     });
 
@@ -390,7 +396,7 @@ export function createReview(deps: Deps) {
       } else if (reopens) {
         await tx.update(threads).set({ status: "open", fixedVersion: null }).where(eq(threads.id, thread.id));
       }
-      await enqueueComment(tx, caller, thread, author, now);
+      await enqueueComment(tx, caller, thread, resource, now);
       return { comment, reopens, author };
     });
     await record(

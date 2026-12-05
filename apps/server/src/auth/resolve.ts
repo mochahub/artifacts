@@ -20,10 +20,7 @@ import {
   setSessionCookie,
 } from "./sessions.ts";
 
-/**
- * OAuth is bound to the MCP audience and its issuing origin. The T3 connector API
- * also accepts that audience for its connector-only routes.
- */
+/** OAuth is bound to the MCP audience and its issuing origin. */
 async function checkAudience(c: Context, deps: Deps, token: typeof tokens.$inferSelect) {
   const [grant] = token.grantId
     ? await deps.db.select().from(oauthGrants).where(eq(oauthGrants.id, token.grantId)).limit(1)
@@ -32,8 +29,7 @@ async function checkAudience(c: Context, deps: Deps, token: typeof tokens.$infer
   if (
     !grant ||
     grant.revokedAt ||
-    (c.req.path !== MCP_PATH &&
-      !/^\/api\/connectors(?:\/[^/]+(?:\/deliveries(?:\/[^/]+)?)?)?$/.test(c.req.path)) ||
+    c.req.path !== MCP_PATH ||
     !origin ||
     token.audience !== `${origin}${MCP_PATH}`
   ) {

@@ -54,6 +54,7 @@ export const ArtifactHome = T3Ref.extend({
   title: z.string().max(200).optional(),
   setBy: z.enum(["publish", "person", "router", "start"]),
   setAt: z.string(),
+  personId: z.string().uuid().optional(),
 });
 export type ArtifactHome = z.infer<typeof ArtifactHome>;
 
@@ -129,6 +130,7 @@ export type DeliveryJob = {
   /** Null: run the router first. */
   target: T3Ref | null;
   message: string;
+  claim?: string;
   /** For `start`: where to start the new thread. */
   start?: { t3ProjectId: string; title: string };
   /** For the router: what it may weigh. Never comment text. */
@@ -139,6 +141,7 @@ export type DeliveryJob = {
 export const DeliveryResult = z.discriminatedUnion("outcome", [
   z.strictObject({
     outcome: z.literal("sent"),
+    claim: z.iso.datetime().optional(),
     target: T3Ref,
     /** T3's word for it: started now, or queued behind a running turn. */
     delivery: z.enum(["started", "queued"]),
@@ -148,12 +151,18 @@ export const DeliveryResult = z.discriminatedUnion("outcome", [
   }),
   z.strictObject({
     outcome: z.literal("ask"),
+    claim: z.iso.datetime().optional(),
     candidates: z
       .array(z.strictObject({ threadId: Id, title: z.string().max(200), reason: z.string().max(300) }))
       .max(3),
     reason: z.string().max(300),
   }),
-  z.strictObject({ outcome: z.literal("failed"), error: z.string().max(1000), retry: z.boolean() }),
+  z.strictObject({
+    outcome: z.literal("failed"),
+    claim: z.iso.datetime().optional(),
+    error: z.string().max(1000),
+    retry: z.boolean(),
+  }),
 ]);
 export type DeliveryResult = z.infer<typeof DeliveryResult>;
 
