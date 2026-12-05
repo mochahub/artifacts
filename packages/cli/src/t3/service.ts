@@ -99,9 +99,16 @@ export function connectorService() {
       if (mac) {
         const log = join(home(), "Library", "Logs", "artifacts-connector.log");
         mkdirSync(dirname(log), { recursive: true });
-        if (loaded()) invoke(["launchctl", "bootout", target]);
+        if (loaded()) {
+          invoke(["launchctl", "bootout", target]);
+          // bootout returns before launchd lets go of the label; bootstrapping too soon fails with error 5.
+          for (let tries = 0; tries < 50 && loaded(); tries++) Bun.sleepSync(100);
+        }
         writePrivateFile(path, launchAgent(args, log, env));
-        invoke(["launchctl", "bootstrap", domain, path]);
+        if (!invoke(["launchctl", "bootstrap", domain, path], false).success) {
+          Bun.sleepSync(1_000);
+          invoke(["launchctl", "bootstrap", domain, path]);
+        }
       } else {
         writePrivateFile(path, systemdUnit(args, env));
         invoke(systemctl("daemon-reload"));

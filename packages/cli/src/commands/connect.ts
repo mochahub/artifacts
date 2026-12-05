@@ -139,6 +139,15 @@ export async function connectT3(
   ];
   if (projects.length > 200 || projects.some((path) => path.length > 500))
     throw new UsageError("Specify up to 200 T3 project paths, each at most 500 characters.");
+  if (process.platform === "darwin" && !flags.foreground) {
+    const guarded = ["Desktop", "Documents", "Downloads"].map((folder) => join(home(), folder).toLowerCase());
+    for (const path of projects) {
+      if (guarded.some((folder) => path.toLowerCase().startsWith(`${folder}/`)))
+        out.say(
+          `! ${path} is in a folder macOS guards from background services; the connector may wait on a privacy prompt there. Move the project, or allow it in System Settings, Privacy & Security, Files and Folders.`,
+        );
+    }
+  }
   const state: ConnectorState = {
     server,
     environmentId: id,
