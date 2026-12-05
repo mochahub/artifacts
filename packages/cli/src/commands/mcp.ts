@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from "node:fs";
-import { EditRequest, LibraryProjects, UNTRUSTED_NOTICE } from "@artifacts/schema";
+import { EditRequest, LibraryProjects, Origin, UNTRUSTED_NOTICE } from "@artifacts/schema";
 import { BoardEditRequest } from "@artifacts/schema/boards";
 import {
   BOARD_TOOLS,
@@ -421,9 +421,22 @@ const TOOLS: Tool[] = [
     name: "artifacts_publish",
     description: "Lint, render and publish the artifact in the working folder.",
     command: "publish",
-    properties: { message: { type: "string", description: "What changed" } },
+    properties: {
+      message: { type: "string", description: "What changed" },
+      origin: {
+        type: "object",
+        description:
+          "Publish provenance with optional harness, repo, branch, and t3 (environmentId, threadId, optional title)",
+      },
+    },
     required: ["message"],
-    args: ({ message }, flag) => flag("message", text(message, "message"), /^/, "message"),
+    args: ({ message, origin }, flag) => {
+      const args = flag("message", text(message, "message"), /^/, "message");
+      if (origin === undefined) return args;
+      const parsed = Origin.safeParse(origin);
+      if (!parsed.success) throw new BadArguments("Invalid publish origin.");
+      return [...args, ...flag("origin", JSON.stringify(parsed.data), /^/, "origin")];
+    },
   },
   {
     ...REVIEW_TOOLS.versions,

@@ -1,8 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { hostname } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { Client } from "../client.ts";
 import type { Input } from "../command.ts";
 import { home, pickServer } from "../config.ts";
+import { getStoredToken } from "../credentials/index.ts";
+import { repoRoot } from "../git.ts";
 import { CliError, type Output, UsageError } from "../output.ts";
+import { connectorLoop } from "../t3/loop.ts";
+import { environmentId, findT3, t3Home, t3Runner } from "../t3/runner.ts";
+import { connectorService, serviceCommand } from "../t3/service.ts";
+import { type ConnectorState, readState, saveState } from "../t3/state.ts";
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 
@@ -75,4 +83,104 @@ export function mcpInstall(
       if (done.includes("claude")) out.say("  In Claude Code, run /mcp and sign in.");
     }
   });
+}
+
+export async function connectT3(
+  input: Input<
+    "sub",
+    {
+      label?: string;
+      project?: string[];
+      foreground?: boolean;
+      status?: boolean;
+      uninstall?: boolean;
+      server?: string;
+    }
+  >,
+  out: Output,
+) {
+  const { flags } = input;
+  if (
+    input.args.sub !== "t3" ||
+    input.rest.length !== 1 ||
+    [flags.status, flags.uninstall, flags.foreground].filter(Boolean).length > 1
+  )
+    throw input.usage();
+
+  if (flags.status) {
+    const service = connectorService();
+    const state = readState() ?? null;
+    const loaded = service.loaded();
+    out.result({ state, loaded, service: service.path }, () => {
+      out.say(`Connector service is ${loaded ? "loaded" : "unloaded"}.`);
+      if (state) out.say(JSON.stringify(state, null, 2));
+    });
+    return;
+  }
+  if (flags.uninstall) {
+    connectorService().uninstall();
+    out.result({ uninstalled: true }, () => out.say("Removed the connector service."));
+    return;
+  }
+
+  const saved = readState();
+  const server = pickServer(flags.server ?? saved?.server);
+  const token = await getStoredToken(server);
+  if (!token) throw new CliError(`Sign in first with artifacts login ${server}.`);
+  const binary = findT3();
+  if (!binary) throw new CliError("Could not find T3. Set T3CODE_CLI_PATH to its executable.");
+  const id = environmentId();
+  if (!id) throw new CliError("Could not read the T3 environment id. Open T3 to initialize this machine.");
+  const sameEnvironment = saved?.environmentId === id;
+  const label = flags.label?.trim() ?? saved?.label ?? hostname().slice(0, 60);
+  if (!label || label.length > 60) throw new UsageError("--label needs 1 to 60 characters.");
+  const projects = [
+    ...new Set(flags.project?.map((path) => resolve(path)) ?? saved?.projects ?? [repoRoot()]),
+  ];
+  if (projects.length > 200 || projects.some((path) => path.length > 500))
+    throw new UsageError("Specify up to 200 T3 project paths, each at most 500 characters.");
+  const state: ConnectorState = {
+    server,
+    environmentId: id,
+    label,
+    projects,
+    connectorId: sameEnvironment && saved?.server === server ? saved.connectorId : undefined,
+    routerThreadId: sameEnvironment ? saved?.routerThreadId : undefined,
+  };
+  const persist = () => saveState(state);
+
+  if (!flags.foreground) {
+    const service = connectorService();
+    persist();
+    service.install(serviceCommand(), {
+      T3CODE_CLI_PATH: resolve(binary),
+      T3CODE_HOME: resolve(t3Home()),
+      ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
+      ...(process.env.ARTIFACTS_CREDENTIALS === "file" ? { ARTIFACTS_CREDENTIALS: "file" } : {}),
+      ...(process.env.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: resolve(process.env.XDG_CONFIG_HOME) } : {}),
+    });
+    out.result({ service: service.path }, () =>
+      out.say(`Installed the connector service at ${service.path}.`),
+    );
+    return;
+  }
+
+  persist();
+  const stop = new AbortController();
+  const interrupt = () => stop.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  try {
+    await connectorLoop({
+      client: new Client(server, token),
+      run: t3Runner(binary),
+      state,
+      persist,
+      log: out.say,
+      signal: stop.signal,
+    });
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
 }
