@@ -2,6 +2,7 @@ import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/sc
 import { useSignal } from "@preact/signals";
 import { lazy, useLocation, useRoute } from "preact-iso";
 import { useArtifactAddress } from "../components/artifact-address.ts";
+import { ArtifactNav } from "../components/artifact-nav.tsx";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import type { PageMenu } from "../components/corner.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
@@ -90,18 +91,18 @@ function PageView({
   threads: Remote<Thread[]>;
   onChanged(): void;
 }) {
-  const pages = useSignal(false);
+  const pages = useSignal<HTMLButtonElement | null>(null);
   const menu = useSignal<PageMenu>({});
   const versions = useSignal(false);
   const close = () => {
-    pages.value = false;
+    pages.value = null;
   };
   const chrome = {
     threads,
     latest: version === artifact.latestVersion,
-    onPages(own: PageMenu = {}) {
+    onPages(anchor: HTMLButtonElement, own: PageMenu = {}) {
       menu.value = own;
-      pages.value = true;
+      pages.value = anchor;
     },
     onVersions() {
       versions.value = true;
@@ -109,6 +110,7 @@ function PageView({
   };
   return (
     <>
+      <ArtifactNav artifact={artifact} />
       {page.kind === "prototype" ? (
         <PrototypeView
           key={`${artifact.id}/${version}/${page.key}`}
@@ -133,6 +135,7 @@ function PageView({
       )}
       {page.kind !== "prototype" && pages.value && (
         <ArtifactSheet
+          anchor={pages.value}
           artifact={artifact}
           current={page.key}
           version={version}

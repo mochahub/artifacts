@@ -115,7 +115,7 @@ type Props = {
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(menu: PageMenu): void;
+  onPages(anchor: HTMLButtonElement, menu: PageMenu): void;
   onVersions?(): void;
   /** No native snapshot for this version (or no server for it yet): the frame canvas reads it as before. */
   onLegacy(): void;
@@ -397,8 +397,8 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
         <CornerButton
           title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
           open={review.openCount}
-          onClick={() =>
-            onPages({
+          onClick={(anchor) =>
+            onPages(anchor, {
               tools: [
                 { label: "Fit", Icon: Maximize, onClick: () => engine.current?.fitAll(true) },
                 {

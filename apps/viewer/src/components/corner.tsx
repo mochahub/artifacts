@@ -1,5 +1,6 @@
 import { Ellipsis } from "lucide-preact";
 import type { ComponentType } from "preact";
+import { useDesktop } from "./desktop.ts";
 
 /** A page's own tool in its corner sheet: Contents, Frames, Reading settings and the like. */
 export type PageTool = {
@@ -18,19 +19,25 @@ export type PageMenu = {
   onComments?(): void;
 };
 
-/**
- * The one piece of viewer chrome on every page: a small solid button in the corner, with everything else
- * in the sheet it opens, so the work fills the window and nothing sits over its own navigation.
- */
-export function CornerButton({ title, open, onClick }: { title: string; open: number; onClick(): void }) {
+/** Opens the artifact's menu or touch sheet from the corner of the page. */
+export function CornerButton({
+  title,
+  open,
+  onClick,
+}: {
+  title: string;
+  open: number;
+  onClick(anchor: HTMLButtonElement): void;
+}) {
+  const desktop = useDesktop();
   return (
     <button
       type="button"
       class="corner"
       aria-label="More"
-      aria-haspopup="dialog"
+      aria-haspopup={desktop ? "menu" : "dialog"}
       title={title}
-      onClick={onClick}
+      onClick={(event) => onClick(event.currentTarget)}
     >
       <Ellipsis />
       {open > 0 && <b class="count">{open}</b>}

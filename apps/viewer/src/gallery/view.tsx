@@ -31,7 +31,7 @@ export function GalleryView({
   artifact: Artifact;
   page: GalleryPage;
   version: number;
-  onPages(): void;
+  onPages(anchor: HTMLButtonElement): void;
   onVersions?(): void;
 }) {
   const open = useSignal<number | null>(null);
@@ -56,7 +56,7 @@ export function GalleryView({
       <CornerButton
         title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
         open={0}
-        onClick={() => onPages()}
+        onClick={onPages}
       />
       <div class="grid-g">
         {items.map((item, index) => (

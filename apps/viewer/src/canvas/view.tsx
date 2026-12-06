@@ -22,7 +22,7 @@ type Props = {
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(menu?: PageMenu): void;
+  onPages(anchor: HTMLButtonElement, menu?: PageMenu): void;
   onVersions?(): void;
 };
 
@@ -257,8 +257,8 @@ function FrameCanvas({
         <CornerButton
           title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
           open={openCount}
-          onClick={() =>
-            onPages({
+          onClick={(anchor) =>
+            onPages(anchor, {
               tools: [
                 {
                   label: "Frames",

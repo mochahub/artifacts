@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { overflowsSideways, token } from "./helpers.ts";
+import { chooseMore, overflowsSideways, token } from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
 import { IPHONE } from "./stack.ts";
 
@@ -116,8 +116,7 @@ test("uploads an organization logo and a picture, and shows them in the rail and
     publishCopy("brand-avatars", token());
     const article = "/camerabuddy/brand-avatars/research-02";
     await page.goto(article);
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    await chooseMore(page, "Comment");
     await page.locator('[data-block="findings/p2"]').click();
     const sheet = page.getByRole("dialog", { name: "New comment" });
     await sheet.getByLabel("Comment").fill("Can we link to the source here?");

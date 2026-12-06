@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { SECRET } from "./stack.ts";
 
 export const OWNER = { name: "Zahin", email: "zahin@example.com", password: "correct horse battery" };
@@ -83,14 +83,25 @@ export async function join(page: Page, browser: Browser, email: string, name: st
 export const here = (page: Page, title: string) =>
   page.locator(".frame-caption").getByText(title, { exact: true });
 
+export const moreSurface = (page: Page) => page.getByRole("menu").or(page.getByRole("dialog"));
+
 export async function openMore(page: Page) {
   await page.getByRole("button", { name: "More", exact: true }).click();
-  return page.getByRole("dialog");
+  return moreSurface(page);
+}
+
+export function moreItem(surface: Locator, name: string | RegExp) {
+  const options = { name, exact: true };
+  return surface
+    .getByRole("menuitem", options)
+    .or(surface.getByRole("menuitemcheckbox", options))
+    .or(surface.getByRole("menuitemradio", options))
+    .or(surface.getByRole("button", options))
+    .or(surface.getByRole("link", options));
 }
 
 export async function chooseMore(page: Page, name: string | RegExp) {
-  const sheet = await openMore(page);
-  await sheet.getByRole("button", { name, exact: true }).click();
+  await moreItem(await openMore(page), name).click();
 }
 
 /** The canvas transform, which the engine mirrors onto the world as numbers. */

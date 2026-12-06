@@ -13,7 +13,7 @@
   position: absolute;
   inset: 0;
 }
-/* The one piece of viewer chrome on a free-form page: small, solid, out of the page's way. */
+/* The More button on a free-form page. */
 .corner {
   position: fixed;
   right: calc(env(safe-area-inset-right) + 14px + var(--right-panel, 0px));
@@ -110,7 +110,7 @@
 /* Which frame of a canvas is in view: a quiet caption, not navigation. */
 .frame-caption {
   position: fixed;
-  left: calc(env(safe-area-inset-left) + 14px);
+  right: calc(env(safe-area-inset-right) + 14px + var(--panel-w, 0px));
   top: calc(env(safe-area-inset-top) + 14px);
   display: flex;
   flex-direction: column;

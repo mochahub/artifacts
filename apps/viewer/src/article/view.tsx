@@ -27,7 +27,7 @@ type Props = {
   previous: number | null;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(menu?: PageMenu): void;
+  onPages(anchor: HTMLButtonElement, menu?: PageMenu): void;
   onVersions?(): void;
 };
 
@@ -330,8 +330,8 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
         <CornerButton
           title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
           open={review.openCount}
-          onClick={() =>
-            onPages({
+          onClick={(anchor) =>
+            onPages(anchor, {
               tools: [
                 {
                   label: "Contents",

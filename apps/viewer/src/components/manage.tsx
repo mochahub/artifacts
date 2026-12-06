@@ -135,7 +135,15 @@ export function ArtifactMenu({
   );
 }
 
-export function ArchivedBanner({ artifact, onChanged }: { artifact: Artifact; onChanged(): void }) {
+export function ArchivedBanner({
+  artifact,
+  onChanged,
+  menu,
+}: {
+  artifact: Artifact;
+  onChanged(): void;
+  menu?: boolean;
+}) {
   const action = useAction({ after: onChanged });
   if (!artifact.archivedAt) return null;
   const on = new Date(artifact.archivedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -147,6 +155,8 @@ export function ArchivedBanner({ artifact, onChanged }: { artifact: Artifact; on
           <button
             type="button"
             class="vchip"
+            role={menu ? "menuitem" : undefined}
+            tabIndex={menu ? -1 : undefined}
             onClick={() => action.run(() => post(`/api/artifacts/${artifact.id}/unarchive`))}
           >
             Unarchive

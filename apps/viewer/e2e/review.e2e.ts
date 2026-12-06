@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { box, chooseMore, here, settle, shot, tap, token, watchErrors } from "./helpers.ts";
+import { box, chooseMore, here, moreSurface, settle, shot, tap, token, watchErrors } from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
 
 const desktop = { desktop: true };
@@ -250,8 +250,6 @@ test("request changes, and the artifact says so", async ({ page }, info) => {
   const next = page.getByRole("dialog", { name: "Changes requested" });
   await expect(next.getByRole("button", { name: "Copy prompt for your agent" })).toBeVisible();
   await next.getByRole("button", { name: "Close" }).click();
-  await expect(
-    page.getByRole("dialog", { name: `Roadmap ${slug}` }).getByText(`Tighten it ${info.project.name}`),
-  ).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(/^With .*Claude$/)).toBeVisible();
+  await expect(moreSurface(page).getByText(`Tighten it ${info.project.name}`)).toBeVisible();
+  await expect(moreSurface(page).getByText(/^With .*Claude$/)).toBeVisible();
 });

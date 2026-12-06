@@ -24,8 +24,7 @@ test("the poll works with no backend; shared counts add up and me stays personal
 
   // A second person, by a comment link: their own `me`, the same `shared`.
   await page.goto(`/demo/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Share" }).click();
+  await chooseMore(page, "Share");
   await page.getByRole("button", { name: "Change general access" }).click();
   await page.getByRole("button", { name: /^Anyone with the link/ }).click();
   const permission = page.getByRole("group", { name: "Link permission" });

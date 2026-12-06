@@ -1,0 +1,144 @@
+.desktop-menu-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+}
+
+.desktop-menu {
+  position: fixed;
+  right: var(--anchor-right, 14px);
+  bottom: var(--anchor-bottom, 64px);
+  z-index: 45;
+  width: 308px;
+  max-height: calc(100dvh - var(--anchor-bottom, 64px) - 8px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--tx);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font: 13px / 1.35 var(--ui);
+}
+.desktop-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--sep);
+}
+.desktop-menu-header strong,
+.desktop-menu .tt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-menu-version {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--sep);
+  border-radius: 4px;
+  color: var(--tx2);
+  font: 11px var(--mono);
+}
+.desktop-menu .group {
+  border-radius: 0;
+  padding-block: 3px;
+  box-shadow: none;
+  background: none;
+}
+.desktop-menu .group + .group,
+.desktop-menu .delivery-rows,
+.desktop-menu .status-note,
+.desktop-menu .banner,
+.desktop-menu [data-destructive] {
+  border-top: 1px solid var(--sep);
+}
+.desktop-menu [data-destructive] {
+  border-radius: 0 0 5px 5px;
+  color: var(--warn-word);
+}
+.desktop-menu [data-destructive] > svg {
+  color: inherit;
+}
+.desktop-menu .gh {
+  display: block;
+  margin: 6px 8px 0;
+  font: 600 12px var(--ui);
+  color: var(--tx2);
+}
+.desktop-menu .li {
+  min-height: 32px;
+  padding: 4px 8px;
+  gap: 8px;
+  border-radius: 5px;
+}
+.desktop-menu .li::before,
+.desktop-menu .li::after {
+  content: none;
+}
+.desktop-menu .li > svg {
+  width: 16px;
+  height: 16px;
+}
+.desktop-menu :is(.tt, .ss) {
+  font-size: inherit;
+  margin: 0;
+}
+.desktop-menu .count {
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--tx2);
+  font-size: 12px;
+}
+.desktop-menu [role^="menuitem"]:hover,
+.desktop-menu [role^="menuitem"]:focus {
+  background: var(--soft);
+  outline: none;
+}
+.desktop-menu .status-note,
+.desktop-menu .banner {
+  padding: 4px 8px;
+  margin: 0;
+  border-radius: 0;
+  background: none;
+}
+.desktop-menu .delivery-destination .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-menu .delivery-destination .grow > div {
+  display: inline;
+}
+.desktop-menu .delivery-destination .tt::after {
+  content: " ";
+  white-space: pre;
+}
+.desktop-menu .delivery-rows .li {
+  flex-wrap: nowrap;
+}
+.desktop-menu :is(.btn, .vchip) {
+  flex: none;
+  width: auto;
+  min-height: 26px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: none;
+  color: var(--tx);
+  font-size: inherit;
+}
+.desktop-menu .li > .kind {
+  display: contents;
+}
+.desktop-menu .kind svg {
+  width: 16px;
+  height: 16px;
+  color: var(--tx2);
+}
