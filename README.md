@@ -104,7 +104,6 @@ Invite people with `artifacts org invite sam@example.com`, which prints a link t
 
 Google sign-in is optional. `artifacts setup` asks for a client, or an admin adds one under Settings, Sign-in, which lists the redirect URIs to paste. Google turns on after one test by that admin. People still need an invite, unless an admin opts in to letting a Google Workspace domain join.
 
-
 ## Upgrading
 
 `artifacts upgrade` updates the CLI and the skill, and moves the server to the new release if you run it on Railway or Docker. Migrations only add, so `artifacts upgrade --server --to <version>` rolls back one version.
