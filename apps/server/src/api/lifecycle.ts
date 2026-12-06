@@ -528,6 +528,9 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
         id: row.id,
         kind: row.kind,
         actor: (row.agent && actor ? agentLabel(actor, row.agent) : (row.agent ?? actor)) ?? "A guest",
+        ...(!row.agent && caller.kind === "person" && row.actorPersonId === caller.person.id
+          ? { you: true }
+          : {}),
         agent: row.agent && actor ? agentLabel(actor, row.agent) : row.agent,
         artifact: title && slug && project ? { title, slug, project } : null,
         payload: row.payload,

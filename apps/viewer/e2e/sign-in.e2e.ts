@@ -11,7 +11,7 @@ test("sign in, and stay signed in across a reload", { tag: "@smoke" }, async ({ 
   // The heading paints before the effects that fetch, and WebKit reports a fetch begun while the page
   // unloads as an access control failure. Once the page has its data, those effects have run.
   const loaded = Promise.all(
-    ["/api/home", "/api/projects"].map((path) =>
+    ["/api/home", "/api/projects", "/api/activity"].map((path) =>
       page.waitForResponse((response) => new URL(response.url()).pathname === path && response.ok()),
     ),
   );

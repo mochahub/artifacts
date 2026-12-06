@@ -199,16 +199,21 @@ export function listRoutes(routes: Routes, deps: Deps) {
           .orderBy(desc(views.lastSeenAt))
           .limit(20)
       : [];
+    const drafts = list
+      .filter(({ row }) => row.latestVersion === 0 && row.publisherId === who.person)
+      .map(({ row }) => row.id);
+    const ownDrafts = new Set(drafts);
+    const byId = new Map(cards.map((card) => [card.id, card]));
     const body: Home = {
       waiting: cards.filter((card) => card.status.kind === "waiting"),
-      recent: [
-        ...new Set([
-          ...list
-            .filter(({ row }) => row.latestVersion === 0 && row.publisherId === who.person)
-            .map(({ row }) => row.id),
-          ...seen.map(({ artifactId }) => artifactId),
-        ]),
-      ].flatMap((id) => cards.filter((card) => card.id === id)),
+      recent: [...new Set([...drafts, ...seen.map(({ artifactId }) => artifactId)])].flatMap((id) => {
+        const card = byId.get(id);
+        return card ? [card] : [];
+      }),
+      frontPage: cards
+        .filter((card) => card.latestVersion > 0 || ownDrafts.has(card.id))
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id))
+        .slice(0, 20),
     };
     return etagJson(c, body);
   });

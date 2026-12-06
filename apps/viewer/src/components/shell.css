@@ -324,39 +324,6 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.home-types {
-  display: none;
-}
-.home-new.round {
-  flex: none;
-  background: #222;
-  color: white;
-}
-@media (min-width: 900px) {
-  .home-types {
-    display: block;
-  }
-  .home-types .type-tiles {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    max-width: 640px;
-  }
-  .home-tools {
-    display: none;
-  }
-}
-@media (max-width: 899px) {
-  .home-review .card.pad {
-    gap: 8px;
-    padding: 8px;
-  }
-  .home-review .t3 {
-    font-size: 16px;
-  }
-  .home-review .who {
-    font-size: 13px;
-  }
-}
-
 /* An artifact started from a tile, before its first version (16). */
 .being-made {
   display: flex;

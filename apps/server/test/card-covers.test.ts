@@ -127,6 +127,10 @@ test("Home selects the first article image from the first page with a cover, inc
   await backfillArticleCovers(t.server.deps);
   const home = Home.parse(await (await t.api("/api/home", { bearer: owner.token })).json());
   expect(home.waiting.find((item) => item.id === card.id)?.cover).toEqual(card.cover);
+  expect(home.frontPage?.find((item) => item.id === card.id)).toMatchObject({
+    cover: { renderHash: card.cover.renderHash },
+    summary: "The short description.",
+  });
 
   const other = await makePerson(t, owner.orgId, "member");
   expect((await t.api(url, { bearer: other.token, redirect: "manual" })).status).toBe(404);

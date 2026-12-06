@@ -103,7 +103,7 @@ test("uploads an organization logo and a picture, and shows them in the rail and
     expect(await decoded(wide.getByRole("link", { name: "Settings" }).locator(".identity-photo"))).toBe(
       pictureUrl,
     );
-    await expect(wide.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
+    await expect(wide.getByRole("heading", { name: "Needs you" })).toBeVisible();
     await expect(wide.locator(".rail").getByText("Camera Buddy", { exact: true })).toBeVisible();
     await shot(wide, "rail", "desktop");
 

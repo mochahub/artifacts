@@ -31,8 +31,8 @@ test("claim the server and publish the fixture for the rest of the run", async (
 test("home: a new version is waiting, before anyone has looked at it", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
-  await expect(page.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Camera Buddy roadmap/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+  await expect(page.locator(".home-needs").getByRole("link", { name: /Camera Buddy roadmap/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Camera Buddy roadmap.*Waiting on you/ })).toHaveCount(0);
   // The Home tab counts it.
   await expect(page.getByRole("link", { name: /^Home\s*1$/ })).toBeVisible();

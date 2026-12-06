@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useLocation } from "preact-iso";
 import { initials } from "../format.ts";
 import { artifactHref, projectHref } from "../paths.ts";
-import { usePoll } from "../poll.ts";
+import { type Remote, usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
 import { OrgLogo } from "./identity-image.tsx";
 
@@ -19,10 +19,17 @@ const TABS = [
 ];
 
 /** Tab bar on phones, a left rail on desktop (boards 01 and 04). */
-export function Shell({ children, wide }: { children: ComponentChildren; wide?: boolean }) {
+export function Shell({
+  children,
+  wide,
+}: {
+  children: ComponentChildren | ((home: Remote<HomeData>, projects: ProjectRow[]) => ComponentChildren);
+  wide?: boolean;
+}) {
   const { path } = useLocation();
   const home = usePoll<HomeData>("/api/home", 60_000);
   const projects = usePoll<ProjectRow[]>("/api/projects", 60_000);
+  const spaces = projects.data.value ?? [];
   const waiting = home.data.value?.waiting.length ?? 0;
   return (
     <div class="app">
@@ -50,14 +57,14 @@ export function Shell({ children, wide }: { children: ComponentChildren; wide?: 
         <a href="/projects" class="rh" aria-current={path === "/projects" ? "page" : undefined}>
           Spaces
         </a>
-        {projects.data.value
-          ?.filter((project) => project.kind !== "wiki")
+        {spaces
+          .filter((project) => project.kind !== "wiki")
           .map((project) => (
             <SpaceTree project={project} path={path} key={project.id} />
           ))}
-        {projects.data.value?.some((project) => project.kind === "wiki") && <div class="rh">Wikis</div>}
-        {projects.data.value
-          ?.filter((project) => project.kind === "wiki")
+        {spaces.some((project) => project.kind === "wiki") && <div class="rh">Wikis</div>}
+        {spaces
+          .filter((project) => project.kind === "wiki")
           .map((project) => (
             <a
               href={projectHref(project.slug)}
@@ -68,7 +75,9 @@ export function Shell({ children, wide }: { children: ComponentChildren; wide?: 
             </a>
           ))}
       </nav>
-      <main class={`main${wide ? " wide" : ""}`}>{children}</main>
+      <main class={`main${wide ? " wide" : ""}`}>
+        {typeof children === "function" ? children(home, spaces) : children}
+      </main>
       <nav class="tabbar" aria-label="Main">
         {TABS.map(({ href, label, Icon }) => (
           <a class="tab" href={href} key={href} aria-current={path === href ? "page" : undefined}>

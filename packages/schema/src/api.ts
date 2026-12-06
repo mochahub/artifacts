@@ -360,6 +360,8 @@ export const ArtifactCard = z.object({
     z.object({ title: z.string(), summary: z.string().optional() }),
   ]),
   pageCount: z.number().int(),
+  /** The description paired with an image cover. A text cover carries its own. */
+  summary: z.string().optional(),
   latestVersion: z.number().int(),
   status: ArtifactStatus,
   counts: z.object({
@@ -425,7 +427,12 @@ export const Artifact = ArtifactCard.extend({
 });
 export type Artifact = z.infer<typeof Artifact>;
 
-export const Home = z.object({ waiting: z.array(ArtifactCard), recent: z.array(ArtifactCard) });
+export const Home = z.object({
+  waiting: z.array(ArtifactCard),
+  recent: z.array(ArtifactCard),
+  /** Recently published work and the reader's own works in progress. Absent from older servers. */
+  frontPage: z.array(ArtifactCard).optional(),
+});
 export const ProjectRow = z.object({
   id: Id,
   slug: z.string(),
@@ -1217,6 +1224,7 @@ export const ActivityItem = z.object({
   id: Id,
   kind: ActivityKind,
   actor: z.string(),
+  you: z.boolean().optional(),
   pictureUrl: z.string().optional(),
   agent: z.string().nullable(),
   artifact: z.object({ title: z.string(), slug: z.string(), project: z.string() }).nullable(),
