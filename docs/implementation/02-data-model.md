@@ -300,8 +300,7 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 | `moved_from_version` | int null | The removed version this thread was made on. It survives later re-anchoring, and purging that version scrubs the thread's crop and quote, which show the removed content. |
 | `author_person_id`, `author_guest_id` | uuid null | Exactly one is set. |
 | `author_name` | text | Snapshot for display. |
-| `crop_key` | text null | `identity-images/<version>.webp` | Organization logo and profile pictures, normalized to WebP. | The app | Until replaced or removed. The app checks that the version is current before serving it. |
-| `crops/<thread id>.webp` for canvas threads. |
+| `crop_key` | text null | `crops/<thread id>.webp` for canvas threads. |
 | `created_at`, `resolved_at` | timestamptz | |
 | `resolved_by` | uuid null | A person; never an agent (SPEC §6). |
 
@@ -529,6 +528,7 @@ One bucket, private (Railway buckets have no public mode). Every object is reach
 | `blobs/<sha256>` | Every bundle file, render, generated article HTML, backend module and native board JSON/image/capture. Content-addressed and immutable; `Content-Type` set at upload. | The CLI or authorized browser, by presigned PUT | Until the daily clean-up finds nothing uses it ([05](05-publish-and-storage.md#clean-up)) |
 | `plans/<id>.json` | An upload plan for a connector's publish: the signed PUTs, kept out of tool results | The app | A day, then the clean-up job |
 | `crops/<thread id>.webp` | Comment crops | The app, when a canvas thread is made | Until its artifact is purged |
+| `identity-images/<version>.webp` | Organization logo and profile pictures, normalized to WebP | The app | Until replaced or removed. The app checks that the version is current before serving it. |
 | `data/<artifact id>/shared/<key>` | Built-in store, shared scope (JSON) | The app, for frontends and backends | Until cleared or purged |
 | `data/<artifact id>/me/<caller id>/<key>` | Built-in store, per-person scope (JSON). `<caller id>` is the per-artifact pseudonym of the person or guest ([08](08-micro-apps.md#request-flow)), the same id a backend sees. | The app | Same |
 | `data/<artifact id>/files/shared/<name>` and `files/me/<caller id>/<name>` | Stored files | The app | Same |
