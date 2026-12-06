@@ -511,6 +511,10 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
           const cards = data.frontPage ?? data.recent;
           const frontIds = new Set(cards.map(({ id }) => id));
           const recent = [...cards, ...data.recent.filter(({ id }) => !frontIds.has(id))];
+          // Items already in Needs you don't repeat on the front page, unless nothing else is new.
+          const needed = new Set(waiting.slice(0, WAITING).map(({ id }) => id));
+          const fresh = cards.filter(({ id }) => !needed.has(id));
+          const frontCards = fresh.length ? fresh : cards;
           if (view) {
             return (
               <HomeList
@@ -526,7 +530,7 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
             <>
               <NeedsYou cards={waiting} spaceName={spaceName} href={href("waiting")} />
               <FrontPage
-                cards={cards.filter(({ id }) => !waiting.slice(0, WAITING).some((card) => card.id === id))}
+                cards={frontCards}
                 recentCount={recent.length}
                 newCount={
                   update.versions > 0 ? `${update.truncated ? "At least " : ""}${update.versions}` : null

@@ -122,18 +122,27 @@ test("Home prioritizes an image lead, bounds its lists and keeps spaces on phone
     let textOnly = false;
     await page.route("**/api/home", async (route) => {
       const response = await route.fetch();
-      const home = Home.parse(await response.json());
+      Home.parse(await response.json());
       const stable = [...cards, ...cardCopies].map((card, index) => ({
         ...card,
         agent: "Sam’s Codex",
         publishedAt: new Date(now - (index + 1) * 35 * 60_000).toISOString(),
         counts: { open: index, changedFrames: index * 3, repliesToYou: index === 1 ? 1 : 0 },
       }));
+      // Newer review requests fill Needs you, so the front page keeps the real publishes.
+      const requests = ["Onboarding copy", "Pairing error states", "Battery warning"].map((title, index) => ({
+        ...text,
+        id: `request-${index}`,
+        slug: `request-${index}`,
+        title,
+        cover: { title },
+        agent: "Sam’s Codex",
+        publishedAt: new Date(now - (index + 1) * 5 * 60_000).toISOString(),
+        counts: { open: 0, changedFrames: 0, repliesToYou: 0 },
+      }));
       await route.fulfill({
         json: {
-          waiting: home.waiting
-            .flatMap(({ id }) => stable.filter((card) => card.id === id))
-            .concat(stable.slice(-3)),
+          waiting: [...requests, ...stable.slice(-3)],
           recent: [text],
           frontPage: textOnly ? [text] : stable,
         },
@@ -184,12 +193,17 @@ test("Home prioritizes an image lead, bounds its lists and keeps spaces on phone
 
     await page.goto("/");
     await expect(page.locator(".home-note")).toContainText("Since you last looked");
-    await expect(page.locator(".home-note")).toContainText("3 new versions and 2 comments");
+    // Your own reply isn't news.
+    await expect(page.locator(".home-note")).toContainText("3 new versions and 1 comment");
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), visitKey)).toBe(String(now));
     await expect(page.locator(".home-needs-list > li")).toHaveCount(3);
     await expect(page.locator(".home-brief:visible")).toHaveCount(phone ? 3 : 4);
     await expect(page.locator(".home-log > li")).toHaveCount(6);
-    await expect(page.locator(".home-log .home-person")).toHaveText("You");
+    await expect(page.locator(".home-log .home-person")).toHaveText(["Ada", "You", "Ada"]);
+    for (const title of ["Onboarding copy", "Pairing error states", "Battery warning"]) {
+      await expect(page.locator(".home-needs-list")).toContainText(title);
+      await expect(page.locator(".home-stories")).not.toContainText(title);
+    }
     await expect(page.getByRole("link", { name: "See all activity" })).toHaveAttribute("href", "/activity");
     const lead = page.locator(".home-lead");
     await expect(lead.getByRole("link")).toHaveAttribute("href", `/${project}/camera-field-guide`);
