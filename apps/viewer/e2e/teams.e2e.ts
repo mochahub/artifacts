@@ -46,7 +46,8 @@ test("make a team, add someone, and share with it from a phone", async ({ page, 
   await shot(page, "08-4-share-with-team");
 
   await sam.page.goto(`/camerabuddy/${slug}`);
-  await expect(sam.page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);
+  await expect(sam.page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
+  await expect(sam.page).toHaveTitle(`Plan – Roadmap ${slug} – Mochahub`);
   await sam.context.close();
 
   await page.goto("/settings/teams");

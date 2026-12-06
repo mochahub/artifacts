@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { invite, OWNER, shot, stranger, token } from "./helpers.ts";
+import { chooseMore, invite, OWNER, shot, stranger, token } from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
 
 test("invite someone, they join, and see organization work", async ({ page, browser }, info) => {
@@ -46,9 +46,8 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   const context = await stranger(browser);
   const guest = await context.newPage();
   await guest.goto(url as string);
-  await expect(guest).toHaveURL(new RegExp(`/camerabuddy/${slug}$`));
-  await guest.getByRole("link", { name: /Start reviewing|Review changes/ }).click();
-  await guest.locator(".vbar").getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(guest).toHaveURL(new RegExp(`/camerabuddy/${slug}/plan$`));
+  await chooseMore(guest, "Comment");
   await guest.locator("[data-block]").first().click();
   const sheet = guest.getByRole("dialog", { name: "New comment" });
   await shot(guest, "05-2-guest");
@@ -56,7 +55,7 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   await sheet.getByLabel("Comment").fill(`From a guest ${info.project.name}`);
   await sheet.getByRole("button", { name: "Post" }).click();
   await expect(guest.getByRole("button", { name: /^Comment \d+$/ })).toBeVisible();
-  if (info.project.name === "iphone") await guest.getByRole("button", { name: "Comments" }).click();
+  if (info.project.name === "iphone") await chooseMore(guest, "View comments");
   await expect(guest.getByText(`From a guest ${info.project.name}`).last()).toBeVisible();
   await expect(guest.getByRole("button", { name: "Copy prompt for your agent" })).toHaveCount(0);
 

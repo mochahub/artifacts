@@ -8,6 +8,7 @@ export function Sheet({
   onClose,
   children,
   extra,
+  className,
 }: {
   title: string;
   /** Where the sheet's subject lives, under the title: a page or a frame. */
@@ -15,6 +16,7 @@ export function Sheet({
   onClose(): void;
   children: ComponentChildren;
   extra?: ComponentChildren;
+  className?: string;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   // As the sheet appears, not a frame later, so a quick Escape still closes it.
@@ -38,7 +40,14 @@ export function Sheet({
   return (
     <>
       <div class="dim" onClick={onClose} aria-hidden="true" />
-      <div class="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialog}>
+      <div
+        class={className ? `sheet ${className}` : "sheet"}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        ref={dialog}
+      >
         <div class="grabber" />
         <div class="shead">
           <div class="t">

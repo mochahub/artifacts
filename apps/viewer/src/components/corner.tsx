@@ -24,7 +24,14 @@ export type PageMenu = {
  */
 export function CornerButton({ title, open, onClick }: { title: string; open: number; onClick(): void }) {
   return (
-    <button type="button" class="corner" aria-label="More" title={title} onClick={onClick}>
+    <button
+      type="button"
+      class="corner"
+      aria-label="More"
+      aria-haspopup="dialog"
+      title={title}
+      onClick={onClick}
+    >
       <Ellipsis />
       {open > 0 && <b class="count">{open}</b>}
     </button>

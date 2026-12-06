@@ -213,7 +213,7 @@ export class CanvasEngine {
 
   /** Room for the frame caption at the top and the corner button at the bottom, so a fitted frame isn't underneath them. */
   private insets() {
-    return { top: 56, bottom: 80, side: 16 };
+    return { top: this.options.native ? 56 : 76, bottom: 80, side: 16 };
   }
 
   /** The root's own box: with the comments panel open it is narrower than the window, and the fit is to it. */
@@ -241,7 +241,7 @@ export class CanvasEngine {
     if (!frame) return;
     this.focused = key;
     this.options.onFocus(frame);
-    // A frame on its board's first row brings the board's title with it, so the title isn't under the capsule.
+    // A frame on its board's first row brings the board's title into view.
     const board = this.boards.find((b) => b.key === frame.board);
     const above = board && frame.y - board.y < 1 ? LABEL_ABOVE : 0;
     this.go(this.target({ x: frame.x, y: frame.y - above, w: frame.w, h: frame.h + above }), animate);

@@ -1451,7 +1451,7 @@ export function BoardEditor({
           ))}
         </div>
       )}
-      {tool.value === "pen" && <div class="hint bed-hint">One finger draws. Two fingers move.</div>}
+      {tool.value === "pen" && <div class="bed-hint">One finger draws. Two fingers move.</div>}
       {suggestion && !finished && (
         <section class="bed-card" aria-label={`${AGENT} suggests`}>
           <div class="bed-card-head">

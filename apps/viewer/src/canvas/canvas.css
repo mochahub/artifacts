@@ -131,7 +131,3 @@
   width: 44px;
   height: 56px;
 }
-.on-canvas .vb[aria-pressed="true"] {
-  background: rgba(255, 216, 77, 0.18);
-  color: var(--mark);
-}

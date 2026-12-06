@@ -1,5 +1,5 @@
 import { expect, type Response, test } from "@playwright/test";
-import { auth, shot, token } from "./helpers.ts";
+import { auth, chooseMore, shot, token } from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
 
 test.describe.configure({ timeout: 120_000 });
@@ -13,6 +13,7 @@ test("a comment from elsewhere appears without a reload", async ({ page, request
   const loaded = page.waitForResponse(isThreads);
   await page.goto(`/camerabuddy/${slug}/plan`);
   await Promise.all([stream, loaded]);
+  await expect(page.getByRole("complementary", { name: "Comments" })).toHaveCount(0);
   const artifact = await (
     await request.get(`/api/artifacts/by-slug/camerabuddy/${slug}`, { headers: auth() })
   ).json();
@@ -25,7 +26,7 @@ test("a comment from elsewhere appears without a reload", async ({ page, request
   // Faster than the 10-second poll, which is off while a stream is open.
   expect(await (await refreshed).text()).toContain("Seen from another device");
   const phone = info.project.name === "iphone";
-  if (phone) await page.getByRole("button", { name: "Comments" }).click();
+  if (phone) await chooseMore(page, "View comments");
   const comments = page.getByRole(phone ? "dialog" : "complementary", { name: "Comments" });
   await expect(comments.getByText("Seen from another device")).toBeVisible();
 });
@@ -42,7 +43,7 @@ test("after a first comment on iPhone, the install sheet shows once", async ({ p
   await page.evaluate(() => localStorage.removeItem("artifacts.install-asked"));
   await expect(page.locator("[data-block]").nth(2)).toBeVisible();
   const comment = async (text: string) => {
-    await page.locator(".vbar").getByRole("button", { name: "Comment", exact: true }).click();
+    await chooseMore(page, "Comment");
     await page.locator("[data-block]").nth(2).click();
     const sheet = page.getByRole("dialog", { name: "New comment" });
     await sheet.getByLabel("Comment").fill(text);

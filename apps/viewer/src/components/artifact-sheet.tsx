@@ -14,10 +14,11 @@ import {
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
+import { StatusWord } from "./cards.tsx";
 import type { PageTool } from "./corner.tsx";
 import { DeliveryRows } from "./deliveries.tsx";
 import { DetailsRows } from "./details.tsx";
-import { ArtifactMenu } from "./manage.tsx";
+import { ArchivedBanner, ArtifactMenu } from "./manage.tsx";
 import { ShareSheet } from "./share.tsx";
 import { Sheet } from "./sheet.tsx";
 import { VersionSheet } from "./version-sheet.tsx";
@@ -49,7 +50,8 @@ export function ArtifactSheet({
   tools?: PageTool[];
 }) {
   const open = useSignal<Open>("menu");
-  const canDecide = artifact.permissions.comment && artifact.permissions.decide !== false && me.value;
+  const canDecide =
+    artifact.permissions.comment && artifact.permissions.decide !== false && !artifact.archivedAt && me.value;
   const back = () => {
     open.value = "menu";
   };
@@ -82,12 +84,13 @@ export function ArtifactSheet({
   return (
     <Sheet
       title={artifact.title}
+      className="artifact-sheet"
       onClose={onClose}
       extra={
         <button
           type="button"
           class="vchip"
-          aria-label="Version history"
+          aria-label={`Version history, viewing v${version}`}
           onClick={() => {
             open.value = "versions";
           }}
@@ -96,6 +99,7 @@ export function ArtifactSheet({
         </button>
       }
     >
+      <ArchivedBanner artifact={artifact} onChanged={onChanged} />
       {artifact.pages.length > 1 &&
         [...groups.entries()].map(([group, pages]) => (
           <>
@@ -108,8 +112,9 @@ export function ArtifactSheet({
             <div class="group" key={group}>
               {pages.map((page, index) => (
                 <a
-                  class={`li${page.key === current ? " on" : ""}`}
+                  class="li"
                   href={artifactHref(artifact, page.key)}
+                  aria-current={page.key === current ? "page" : undefined}
                   onClick={onClose}
                   key={page.key}
                 >
@@ -129,6 +134,12 @@ export function ArtifactSheet({
           </>
         ))}
       <DeliveryRows artifact={artifact} />
+      {artifact.decision && (
+        <div class="status-note">
+          <StatusWord card={artifact} />
+          {artifact.decision.note && <p>{artifact.decision.note}</p>}
+        </div>
+      )}
       <div class="group">
         {tools?.map((tool) => (
           <button
@@ -145,7 +156,11 @@ export function ArtifactSheet({
             <div class="grow">
               <div class="tt">{tool.label}</div>
             </div>
-            {tool.pressed && <span class="ss">On</span>}
+            {tool.pressed && (
+              <span class="ss" aria-hidden="true">
+                On
+              </span>
+            )}
             {!!tool.count && <span class="ss">{tool.count}</span>}
           </button>
         ))}

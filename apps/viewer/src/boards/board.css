@@ -11,8 +11,6 @@
   --hover: rgba(0, 0, 0, 0.04);
   --press: rgba(0, 0, 0, 0.11);
   --sheet: rgba(250, 250, 252, 0.985);
-  --glass: #fff;
-  --glass-line: rgba(0, 0, 0, 0.08);
   --agent-word: #16689f;
   --mark-word: #8a6a00;
   --paper: #f6f6f3;
@@ -177,33 +175,6 @@
   transform: translateY(-100%);
   margin-top: -8px;
   pointer-events: none;
-}
-.board-bar {
-  position: fixed;
-  left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px;
-  border-radius: 26px;
-  background: #fff;
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.1),
-    0 10px 30px -12px rgba(0, 0, 0, 0.35);
-  z-index: 20;
-  max-width: calc(100vw - 16px);
-  box-sizing: border-box;
-}
-.board-bar .vb {
-  min-width: 56px;
-  min-height: 44px;
-}
-.board-bar .btn.mark {
-  min-height: 48px;
-  border-radius: 24px;
-  padding: 0 20px;
 }
 .board-line {
   position: fixed;

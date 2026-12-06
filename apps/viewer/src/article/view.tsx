@@ -326,7 +326,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
           </footer>
         )}
       </article>
-      {!draft.value && !picking.value && (
+      {!editing.editing && !draft.value && !picking.value && (
         <CornerButton
           title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
           open={review.openCount}
@@ -361,7 +361,9 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
           }
         />
       )}
-      {editing.key && <div class="page-actions">{editing.key}</div>}
+      {editing.key && !editing.editing && !draft.value && !picking.value && (
+        <div class="page-actions">{editing.key}</div>
+      )}
       {settings.value && (
         <Sheet
           title="Reading"
@@ -437,7 +439,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
           class="btn mark selbtn"
           style={{
             left: `${Math.max(12, selection.value.x)}px`,
-            // A long paragraph can end below the screen. This keeps the button on it, above the bar.
+            // A long paragraph can end below the screen. This keeps the button on it, above the corner controls.
             top: `min(${selection.value.y}px, calc(100dvh - env(safe-area-inset-bottom) - 138px))`,
           }}
           onClick={() => {

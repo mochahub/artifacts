@@ -1,6 +1,6 @@
 import type { Artifact, CanvasFrame, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Images } from "lucide-preact";
+import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
@@ -46,7 +46,7 @@ function TryIt({
   }, [engine, frame.key, host]);
   return (
     <>
-      <SavedNotice scope={scope.value} place="notice" />
+      <SavedNotice scope={scope.value} />
       {host.value &&
         createPortal(
           <LiveFrame
@@ -237,17 +237,17 @@ function FrameCanvas({
           </span>
         </div>
       )}
-      {(frame?.live || editKey) && !draft.value && (
+      {(trying.value || editKey) && !draft.value && !commenting.value && (
         <div class="page-actions">
-          {frame?.live && (
+          {trying.value && (
             <button
               type="button"
               class="btn soft fit"
               onClick={() => {
-                trying.value = trying.value ? null : frame;
+                trying.value = null;
               }}
             >
-              {trying.value ? "Done" : "Try it"}
+              Done
             </button>
           )}
           {editKey}
@@ -268,6 +268,17 @@ function FrameCanvas({
                     framesOpen.value = true;
                   },
                 },
+                ...(frame?.live && !trying.value
+                  ? [
+                      {
+                        label: "Try it",
+                        Icon: Play,
+                        onClick: () => {
+                          trying.value = frame;
+                        },
+                      },
+                    ]
+                  : []),
               ],
               onComment: canComment
                 ? () => {

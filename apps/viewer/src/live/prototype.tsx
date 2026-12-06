@@ -1,8 +1,8 @@
 import type { Artifact, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Ellipsis } from "lucide-preact";
 import { useMemo } from "preact/hooks";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
+import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
 import type { Draft } from "../review/sheets.tsx";
 import { useReview } from "../review/use-review.tsx";
@@ -58,7 +58,7 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
 
   return (
     <div class="proto">
-      <SavedNotice scope={scope.value} place="notice" />
+      <SavedNotice scope={scope.value} />
       <div class="stage">
         <LiveFrame
           artifact={artifact}
@@ -81,18 +81,13 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         {pins.picking && <CommentMode at={pins.at} cancel={pins.cancel} />}
       </div>
       {!pins.picking && !review.draft.value && (
-        <button
-          type="button"
-          class="corner"
-          aria-label="More"
+        <CornerButton
+          open={open}
           title={`${artifact.title}, v${version}: pages, share and versions`}
           onClick={() => {
             pages.value = true;
           }}
-        >
-          <Ellipsis />
-          {open > 0 && <b class="count">{open}</b>}
-        </button>
+        />
       )}
       {pages.value && (
         <ArtifactSheet

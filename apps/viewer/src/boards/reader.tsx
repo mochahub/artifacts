@@ -2,14 +2,14 @@ import "./board.css";
 import type { Artifact, Author, Thread } from "@artifacts/schema";
 import type { BoardSnapshot, BoardState, BoardVersionView } from "@artifacts/schema/boards";
 import { useSignal } from "@preact/signals";
-import { Eye, List, Maximize, MessageCircle, Pencil } from "lucide-preact";
+import { Eye, List, Maximize, Pencil } from "lucide-preact";
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
-import { CornerButton } from "../components/corner.tsx";
+import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -111,7 +111,7 @@ type Props = {
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(): void;
+  onPages(menu: PageMenu): void;
   onVersions?(): void;
   /** No native snapshot for this version (or no server for it yet): the frame canvas reads it as before. */
   onLegacy(): void;
@@ -389,82 +389,87 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
         Drag or use two fingers to move around. 0 fits the board, 1 shows it at actual size. The Objects list
         has everything on this board.
       </p>
-      <CornerButton
-        title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
-        open={0}
-        onClick={() => onPages()}
-      />
+      {!draft.value && !commenting.value && (
+        <CornerButton
+          title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
+          open={review.openCount}
+          onClick={() =>
+            onPages({
+              tools: [
+                { label: "Fit", Icon: Maximize, onClick: () => engine.current?.fitAll(true) },
+                {
+                  label: "Objects",
+                  Icon: List,
+                  onClick: () => {
+                    outline.value = true;
+                  },
+                },
+                {
+                  label: "Show who made each object",
+                  Icon: Eye,
+                  pressed: eye.value,
+                  onClick: () => {
+                    eye.value = !eye.value;
+                  },
+                },
+              ],
+              onComment: canComment
+                ? () => {
+                    commenting.value = true;
+                  }
+                : undefined,
+              onComments: () => {
+                listOpen.value = true;
+              },
+            })
+          }
+        />
+      )}
       {canAsk && (
         <div class="board-line" role="note">
           <Eye />
           <span>You can read and comment. Editing this board is for people with Can edit.</span>
         </div>
       )}
-      <div class={`board-bar${draft.value ? " hidden" : ""}`} role="toolbar" aria-label="Board">
-        <button type="button" class="vb" onClick={() => engine.current?.fitAll(true)}>
-          <Maximize />
-          Fit
-        </button>
-        <button
-          type="button"
-          class="vb"
-          onClick={() => {
-            outline.value = true;
-          }}
-        >
-          <List />
-          Objects
-        </button>
-        <button
-          type="button"
-          class="vb"
-          aria-pressed={eye.value}
-          aria-label="Show who made each object"
-          onClick={() => {
-            eye.value = !eye.value;
-          }}
-        >
-          <Eye />
-          Who
-        </button>
-        {canComment && (
+      {!draft.value && !commenting.value && (canEdit || canAsk) && (
+        <div class="page-actions">
+          {canEdit ? (
+            <button type="button" class="btn mark edit-key" onClick={startEdit} disabled={opening.value}>
+              <Pencil />
+              {opening.value ? "Opening" : "Edit"}
+            </button>
+          ) : canAsk ? (
+            <button
+              type="button"
+              class="btn soft edit-key"
+              onClick={() => {
+                draft.value = {
+                  pageKey: page.key,
+                  anchor: null,
+                  where: page.title ?? page.key,
+                  pin: { id: "draft", n: 0, frameKey: "", x: 0, y: 0, draft: true },
+                };
+              }}
+            >
+              Ask to edit
+            </button>
+          ) : null}
+        </div>
+      )}
+      {commenting.value && (
+        <div class="pick-hint">
+          Tap an object to comment
           <button
             type="button"
-            class="vb"
-            aria-pressed={commenting.value}
+            class="btn soft fit"
             onClick={() => {
-              if (review.openCount > 0 && !commenting.value) listOpen.value = true;
-              else commenting.value = !commenting.value;
+              commenting.value = false;
             }}
           >
-            <MessageCircle />
-            Comments
-            {review.openCount > 0 && <b class="count">{review.openCount}</b>}
+            Cancel
           </button>
-        )}
-        {canEdit ? (
-          <button type="button" class="btn mark edit-key" onClick={startEdit} disabled={opening.value}>
-            <Pencil />
-            {opening.value ? "Opening" : "Edit"}
-          </button>
-        ) : canAsk ? (
-          <button
-            type="button"
-            class="btn soft edit-key"
-            onClick={() => {
-              draft.value = {
-                pageKey: page.key,
-                anchor: null,
-                where: page.title ?? page.key,
-                pin: { id: "draft", n: 0, frameKey: "", x: 0, y: 0, draft: true },
-              };
-            }}
-          >
-            Ask to edit
-          </button>
-        ) : null}
-      </div>
-      {commenting.value && <div class="hint glass">Tap an object to comment</div>}
+        </div>
+      )}
       {review.sheets}
       {outline.value && (
         <Outline

@@ -15,7 +15,8 @@ test("restrict a project: it says what happens, and it's gone for everyone else"
   const nora = await join(page, browser, `nora-${run}@example.com`, `Nora ${run}`);
   const kai = await join(page, browser, `kai-${run}@example.com`, `Kai ${run}`);
   await nora.page.goto(`/${project}/${slug}`);
-  await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);
+  await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
+  await expect(nora.page).toHaveTitle(`Plan – Roadmap ${slug} – Mochahub`);
 
   await page.goto(`/${project}`);
   await expect(page.getByText("Everyone in Mochahub")).toBeVisible();
@@ -41,7 +42,8 @@ test("restrict a project: it says what happens, and it's gone for everyone else"
   await expect(nora.page.getByRole("heading", { level: 1 })).toHaveText("Library");
   await expect(nora.page.getByRole("link", { name: new RegExp(project) })).toHaveCount(0);
   await kai.page.goto(`/${project}/${slug}`);
-  await expect(kai.page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);
+  await expect(kai.page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
+  await expect(kai.page).toHaveTitle(`Plan – Roadmap ${slug} – Mochahub`);
 
   await page.getByRole("button", { name: "Share" }).click();
   await page.getByRole("button", { name: "Org", exact: true }).click();
