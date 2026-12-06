@@ -60,7 +60,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | Method, path | Auth | Body → response |
 |---|---|---|
 | `GET /api/health` | none | `{ ok: true, version, setupMode: bool }` (Railway health check) |
-| `GET /api/meta` | none | `{ version, minCliVersion, orgName, homeDomain, publicUrl, contentUrl, viewerOrigins: [], google }`. `orgName` and `homeDomain` are null in setup mode; `contentUrl` is null until `CONTENT_URL` is set. `google` says whether Continue with Google shows. |
+| `GET /api/meta` | none | `{ version, minCliVersion, orgName, logoUrl?, homeDomain, publicUrl, contentUrl, viewerOrigins: [], google }`. `orgName` and `homeDomain` are null in setup mode; `contentUrl` is null until `CONTENT_URL` is set. `google` says whether Continue with Google shows. |
 | `POST /api/setup` | `setupToken` in body | `{ setupToken, orgName, name, email, password, clientName, agent?, google?: { clientId, clientSecret } }` → `{ person, token }`. A Google client is stored, and stays off until an admin tests it. Only in setup mode; creates org (with `home_domain` = request `Host`), owner, password and a CLI token. 403 if the token is wrong (constant-time compare), 409 once set up. |
 | `POST /api/recover` | `setupToken` in body | `{ setupToken, email }` → `{ resetUrl }` for an owner. Rate-limited to 5 per IP per hour. |
 | `GET /.well-known/webauthn` | none | Only on the home domain: `{ "origins": [<other viewer origins>] }` (never the content origin). |
@@ -73,7 +73,10 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `POST /api/auth/passkey/options` | none | `{ local?: bool }` → WebAuthn authentication options (`rpId`, `challengeId`). Empty `allowCredentials` (discoverable). `local` asks for this domain instead of the home domain, for browsers without Related Origin Requests. |
 | `POST /api/auth/passkey/verify` | none | `{ challengeId, response }` → sets cookie; `{ person }` |
 | `POST /api/auth/logout` | session or CLI token | Ends this session, or revokes the token that called it, so `artifacts logout` leaves nothing valid behind. |
-| `GET /api/me` | any person caller | `{ person: { id, name, email, role }, org: { name }, recentAuth: bool }` |
+| `GET /api/me` | any person caller | `{ person: { id, name, email, role, pictureUrl? }, org: { name }, recentAuth: bool }` |
+| `GET /api/profile` | `profile.manage` | `{ name, email, pictureUrl? }`. Email is null for guests. |
+| `PUT /api/profile/picture` | `profile.manage` | Raw image body. Updates the caller's own picture and returns `{ url }`. |
+| `DELETE /api/profile/picture` | `profile.manage` | Removes the caller's picture and returns `{ url: null }`. |
 | `GET /api/me/sessions` | session | Sessions, CLI tokens and connectors: `[{ id, kind: "session"\|"cli"\|"connector", name, userAgent, lastSeenAt, current }]` |
 | `DELETE /api/me/sessions/:id` | session | Ends a session, revokes a CLI token, or ends a connector and every token from it. |
 | `POST /api/me/password` | session, recent auth | `{ password }` (12+ chars) → ends other sessions. |
@@ -161,7 +164,10 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `GET /api/artifacts/:id` | `artifact.read` | Same. |
 | `PATCH /api/artifacts/:id` | `artifact.manage` | `{ visibility? }` |
 | `GET /api/search?q=` | `home.read` | ⌘K and the Search tab: `{ artifacts, pages, comments, content }`, 20 each, only what the caller can see, leaving out archived artifacts (SPEC §5.5). `content` is words in the work itself, on the latest version: `{ id, project, slug, title, source, pageKey, ref, snippet }`, with `source` one of `block`, `frame`, `summary`, `tag`, `note`. 60 a minute per caller, shared with `/api/library/search`. |
+| `GET /api/search/options` | `home.read` | Filter choices as `{ tag, space, owner, status }`, each a list of `{ value, label }`. Options come from readable live artifacts and their latest versions, plus the built-in review statuses and Me where applicable. |
 | `GET /api/activity?filter=all\|agents\|people&before=` | `home.read` | Activity rows the caller can see. |
+
+Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. Space picker values use `slug:<slug>` to match the exact slug, even when another space has that name. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
 
 `ArtifactCard` = `{ id, project, slug, title, cover: { renderHash } | { title }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
 
@@ -194,9 +200,16 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 | `GET /api/brand` | `brand.read` | `{ brand, fonts: [{ hash, url }] }`. `brand` is null for the default look; `url` is a presigned GET. |
 | `PUT /api/brand` | `brand.apply` (a person) | `{ name, theme }`, set by hand in Settings, and applied at once. It's kept as a proposal with no sample, and saving a name again replaces that proposal. `fonts` is refused: `theme.font` and `theme.display` name a built-in font, or a family of the brand applied now, whose files stay. |
 | `DELETE /api/brand` | `brand.apply` | Back to the default look. Proposals stay, so any can be applied again. |
+| `PUT /api/brand/logo` | `brand.apply` | Raw square image body. Returns `{ url }` and publishes it as `logoUrl` in `/api/meta`. |
+| `DELETE /api/brand/logo` | `brand.apply` | Removes the logo and returns `{ url: null }`. |
+| `GET /api/images/:file` | none | Serves the current logo or profile picture by opaque version. |
 | `GET /api/brand/proposals` | `brand.read` | The latest 50: `[{ id, name, brand, sample: { project, slug } \| null, proposedBy, agent, createdAt, appliedAt, current }]`. `current` is true for any that match the brand applied now. `sample` is null for a caller who can't see it. |
 | `POST /api/brand/proposals` | `brand.propose` | `{ brand, project, slug, agent? }`, naming a published sample the caller may publish to. Each font's hash must be a file in its latest version → `{ id }`. Changes nothing until it's applied. |
 | `POST /api/brand/proposals/:id/apply` | `brand.apply` (a person) | Copies it to `org.brand`, as often as you like. |
+
+Logo and profile picture uploads accept PNG, JPEG or WebP identified by their bytes. Both dimensions must be at least 64 pixels. The body is limited to 1 MiB and a decoded image to 16 megapixels. The server normalizes a single frame to metadata-free WebP, at most 512 pixels on the longer side.
+
+The viewer origin serves each upload at `/api/images/<version>.webp` with `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`, a sandboxed CSP, an ETag and `Cache-Control: private, no-cache`. A replacement gets a new URL. Anyone holding a current URL can load it, including signed-out viewers. The server checks that the version is current before honoring a conditional request.
 
 ## Lifecycle: archive and delete
 
@@ -207,6 +220,7 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 | `POST /api/artifacts/:id/undelete` | `artifact.delete` | |
 | `DELETE /api/artifacts/:id` | `artifact.purge` (a person, recent auth) | Purge now. Only from Recently deleted. |
 | `GET /api/deleted` | `deleted.read` | Recently deleted artifacts and versions the caller deleted (admins: all). `[{ kind, artifact, version?, deletedBy, deletedAt, purgeAfter }]` |
+| `GET /api/org/deleted` | `org.manage` | The organization’s recently deleted artifacts and versions, with the same list shape as `GET /api/deleted`. Requires an admin or owner session. |
 | `POST /api/artifacts/:id/versions/:n/delete` / `undelete` | `artifact.delete` | Refused (409) for the latest or only version. |
 | `DELETE /api/artifacts/:id/versions/:n` | `artifact.purge` | Purge one version now. |
 

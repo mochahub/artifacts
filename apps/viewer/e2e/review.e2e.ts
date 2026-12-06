@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { here, settle, shot, tap, token, watchErrors } from "./helpers.ts";
+import { box, chooseMore, here, settle, shot, tap, token, watchErrors } from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
 
 const desktop = { desktop: true };
@@ -25,7 +25,7 @@ async function openWelcome(page: Page) {
 /** Tests run in parallel, so each one that needs an open thread pins its own. */
 async function pinComment(page: Page, text: string) {
   await openWelcome(page);
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await chooseMore(page, "Comment");
   await tapFrame(page);
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await sheet.getByLabel("Comment").fill(text);
@@ -39,22 +39,29 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
   const text = `Move this up ${info.project.name}`;
   await openWelcome(page);
 
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(page.getByText("Tap a spot to comment")).toBeVisible();
+  await chooseMore(page, "Comment");
+  await expect(page.getByText("Tap the spot your comment is about")).toBeVisible();
   await tapFrame(page);
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByLabel("Comment")).toBeFocused();
   await expect(page.locator(".pin.draft")).toBeVisible();
-  // The toolbar steps aside, so its labels don't show through the sheet under Cancel and Post.
-  await expect(page.locator(".vbar")).toBeHidden();
+  // The corner steps aside while composing.
+  await expect(page.getByRole("button", { name: "More", exact: true })).toBeHidden();
   await sheet.getByLabel("Comment").fill(text);
   await shot(page, "02-3-comment", desktop);
   await sheet.getByRole("button", { name: "Post" }).click();
 
   const dialog = page.getByRole("dialog").filter({ hasText: text });
   await expect(dialog).toBeVisible();
-  await expect(page.locator(".vbar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
+  if (info.project.name === "desktop") {
+    await settle(page);
+    const panel = await box(page, ".panel");
+    expect((await box(page, ".cv")).right).toBeLessThanOrEqual(panel.x + 1);
+    expect((await box(page, ".corner")).right).toBeLessThanOrEqual(panel.x);
+    expect((await box(page, '.fr[data-frame="welcome"]')).right).toBeLessThanOrEqual(panel.x + 1);
+  }
   // The same title as an article thread, with the frame underneath it.
   await expect(dialog).toHaveAccessibleName(/^Comment \d+$/);
   await expect(dialog.getByText("Welcome", { exact: true })).toBeVisible();
@@ -72,7 +79,7 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
   await expect(dialog.getByText("Resolved")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "Comments" }).click();
+  await chooseMore(page, "View comments");
   await expect(page.getByRole("dialog", { name: "Comments" }).getByText(text)).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -80,7 +87,7 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
 test("everything in the comments sheet can be tapped", async ({ page }, info) => {
   test.skip(info.project.name !== "iphone", "the sheet is phone only");
   await pinComment(page, "Tap around this");
-  await page.getByRole("button", { name: "Comments" }).click();
+  await chooseMore(page, "View comments");
   const sheet = page.getByRole("dialog", { name: "Comments" });
   await sheet.getByRole("button", { name: /^Fixed/ }).click({ timeout: 3000 });
   await expect(sheet.getByRole("button", { name: "Copy prompt for your agent" })).toHaveCount(0);
@@ -104,7 +111,7 @@ test("copy the prompt for an agent from the comments", async ({ page }, info) =>
   const text = `Leave this out ${info.project.name}`;
   await pinComment(page, text);
   const phone = info.project.name === "iphone";
-  if (phone) await page.getByRole("button", { name: "Comments" }).click();
+  if (phone) await chooseMore(page, "View comments");
   const where = phone
     ? page.getByRole("dialog", { name: "Comments" })
     : page.getByRole("complementary", { name: "Comments" });
@@ -124,7 +131,7 @@ test("if the copy fails, the prompt is there to select", async ({ page }, info) 
     });
   });
   await pinComment(page, "Copy this by hand");
-  await page.getByRole("button", { name: "Comments" }).click();
+  await chooseMore(page, "View comments");
   const sheet = page.getByRole("dialog", { name: "Comments" });
   await sheet.getByRole("button", { name: "Copy prompt for your agent" }).click();
   await expect(sheet.getByText("Couldn't copy.")).toBeVisible();
@@ -142,7 +149,7 @@ test("the comment sheet sits on the keyboard", async ({ page }, info) => {
     const viewport = window.visualViewport as VisualViewport;
     Object.defineProperty(viewport, "height", { get: () => innerHeight - keyboard });
   }, keyboard);
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await chooseMore(page, "Comment");
   await tapFrame(page);
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await expect(sheet).toBeVisible();
@@ -214,7 +221,7 @@ test("comment on a whole paragraph: the selection ends in the next block", async
 test("comment on a block: tap Comment, then a paragraph", async ({ page }, info) => {
   await page.goto("/camerabuddy/roadmap/research-02");
   await expect(page.locator('[data-block="findings/p2"]')).toBeVisible();
-  await page.locator(".vbar").getByRole("button", { name: "Comment", exact: true }).click();
+  await chooseMore(page, "Comment");
   await page.locator('[data-block="findings/p2"]').click();
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await sheet.getByLabel("Comment").fill(`Whole paragraph ${info.project.name}`);
@@ -228,10 +235,13 @@ test("comment on a block: tap Comment, then a paragraph", async ({ page }, info)
 });
 
 test("request changes, and the artifact says so", async ({ page }, info) => {
-  await page.goto("/camerabuddy/roadmap");
-  await page.getByRole("button", { name: "Approve or request changes" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("button", { name: "Request changes" }).first().click();
+  test.setTimeout(120_000);
+  const slug = `decision-${info.project.name}`;
+  publishCopy(slug, token());
+  await page.goto(`/camerabuddy/${slug}`);
+  await chooseMore(page, "Approve or request changes");
+  const sheet = page.getByRole("dialog", { name: /^Decide on v/ });
+  await sheet.getByRole("button", { name: "Request changes", exact: true }).click();
   await sheet.getByLabel("Note").fill(`Tighten it ${info.project.name}`);
   await expect(sheet.getByText("artifacts status")).toBeVisible();
   await shot(page, "05-3-decide", desktop);
@@ -239,6 +249,8 @@ test("request changes, and the artifact says so", async ({ page }, info) => {
   const next = page.getByRole("dialog", { name: "Changes requested" });
   await expect(next.getByRole("button", { name: "Copy prompt for your agent" })).toBeVisible();
   await next.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByText(`Tighten it ${info.project.name}`)).toBeVisible();
-  await expect(page.getByText(/^With .*'s Claude$/)).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: `Roadmap ${slug}` }).getByText(`Tighten it ${info.project.name}`),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/^With .*Claude$/)).toBeVisible();
 });

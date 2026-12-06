@@ -228,6 +228,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 |---|---|
 | `account.read` | Any person caller: a session or a CLI token |
 | `account.manage` | A person in a browser session, never a token: their sessions, password, passkeys, approving devices |
+| `profile.manage` | A person in a browser session or a guest with an active share link to a non-deleted artifact. Changes are scoped to the caller's own picture. |
 | `home.read`, `project.list`, `project.read` | Any person caller; tokens with `read` |
 | `artifact.read` | Visibility rule above |
 | `artifact.comment` | owner, admin, member, reviewer; outside and guests with `comment` permission; cliToken with `comment`; orgToken with `comment` and an explicit `project_ids` entry for the visible artifact’s project. Not on archived artifacts. |
@@ -251,7 +252,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 | `people.read` | Admins, owner; an admin's cliToken with `read` |
 | `brand.read` | As `home.read`: what renders use. |
 | `brand.propose` | Members and up; cliToken with `publish`. A proposal changes nothing. Not org tokens, which have no person to answer for it. |
-| `brand.apply` | Setting a brand by hand, applying a proposal, or clearing the brand. Admins, owner, as people. Never a token: it changes how everyone's work looks, and an agent's scopes hold only what a person can undo for one artifact. |
+| `brand.apply` | Setting a brand by hand, applying a proposal, clearing the brand, or changing the organization logo. Admins, owner, as people. Never a token: it changes how everyone's work looks, and an agent's scopes hold only what a person can undo for one artifact. |
 | `people.invite` | Admins, owner; an admin's cliToken with `manage`. `artifacts org invite` and `org reset-link` need this (SPEC §10). A token can't invite anyone into a team. |
 | `people.search` | Members and up, as people. Names and emails, outside people included, because a picker needs them. Never a token: the directory doesn't go to agents. |
 | `team.read` | Members and up; cliToken with `read`. A token sees a team's name, size and shared work, not its members. |
@@ -299,6 +300,8 @@ A second generated table covers every caller against an open and a restricted pr
 | `GET /api/auth/google/callback` | 60 per IP per 15 minutes |
 
 | Comments | 30 per caller per minute |
+| Organization logo uploads | 10 per organization per hour |
+| Profile picture uploads | 10 per person or guest per hour |
 | Data writes | `org.settings.limits.writesPerSecond` (default 10) per caller per artifact |
 | Backend requests (`/t/…/api/*`) | `org.settings.limits.backendRequestsPerMinute` (default 120) per caller per artifact |
 | `GET /api/oauth/authorize` | 60 per IP per 15 minutes |

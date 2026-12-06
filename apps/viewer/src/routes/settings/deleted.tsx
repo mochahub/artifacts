@@ -2,12 +2,12 @@ import type { DeletedList, DeletedRow } from "@artifacts/schema";
 import { DAY_MS, PURGE_DAYS } from "@artifacts/schema/constants";
 import { useSignal } from "@preact/signals";
 import { del, post } from "../../api.ts";
-import { SignedIn } from "../../components/guard.tsx";
+import { useSignInOn401 } from "../../components/guard.tsx";
 import { useAction } from "../../components/reauth.tsx";
 import { Sheet } from "../../components/sheet.tsx";
 import { plural } from "../../format.ts";
 import { usePoll } from "../../poll.ts";
-import { Frame } from "./frame.tsx";
+import { Frame, isAdmin } from "./frame.tsx";
 
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / DAY_MS));
 const path = (row: DeletedRow) =>
@@ -15,8 +15,10 @@ const path = (row: DeletedRow) =>
     ? `/api/artifacts/${row.artifact.id}`
     : `/api/artifacts/${row.artifact.id}/versions/${row.version}`;
 
-function List() {
-  const list = usePoll<DeletedList>("/api/deleted", 60_000);
+export function DeletedItems() {
+  const admin = isAdmin();
+  const list = usePoll<DeletedList>(admin ? "/api/org/deleted" : "/api/deleted", 60_000);
+  useSignInOn401(list.error.value?.status);
   const action = useAction({ after: list.refresh });
   const confirming = useSignal(false);
   const eraseAll = () =>
@@ -24,10 +26,11 @@ function List() {
       for (const row of list.data.value ?? []) await del(path(row));
     });
 
-  const rows = list.data.value ?? [];
+  const rows = list.loading ? [] : (list.data.value ?? []);
   return (
-    <Frame title="Recently deleted">
-      {list.data.value && rows.length === 0 && <div class="empty">Nothing here.</div>}
+    <Frame title={admin ? "Deleted items" : "Recently deleted"}>
+      {list.error.value && <p class="err">{list.error.value.message}</p>}
+      {!list.loading && list.data.value && rows.length === 0 && <div class="empty">Nothing here.</div>}
       {rows.length > 0 && (
         <div class="group">
           {rows.map((row) => (
@@ -105,9 +108,3 @@ function List() {
     </Frame>
   );
 }
-
-export const RecentlyDeleted = () => (
-  <SignedIn>
-    <List />
-  </SignedIn>
-);

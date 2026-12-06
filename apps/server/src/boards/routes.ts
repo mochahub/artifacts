@@ -36,7 +36,7 @@ import { ApiError } from "../http/errors.ts";
 import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { Routes } from "../http/routes.ts";
-import { blobKey } from "../layout.ts";
+import { blobKey, identityImageUrl } from "../layout.ts";
 import { wikiAudience } from "../wiki/service.ts";
 import { commitBoardAssets, prepareBoardAssets } from "./assets.ts";
 import { attachThreadCrops, commitCapture, prepareCapture } from "./captures.ts";
@@ -137,22 +137,25 @@ export async function boardState(deps: Deps, caller: Caller, artifact: LoadedArt
     agentPolicy(deps, caller, artifact, { forAgents: true }),
   ]);
   const ids = [...new Set(present.map((entry) => entry.personId))];
-  const names = new Map(
+  const profiles = new Map(
     ids.length
       ? (
           await deps.db
-            .select({ id: people.id, name: people.name })
+            .select({ id: people.id, name: people.name, picture: people.pictureVersion })
             .from(people)
             .where(inArray(people.id, ids))
             .limit(ids.length)
-        ).map((person) => [person.id, person.name])
+        ).map((person) => [person.id, person])
       : [],
   );
   const live = row && row.kind === "board" && row.snapshot.length > 0 ? row : null;
   const presence: z.infer<typeof BoardPresence>[] = [
     ...present.map((entry) => ({
       kind: "person" as const,
-      name: names.get(entry.personId) ?? "Someone",
+      name: profiles.get(entry.personId)?.name ?? "Someone",
+      // CLIs before 0.2.28 parse presence strictly and would reject an unknown key; they don't draw pictures anyway.
+      pictureUrl:
+        caller.kind === "cliToken" ? undefined : identityImageUrl(profiles.get(entry.personId)?.picture),
       for: null,
       mode: entry.mode,
       objects: entry.objects.slice(0, 50),

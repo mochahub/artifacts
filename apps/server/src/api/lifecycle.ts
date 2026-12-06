@@ -10,7 +10,7 @@ import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MA
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
-import { type CallerFor, seesArtifact } from "../auth/can.ts";
+import { type CallerFor, runsTheOrg, seesArtifact } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -33,6 +33,7 @@ import { etagJson } from "../http/etag.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
 import { purgeArtifact, purgeVersion } from "../jobs/purge.ts";
+import { identityImageUrl } from "../layout.ts";
 import { reanchorThreads } from "../review/reanchor.ts";
 import { createComparer } from "../versions/compare.ts";
 import { writeContent } from "../versions/content.ts";
@@ -156,10 +157,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
     },
   );
 
-  routes.get("/api/deleted", { action: "deleted.read" }, async (c) => {
-    const orgId = c.var.org.id;
-    const mine = c.var.caller.person;
-    const admin = mine.role === "owner" || mine.role === "admin";
+  async function deletedList(orgId: string, personId: string | null): Promise<DeletedList> {
     const [gone, removed] = await Promise.all([
       db
         .select({ row: artifacts, project: projects.slug, by: people.name })
@@ -170,7 +168,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           and(
             eq(artifacts.orgId, orgId),
             isNotNull(artifacts.deletedAt),
-            admin ? undefined : eq(artifacts.deletedBy, mine.id),
+            personId ? eq(artifacts.deletedBy, personId) : undefined,
           ),
         )
         .orderBy(desc(artifacts.deletedAt)),
@@ -185,7 +183,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
             eq(versions.orgId, orgId),
             isNotNull(versions.deletedAt),
             isNull(artifacts.deletedAt),
-            admin ? undefined : eq(versions.deletedBy, mine.id),
+            personId ? eq(versions.deletedBy, personId) : undefined,
           ),
         )
         .orderBy(desc(versions.deletedAt)),
@@ -196,7 +194,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       slug: row.slug,
       title: row.title,
     });
-    return c.json([
+    return [
       ...gone.map(({ row, project, by }) => ({
         kind: "artifact" as const,
         artifact: view(row, project),
@@ -212,8 +210,17 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
         deletedAt: version.deletedAt?.toISOString(),
         purgeAfter: version.purgeAfter?.toISOString(),
       })),
-    ] satisfies DeletedList);
+    ];
+  }
+
+  routes.get("/api/deleted", { action: "deleted.read" }, async (c) => {
+    const person = c.var.caller.person;
+    return c.json(await deletedList(c.var.org.id, runsTheOrg(person) ? null : person.id));
   });
+
+  routes.get("/api/org/deleted", { action: "org.manage" }, async (c) =>
+    c.json(await deletedList(c.var.org.id, null)),
+  );
 
   /** Version :n, after the guard: who can't act on the artifact never learns which versions it has. */
   async function versionParam(c: RouteRequest<Caller, LoadedArtifact>) {
@@ -463,7 +470,8 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       .select({
         row: activity,
         actor: people.name,
-        guest: guests.id,
+        personPicture: people.pictureVersion,
+        guestPicture: guests.pictureVersion,
         title: artifacts.title,
         slug: artifacts.slug,
         project: projects.slug,
@@ -515,7 +523,8 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       if (visible.length === 50) break;
     }
     return etagJson(c, {
-      items: visible.map(({ row, actor, title, slug, project }) => ({
+      items: visible.map(({ row, actor, title, slug, project, personPicture, guestPicture }) => ({
+        pictureUrl: row.agent ? undefined : identityImageUrl(personPicture ?? guestPicture),
         id: row.id,
         kind: row.kind,
         actor: (row.agent && actor ? agentLabel(actor, row.agent) : (row.agent ?? actor)) ?? "A guest",

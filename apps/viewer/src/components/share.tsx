@@ -143,7 +143,11 @@ export function Picker({
               key={choice.id}
               onClick={() => finish(() => onPick(choice))}
             >
-              {choice.kind === "team" ? <Users /> : <Avatar name={choice.name} />}
+              {choice.kind === "team" ? (
+                <Users />
+              ) : (
+                <Avatar pictureUrl={choice.pictureUrl} name={choice.name} />
+              )}
               <div class="grow">
                 <div class="tt">{choice.name}</div>
                 <div class="ss">
@@ -191,7 +195,7 @@ function InheritedRows({ rows, space }: { rows: Inherited[]; space?: string }) {
     <div class="group">
       {rows.map((row) => (
         <div class="li" key={row.id}>
-          <Avatar name={row.name} />
+          <Avatar pictureUrl={row.pictureUrl} name={row.name} />
           <div class="grow">
             <div class="tt">{row.name}</div>
             <div class="ss">
@@ -225,8 +229,8 @@ export function ShareSheet({
   onChanged(): void;
 }) {
   const path = `/api/artifacts/${artifact.id}`;
-  const access = usePoll<ArtifactAccess>(`${path}/access`, 60_000);
-  const links = usePoll<ShareLinkState>(`${path}/link`, 60_000);
+  const access = usePoll<ArtifactAccess>(`${path}/access`, 60_000, { remember: false });
+  const links = usePoll<ShareLinkState>(`${path}/link`, 60_000, { remember: false });
   const url = useSignal<string | null>(null);
   const adding = useSignal<Level>("comment");
   const choosing = useSignal(false);
@@ -370,7 +374,7 @@ export function ShareSheet({
             ))}
             {data?.people.map((person) => (
               <div class="li" key={person.id}>
-                <Avatar name={person.name} />
+                <Avatar pictureUrl={person.pictureUrl} name={person.name} />
                 <div class="grow">
                   <div class="tt">{person.name}</div>
                   <div class="ss">From this item</div>
@@ -810,7 +814,7 @@ export function ProjectShareSheet({
           ))}
           {data.people.map((person) => (
             <div class="li" key={person.id}>
-              <Avatar name={person.name} />
+              <Avatar pictureUrl={person.pictureUrl} name={person.name} />
               <div class="grow">
                 <div class="tt">{person.name}</div>
                 {(person.role !== "member" || person.capped) && (

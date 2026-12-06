@@ -1,11 +1,11 @@
 import type { Artifact, CanvasFrame, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { Images, List, MessageCircle, Move } from "lucide-preact";
+import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
+import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { Sheet } from "../components/sheet.tsx";
-import { PageCapsule } from "../components/shell.tsx";
 import { LiveFrame, SavedNotice } from "../live/frame.tsx";
 import { frameFromHash, frameHash, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -22,8 +22,8 @@ type Props = {
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(): void;
-  onVersions(): void;
+  onPages(menu?: PageMenu): void;
+  onVersions?(): void;
 };
 
 /** Lays the live page over the frame's picture, and puts the picture back on Done (08). */
@@ -46,7 +46,7 @@ function TryIt({
   }, [engine, frame.key, host]);
   return (
     <>
-      <SavedNotice scope={scope.value} place="notice" />
+      <SavedNotice scope={scope.value} />
       {host.value &&
         createPortal(
           <LiveFrame
@@ -94,7 +94,6 @@ function FrameCanvas({
   latest,
   threads,
   onPages,
-  onVersions,
   editKey,
 }: Props & { editKey?: preact.ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
@@ -225,88 +224,91 @@ function FrameCanvas({
   const changedCount = page.frames.filter((f) => f.changed).length;
 
   return (
-    <div class="on-canvas has-panel">
+    <div class={review.docked ? "on-canvas has-panel" : "on-canvas"}>
       <div class="cv" ref={root} role="application" aria-label={`${page.title ?? page.key} canvas`}>
         <div class="world" ref={world} />
         <div class="overlay" ref={overlay} />
       </div>
-      <PageCapsule
-        title={frame ? (frame.title ?? frame.key) : (page.title ?? page.key)}
-        subtitle={
-          frame
-            ? `${page.title ?? page.key} / ${boardTitle}, ${siblings.findIndex((f) => f.key === frame.key) + 1} of ${siblings.length}`
-            : artifact.title
-        }
-        version={version}
-        onPages={onPages}
-        onVersions={onVersions}
-      >
-        {frame?.live && (
+      {frame && (
+        <div class="frame-caption">
+          <b>{frame.title ?? frame.key}</b>
+          <span>
+            {boardTitle}, {siblings.findIndex((f) => f.key === frame.key) + 1} of {siblings.length}
+          </span>
+        </div>
+      )}
+      {(trying.value || editKey) && !draft.value && !commenting.value && (
+        <div class="page-actions">
+          {trying.value && (
+            <button
+              type="button"
+              class="btn soft fit"
+              onClick={() => {
+                trying.value = null;
+              }}
+            >
+              Done
+            </button>
+          )}
+          {editKey}
+        </div>
+      )}
+      {!draft.value && !commenting.value && (
+        <CornerButton
+          title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
+          open={openCount}
+          onClick={() =>
+            onPages({
+              tools: [
+                {
+                  label: "Frames",
+                  Icon: Images,
+                  count: page.frames.length,
+                  onClick() {
+                    framesOpen.value = true;
+                  },
+                },
+                ...(frame?.live && !trying.value
+                  ? [
+                      {
+                        label: "Try it",
+                        Icon: Play,
+                        onClick: () => {
+                          trying.value = frame;
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+              onComment: canComment
+                ? () => {
+                    commenting.value = true;
+                  }
+                : undefined,
+              onComments: () => {
+                listOpen.value = true;
+              },
+            })
+          }
+        />
+      )}
+      {trying.value && (
+        <TryIt artifact={artifact} frame={trying.value} version={version} engine={engine.current} />
+      )}
+      {commenting.value && (
+        <div class="pick-hint">
+          Tap the spot your comment is about
           <button
             type="button"
             class="btn soft fit"
             onClick={() => {
-              trying.value = trying.value ? null : frame;
+              commenting.value = false;
             }}
           >
-            {trying.value ? "Done" : "Try it"}
+            Cancel
           </button>
-        )}
-      </PageCapsule>
-      {trying.value && (
-        <TryIt artifact={artifact} frame={trying.value} version={version} engine={engine.current} />
+        </div>
       )}
-      {/* The toolbar steps aside for the comment sheet, or its labels show through the glass. */}
-      <div class={`vbar glass${draft.value ? " hidden" : ""}`}>
-        <button
-          type="button"
-          class="vb"
-          aria-pressed={!commenting.value}
-          onClick={() => {
-            commenting.value = false;
-          }}
-        >
-          <Move />
-          Move
-        </button>
-        {canComment && (
-          <button
-            type="button"
-            class="vb"
-            aria-pressed={commenting.value}
-            onClick={() => {
-              commenting.value = !commenting.value;
-            }}
-          >
-            <MessageCircle />
-            Comment
-          </button>
-        )}
-        <i class="vsep" />
-        <button
-          type="button"
-          class="vb"
-          onClick={() => {
-            framesOpen.value = true;
-          }}
-        >
-          <Images />
-          Frames
-        </button>
-        <button
-          type="button"
-          class="vb"
-          onClick={() => {
-            listOpen.value = true;
-          }}
-        >
-          <List />
-          Comments
-          {openCount > 0 && <b class="count">{openCount}</b>}
-        </button>
-        {editKey}
-      </div>
-      {commenting.value && <div class="hint glass">Tap a spot to comment</div>}
       {review.sheets}
       {framesOpen.value && (
         <Sheet

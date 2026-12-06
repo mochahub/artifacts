@@ -65,10 +65,10 @@ export function LiveFrame({ artifact, version, path, width, height, ...events }:
 }
 
 /** Where a frame's saves go, once it first saves or reads. */
-export function SavedNotice({ scope, place }: { scope: DataScope | null; place: "hint" | "notice" }) {
+export function SavedNotice({ scope }: { scope: DataScope | null }) {
   if (!scope) return null;
   return (
-    <div class={`${place} glass`}>
+    <div class="notice">
       {scope === "shared" ? "Saved for everyone" : "Saved for you"}. Its author can see what's saved.
     </div>
   );

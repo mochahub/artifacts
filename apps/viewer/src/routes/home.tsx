@@ -2,7 +2,7 @@ import type { ArtifactType, Home as HomeData } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { Plus, Search } from "lucide-preact";
 import { lazy, useLocation } from "preact-iso";
-import { ArtifactRow, ReviewCard } from "../components/cards.tsx";
+import { ArtifactRow, Avatar, ReviewCard } from "../components/cards.tsx";
 import { SignedIn } from "../components/guard.tsx";
 import { Loaded } from "../components/loaded.tsx";
 import { PlaceholderCard, PlaceholderRows } from "../components/placeholder.tsx";
@@ -30,9 +30,13 @@ function HomeScreen() {
     <Shell wide>
       <div class="top">
         <h1 class="h1 l">Home</h1>
-        <a class="av you" href="/settings" aria-label="Settings">
-          {me.value?.name[0]}
-        </a>
+        <Avatar
+          name={me.value?.name ?? ""}
+          pictureUrl={me.value?.pictureUrl}
+          href="/settings"
+          label="Settings"
+          you
+        />
       </div>
       <div class="home-tools row">
         <form
@@ -95,7 +99,7 @@ function HomeScreen() {
                 </div>
                 <div class="home-review-rows group">
                   {home.waiting.map((card) => (
-                    <ArtifactRow card={card} key={card.id} />
+                    <ArtifactRow card={card} key={card.id} showStatus={false} />
                   ))}
                 </div>
               </>
@@ -106,7 +110,7 @@ function HomeScreen() {
             {home.recent.length ? (
               <div class="group">
                 {home.recent.map((card) => (
-                  <ArtifactRow card={card} key={card.id} />
+                  <ArtifactRow card={card} key={card.id} showStatus={card.status.kind !== "waiting"} />
                 ))}
               </div>
             ) : (

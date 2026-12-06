@@ -3,10 +3,20 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import type { OrgRow } from "../db/index.ts";
-import { guestLinks, guests, oauthGrants, people, sessions, shareLinks, tokens } from "../db/schema.ts";
+import {
+  artifacts,
+  guestLinks,
+  guests,
+  oauthGrants,
+  people,
+  sessions,
+  shareLinks,
+  tokens,
+} from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { MCP_PATH, requestOrigin } from "../http/origins.ts";
+import { identityImageUrl } from "../layout.ts";
 import type { Caller, GuestLink } from "./caller.ts";
 import { isLiveLink } from "./links.ts";
 import { sha256 } from "./secrets.ts";
@@ -106,7 +116,8 @@ async function byGuest(deps: Deps, org: OrgRow, secret: string): Promise<Caller 
     .from(guests)
     .where(and(eq(guests.orgId, org.id), eq(guests.tokenHash, sha256(secret))))
     .limit(1);
-  return guest ? guestCaller(deps, org, guest.id) : null;
+  if (!guest) return null;
+  return { ...(await guestCaller(deps, org, guest.id)), pictureUrl: identityImageUrl(guest.pictureVersion) };
 }
 
 /** A guest's current links. The content port calls this too, to re-check an open frame (04). */
@@ -117,17 +128,19 @@ export async function guestCaller(
 ): Promise<Extract<Caller, { kind: "guest" }>> {
   const now = deps.clock.now();
   const rows = await deps.db
-    .select({ row: guestLinks, link: shareLinks })
+    .select({ row: guestLinks, link: shareLinks, deletedAt: artifacts.deletedAt })
     .from(guestLinks)
     .innerJoin(shareLinks, eq(shareLinks.id, guestLinks.shareLinkId))
+    .innerJoin(artifacts, eq(artifacts.id, shareLinks.artifactId))
     .where(eq(guestLinks.guestId, guestId));
-  const links: GuestLink[] = rows.map(({ row, link }) => ({
+  const links: GuestLink[] = rows.map(({ row, link, deletedAt }) => ({
     artifactId: link.artifactId,
     shareLinkId: link.id,
     permission: link.permission,
     name: row.name,
     // Checked on every request, so revoking a link ends access at once (02).
     active: org.settings.linkSharing && isLiveLink(link, now) && row.expiresAt > now,
+    artifactDeleted: deletedAt !== null,
   }));
   return { kind: "guest", guestId, links };
 }

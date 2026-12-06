@@ -35,7 +35,7 @@
   font-size: 16px;
 }
 
-/* The reader's side: the author popover by a passage, and the Edit key at the end of the bar. */
+/* The reader's side: the author popover by a passage, and the Edit key beside the corner. */
 .author-pop {
   position: fixed;
   z-index: 30;
@@ -59,9 +59,4 @@
   margin-left: 4px;
   font-size: 16px;
   flex: none;
-}
-@media (max-width: 759px) {
-  .vbar.can-edit .comment-key {
-    display: none;
-  }
 }

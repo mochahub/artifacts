@@ -182,14 +182,11 @@
   .has-panel .cv {
     right: var(--panel-w);
   }
-  .has-panel .capsule {
-    right: calc(env(safe-area-inset-right) + 12px + var(--panel-w));
+  .has-panel .corner,
+  .has-panel .page-actions {
+    --right-panel: var(--panel-w);
   }
-  .has-panel .popover {
-    right: calc(14px + var(--panel-w));
-  }
-  .has-panel .vbar,
-  .has-panel .hint,
+  .has-panel .pick-hint,
   .has-panel .notice {
     left: calc((100% - var(--panel-w)) / 2);
   }

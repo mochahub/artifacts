@@ -1,5 +1,5 @@
 import { expect, type FrameLocator, test } from "@playwright/test";
-import { here, stranger, token } from "./helpers.ts";
+import { chooseMore, here, stranger, token } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 test.describe.configure({ timeout: 120_000, mode: "serial" });
@@ -37,8 +37,7 @@ test("the poll works with no backend; shared counts add up and me stays personal
   const context = await stranger(browser);
   const guest = await context.newPage();
   await guest.goto(url);
-  await expect(guest).toHaveURL(new RegExp(`/demo/${slug}$`));
-  await guest.goto(`/demo/${slug}/poll`);
+  await expect(guest).toHaveURL(new RegExp(`/demo/${slug}/poll$`));
   const theirs = live(guest);
   await expect(theirs.getByText("Pick one")).toBeVisible();
   await expect(theirs.locator("#count-a")).toHaveText("1");
@@ -57,7 +56,7 @@ test("Try it swaps a frame for its live page, and Done puts the picture back", a
   const slug = slugFor(info.project.name);
   await page.goto(`/demo/${slug}/frames#frame=poll`);
   await expect(here(page, "Poll")).toBeVisible();
-  await page.getByRole("button", { name: "Try it" }).click();
+  await chooseMore(page, "Try it");
   const iframe = page.locator(".fr iframe.live");
   await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
   await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");

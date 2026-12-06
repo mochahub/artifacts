@@ -54,17 +54,20 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 | `/device` | Approve the CLI: type the code the CLI printed (06·7) |
 | `/device/connect` | Connect an app: the OAuth consent screen, under an already reserved word |
 | `/sign-in` | Sign in (06·2) |
-| `/settings` | Settings index |
+| `/settings` | Settings navigation grouped into Your account and Organization. On desktop the list stays next to the selected page. On phones each row opens its own screen. |
 | `/settings/sign-in` | Passkeys, Google, password, sessions (06·3) |
 | `/settings/google` | Google sign-in, for admins: redirect URIs, client, Test, on or off, Workspace auto-join |
 
 | `/settings/notifications` | Web Push on this device |
-| `/settings/people` | People and invites (06·4, 06·5, 06·8) |
-| `/settings/teams`, `/settings/teams/:slug` | Teams: the list, and one team's members, leads and what's shared with it. Members and up. |
+| `/settings/people` | Organization members, guests and invites (06·4, 06·5, 06·8) |
+| `/settings/teams`, `/settings/teams/:slug` | Teams: the list, and one team's members, leads and what's shared with it. Admins and owner. |
 | `/settings/domains` | Domains, read-only (06·9) |
-| `/settings/deleted` | Recently deleted (07·3) |
-| `/settings/tokens` | Org tokens (admins) |
-| `/settings/org` | Org name, default visibility, what new projects start as, link sharing, limits |
+| `/settings/deleted` | Organization deleted items (07·3) |
+| `/settings/tokens` | Personal CLI tokens |
+| `/settings/org-tokens` | Organization tokens for CI and headless agents |
+| `/settings/org` | Organization name, default artifact visibility, default project access, and share links. Each choice opens a sheet. |
+
+Organization settings are visible to admins and the owner. A direct visit by another signed-in person shows “Only admins can change this.”
 
 **Reserved project slugs**, refused by the schema: `api`, `s`, `t`, `join`, `reset`, `device`, `sign-in`, `settings`, `projects`, `activity`, `search`, `setup`, `assets`, `internal`, `well-known`, `favicon.ico`, `manifest.webmanifest`, `sw.js`. A page id of `compare` is refused too, because `/:project/:artifact/compare` is the compare screen.
 
@@ -143,7 +146,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 
 3. **Sign-in settings:** passkeys (name, added, last used), Add a passkey (recent auth), Change password, "Signed in on" (sessions and CLI tokens, with End).
 4. **People:**
-   - **Tabs:** Organization N / Outside N.
+   - **Tabs:** Organization / Guests. Guests are people outside the organization who were given access to an item or a space.
    - **Rows:** members with role.
    - **Invited:** pending invites, each with Copy (the link again) and revoke.
 5. **Invite:** email, role (Member / Reviewer / Admin), then "Copy invite link" (no email is sent).
@@ -151,13 +154,13 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 
 7. **Approve the CLI:** the code, the client and agent, what it can do, Approve or Deny.
 8. **Reset a password:** in a person's sheet, "Copy reset link" (one hour). "Remove Jo from Mochahub" is plain text, with a confirmation.
-9. **Domains:** viewer domains (primary for links, home for passkeys) and Live previews (the content domain), read-only, with the browser-support note.
+9. **Domains:** the read-only primary domain comes from `PUBLIC_URL`. It is used for sign-in links, Google sign-in and share links. Other viewer addresses come from `MORE_URLS`. The page also lists the passkey home and the content domain for live previews.
 10. **The CLI is the way in:** terminal reference (07).
 
 ### 07 · Archive and delete
 1. The artifact menu: Share, Version history; Archive (explains read-only), Delete (red; explains Recently deleted).
 2. The delete sheet: what will be erased (versions and pages, comments, saved data and backend, share links that stop now), then Delete and "Archive instead".
-3. Recently deleted (`/settings/deleted`): rows with "N days left" and Restore; "Delete all now" (recent auth).
+3. Deleted items (`/settings/deleted`, admins and owner): rows with "N days left" and Restore; "Delete all now" (recent auth).
 4. A project's Archived filter.
 5. An archived artifact: the banner "Archived by you on Oct 3. Read-only." with Unarchive; commenting is off.
 6. A deleted link: "This artifact was deleted" with the date only; no title, no names.
@@ -225,10 +228,11 @@ See [08-micro-apps.md](08-micro-apps.md#try-it). Phase 2.
 ## Polling, realtime and the service worker
 
 - **MVP polling:** poll with ETags: the open artifact's threads and versions every 10 seconds while the tab is visible; home and lists every 60 seconds.
+- **Remembered answers:** polls can show the last answer for the current identity while they revalidate. An identity change clears the answers and discards in-flight replies. A 401, 403, 404, or 410 clears the affected poll. The Share sheet asks the server for current answers, and an artifact's root address revalidates before choosing a page.
 - **Phase 2 realtime:** an open artifact uses `GET /api/events` (SSE) and refreshes on each event. With a stream open, its fast polls drop to one a minute as a safety net.
 - **Service worker** (Phase 2, with the install prompt):
   - caches the app shell, plus renders and article HTML of versions you've opened (cache-first, since they're immutable). Renders are fetched with `?via=app`, because a bucket's answer can't be read without CORS. Video and audio aren't kept.
-  - fetches API calls network-first, with the last response kept for offline reading. Search, sessions, sign-in answers, and anything that lists other people (people, tokens, invites, who an artifact is shared with, its saved data and files) are never kept.
+  - fetches API calls network-first, with the last response kept for offline reading. Search, sessions, sign-in answers, and anything that lists other people (people, tokens, invites, who an artifact is shared with, its saved data and files) are never kept. Share links and identity images also bypass the offline cache.
   - keeps at most 1,500 files and 300 API answers, oldest out first
   - forgets everything but the app when the artifact or the session says this device has no access (401, 403, 404, 410), and at sign-out. A revoked device keeps its copies only until it next reaches the server.
   - handles Web Push

@@ -113,6 +113,7 @@ export const org = pgTable("org", {
   vapidPrivate: text("vapid_private"),
   lastDigestAt: time("last_digest_at"),
   brand: jsonb("brand").$type<Brand>(),
+  logoVersion: uuid("logo_version"),
   /** Stored as is, like `vapid_private`: tying it to SESSION_SECRET would stop that being rotated (04). */
   googleClientId: text("google_client_id"),
   googleClientSecret: text("google_client_secret"),
@@ -133,6 +134,7 @@ export const people = pgTable(
     email: citext("email").notNull(),
     name: text("name").notNull(),
     role: role("role").notNull(),
+    pictureVersion: uuid("picture_version"),
     createdAt: createdAt(),
     removedAt: time("removed_at"),
   },
@@ -140,6 +142,7 @@ export const people = pgTable(
     uniqueIndex("people_org_email_unique")
       .on(t.orgId, sql`lower(${t.email})`)
       .where(sql`${t.removedAt} is null`),
+    index("people_picture_version_idx").on(t.pictureVersion).where(sql`${t.pictureVersion} is not null`),
   ],
 );
 
@@ -258,15 +261,22 @@ export const googleStates = pgTable("google_states", {
   expiresAt: time("expires_at").notNull(),
 });
 
-export const guests = pgTable("guests", {
-  id: id(),
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => org.id),
-  tokenHash: text("token_hash").notNull().unique(),
-  createdAt: createdAt(),
-  lastSeenAt: time("last_seen_at").notNull(),
-});
+export const guests = pgTable(
+  "guests",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    pictureVersion: uuid("picture_version"),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: createdAt(),
+    lastSeenAt: time("last_seen_at").notNull(),
+  },
+  (t) => [
+    index("guests_picture_version_idx").on(t.pictureVersion).where(sql`${t.pictureVersion} is not null`),
+  ],
+);
 
 // Teams
 
@@ -423,6 +433,8 @@ export const artifacts = pgTable(
   },
   (t) => [
     unique("artifacts_project_slug_unique").on(t.projectId, t.slug),
+    index("artifacts_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("artifacts_slug_trgm_idx").using("gin", t.slug.op("gin_trgm_ops")),
     index("artifacts_org_updated_idx").on(t.orgId, t.updatedAt.desc()).where(sql`${t.deletedAt} is null`),
     index("artifacts_purge_after_idx").on(t.purgeAfter).where(sql`${t.deletedAt} is not null`),
   ],
@@ -755,6 +767,8 @@ export const versions = pgTable(
   (t) => [
     unique("versions_artifact_n_unique").on(t.artifactId, t.n),
     index("versions_links_idx").using("gin", t.links),
+    index("versions_summary_trgm_idx").using("gin", t.summary.op("gin_trgm_ops")),
+    index("versions_tags_trgm_idx").using("gin", sql`artifact_search_tags(${t.tags}) gin_trgm_ops`),
   ],
 );
 
@@ -775,7 +789,10 @@ export const pages = pgTable(
     position: integer("position").notNull(),
     meta: jsonb("meta").$type<PageMeta>().notNull().default({}),
   },
-  (t) => [unique("pages_version_key_unique").on(t.versionId, t.pageKey)],
+  (t) => [
+    unique("pages_version_key_unique").on(t.versionId, t.pageKey),
+    index("pages_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+  ],
 );
 
 export const frames = pgTable(
@@ -801,7 +818,10 @@ export const frames = pgTable(
     renders: jsonb("renders").$type<Renders>().notNull(),
     livePath: text("live_path"),
   },
-  (t) => [unique("frames_version_page_frame_unique").on(t.versionId, t.pageKey, t.frameKey)],
+  (t) => [
+    unique("frames_version_page_frame_unique").on(t.versionId, t.pageKey, t.frameKey),
+    index("frames_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+  ],
 );
 
 export const blocks = pgTable(

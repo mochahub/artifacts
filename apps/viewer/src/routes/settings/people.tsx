@@ -25,7 +25,10 @@ const ROLE_CHOICES = ["member", "reviewer", "admin"] as const satisfies readonly
 
 export function People() {
   const tab = useSignal<"org" | "outside">("org");
-  const list = usePoll<PeopleList>(`/api/people${tab.value === "outside" ? "?kind=outside" : ""}`, 60_000);
+  const guests = tab.value === "outside";
+  const members = usePoll<PeopleList>(guests ? null : "/api/people", 60_000);
+  const outside = usePoll<PeopleList>(guests ? "/api/people?kind=outside" : null, 60_000);
+  const list = guests ? outside : members;
   const inviting = useSignal(false);
   const selected = useSignal<PersonRow | null>(null);
   const email = useSignal("");
@@ -50,24 +53,12 @@ export function People() {
       show(url);
     });
 
+  const roster = list.loading ? null : list.data.value;
   const person = selected.value;
   const error = action.error.value;
   return (
     <Frame title="People">
-      <button
-        type="button"
-        class="btn ink"
-        onClick={() => {
-          inviting.value = true;
-          link.value = null;
-          email.value = "";
-          joining.value = [];
-        }}
-      >
-        <Plus />
-        Invite
-      </button>
-      <div class="seg">
+      <fieldset class="people-tabs" aria-label="People to show">
         <button
           type="button"
           aria-pressed={tab.value === "org"}
@@ -84,35 +75,62 @@ export function People() {
             tab.value = "outside";
           }}
         >
-          Outside
+          Guests
         </button>
-      </div>
-      <div class="group">
-        {list.data.value?.people.map((row) => (
-          <button
-            type="button"
-            class="li btn-li"
-            key={row.id}
-            onClick={() => {
-              selected.value = row;
-            }}
-          >
-            <Avatar name={row.name} you={row.id === me.value?.id} />
-            <div class="grow">
-              <div class="tt">{row.name}</div>
-              <div class="ss">
-                {tab.value === "outside"
-                  ? row.shares.map((share) => share.title).join(", ")
-                  : `${capitalize(row.role)}, ${row.email}`}
-              </div>
-            </div>
-          </button>
-        ))}
-      </div>
-      {(list.data.value?.invites.length ?? 0) > 0 && <span class="gh">Invited</span>}
-      {(list.data.value?.invites.length ?? 0) > 0 && (
+      </fieldset>
+      {!guests && (
+        <button
+          type="button"
+          class="btn ink"
+          onClick={() => {
+            inviting.value = true;
+            link.value = null;
+            email.value = "";
+            joining.value = [];
+          }}
+        >
+          <Plus />
+          Invite
+        </button>
+      )}
+      {guests && (
+        <p class="sub">People outside the organization who were given access to an item or a space.</p>
+      )}
+      {list.error.value && !list.loading && <p class="err">{list.error.value.message}</p>}
+      {guests && roster?.people.length === 0 && roster.invites.length === 0 && (
+        <p class="fn">No guests yet.</p>
+      )}
+      {!!roster?.people.length && (
         <div class="group">
-          {list.data.value?.invites.map((row) => (
+          {roster.people.map((row) => (
+            <button
+              type="button"
+              class="li btn-li"
+              key={row.id}
+              onClick={() => {
+                selected.value = row;
+              }}
+            >
+              <Avatar pictureUrl={row.pictureUrl} name={row.name} you={row.id === me.value?.id} />
+              <div class="grow">
+                <div class="tt">{row.name}</div>
+                <div class="ss">
+                  {guests
+                    ? [
+                        ...row.shares.map((share) => share.title),
+                        ...row.projects.map((project) => project.name),
+                      ].join(", ")
+                    : `${capitalize(row.role)}, ${row.email}`}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+      {!!roster?.invites.length && <span class="gh">Invited</span>}
+      {!!roster?.invites.length && (
+        <div class="group">
+          {roster.invites.map((row) => (
             <div class="li" key={row.id}>
               <div class="grow">
                 <div class="tt">{row.email}</div>
@@ -142,9 +160,11 @@ export function People() {
           ))}
         </div>
       )}
-      <p class="fn">
-        Invites aren't emailed. Copying a pending invite makes a new link; the old one stops working.
-      </p>
+      {(!guests || !!roster?.invites.length) && (
+        <p class="fn">
+          Invites aren't emailed. Copying a pending invite makes a new link; the old one stops working.
+        </p>
+      )}
       {link.value && !inviting.value && (
         <p class="fn mono" style="overflow-wrap:anywhere">
           {link.value}

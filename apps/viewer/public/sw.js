@@ -11,7 +11,7 @@ const MAX_API = 300;
 // tokens, invites and who an artifact is shared with are never kept: they name other people, and a
 // worker's answer isn't tied to whoever asked.
 const NEVER =
-  /^\/api\/(?:librarian|wikis\/[^/]+\/(?:inbox|proposals)|events|auth|me\/|push|health|search|tokens|people|teams|shares|org|invites|reset|device|recover|setup|publish|deleted|projects\/[^/]+\/access|artifacts\/[^/]+\/(?:access|teams|data|data-export|files|logs|content-token)(?:\/|$))/;
+  /^\/api\/(?:librarian|wikis\/[^/]+\/(?:inbox|proposals)|events|images|profile|auth|me\/|push|health|search|tokens|people|teams|shares|org|invites|reset|device|recover|setup|publish|deleted|projects\/[^/]+\/access|artifacts\/[^/]+\/(?:access|link|teams|data|data-export|files|logs|content-token)(?:\/|$))/;
 const ASSETS = /^\/assets\//;
 const RENDER = /^\/api\/artifacts\/[^/]+\/r\/[0-9a-f]{64}$/;
 const ARTICLE = /^\/api\/artifacts\/[^/]+\/v\/\d+\//;
@@ -123,7 +123,9 @@ self.addEventListener("fetch", (event) => {
   else if (RENDER.test(url.pathname) && request.destination === "image") {
     event.respondWith(cacheFirst(request, CONTENT, MAX_CONTENT, `${url.pathname}?via=app`));
   } else if (ARTICLE.test(url.pathname)) event.respondWith(cacheFirst(request, CONTENT, MAX_CONTENT));
-  else if (url.pathname.startsWith("/api/")) event.respondWith(networkFirst(request, url));
+  else if (url.pathname.startsWith("/api/") && request.cache !== "no-cache") {
+    event.respondWith(networkFirst(request, url));
+  }
 });
 
 // Safari drops a subscription whose push shows nothing, so even an unreadable one shows something.

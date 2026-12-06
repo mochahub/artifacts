@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   box,
+  chooseMore,
   here,
+  openMore,
   overflowsSideways,
   pointer,
   settle,
@@ -100,34 +102,29 @@ test("the artifact shows what changed, with the page switcher and version histor
     },
     { times: 1 },
   );
-  await page.goto("/camerabuddy/roadmap");
+  await page.goto("/camerabuddy/roadmap?from=home#intro");
   await expect(page.locator(".ph-line").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan\?from=home#intro$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
-  await expect(page.getByText("What changed in v2")).toBeVisible();
-  await expect(page.getByText("9 pages")).toBeVisible();
-  // The detail page lives in the shell: tabs on a phone, the rail on a desktop, and the project by name.
-  await expect(page.getByRole("navigation", { name: "Main" }).first()).toBeVisible();
-  await expect(
-    page.getByRole("main").getByRole("link", { name: "Camera Buddy", exact: true }).first(),
-  ).toHaveAttribute("href", "/camerabuddy");
-  await expect(page.getByRole("button", { name: "More" })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Approve or request changes" })).toHaveText(
-    "Approve or request changes",
-  );
-  await expect(page).toHaveTitle("Camera Buddy roadmap – Mochahub");
-  await shot(page, "01-4-artifact", desktop);
+  await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(1);
+  await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");
 
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Version history" }).click();
+  const menu = await openMore(page);
+  await expect(menu.getByRole("link", { name: "Camera Buddy", exact: true })).toHaveAttribute(
+    "href",
+    "/camerabuddy",
+  );
+  const plan = menu.getByRole("link", { name: "Plan Changed", exact: true });
+  await expect(plan).toBeVisible();
+  await expect(plan).toHaveAttribute("aria-current", "page");
+  await expect(menu.getByRole("button", { name: "Approve or request changes" })).toBeVisible();
+  await expect(menu.getByText("Research")).toBeVisible();
+  await shot(page, "01-5-switcher", desktop);
+  await menu.getByRole("button", { name: "Version history", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Version history" }).getByText("v1")).toBeVisible();
   await shot(page, "01-6-versions", desktop);
   await page.keyboard.press("Escape");
 
-  await page.getByRole("link", { name: "Review changes" }).click();
-  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan$/);
-  await page.getByRole("button", { name: "Pages" }).click();
-  await expect(page.getByRole("dialog").getByText("Research")).toBeVisible();
-  await shot(page, "01-5-switcher", desktop);
   await page.getByRole("dialog").getByRole("link", { name: /Mocks/ }).click();
   await expect(page).toHaveURL(/\/roadmap\/mocks$/);
   await expect(page.getByRole("img")).toHaveCount(26);
@@ -145,9 +142,7 @@ test("the artifact shows what changed, with the page switcher and version histor
   expect(errors).toEqual([]);
 });
 
-test("the canvas: every frame drawn, changed marked, fit, frames list and deep links", async ({
-  page,
-}, info) => {
+test("the canvas: every frame drawn, changed marked, fit, frames list and deep links", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/camerabuddy/roadmap/mocks");
   await expect(page.getByRole("img")).toHaveCount(26);
@@ -157,7 +152,7 @@ test("the canvas: every frame drawn, changed marked, fit, frames list and deep l
   await settle(page);
   await shot(page, "02-1-overview", desktop);
 
-  await page.getByRole("button", { name: "Frames" }).click();
+  await chooseMore(page, /^Frames/);
   await page.getByRole("button", { name: /Changed 1/ }).click();
   await shot(page, "02-5-frames", desktop);
   await page
@@ -168,21 +163,10 @@ test("the canvas: every frame drawn, changed marked, fit, frames list and deep l
   await expect(here(page, "Live view")).toBeVisible();
   await settle(page);
   await shot(page, "02-2-one-frame", desktop);
-  if (info.project.name === "desktop") {
-    // The comments panel has its column: the canvas, the capsule and the toolbar keep to the rest.
-    const panel = await box(page, ".panel");
-    const canvas = await box(page, ".cv");
-    expect(canvas.right).toBeLessThanOrEqual(panel.x + 1);
-    for (const selector of [".capsule", ".vbar"]) {
-      const b = await box(page, selector);
-      expect(b.x + b.w / 2).toBeCloseTo(panel.x / 2, -1);
-    }
-    // The focused frame and its board's title are both in view, under neither the capsule nor the panel.
-    const frame = await box(page, '.fr[data-frame="live-view"]');
-    const title = await box(page, ".brd:nth-child(2)");
-    expect(frame.right).toBeLessThanOrEqual(panel.x);
-    expect(title.y).toBeGreaterThanOrEqual((await box(page, ".capsule")).bottom);
-  }
+  const frame = await box(page, '.fr[data-frame="live-view"]');
+  const title = await box(page, ".brd:nth-child(2)");
+  expect(frame.right).toBeLessThanOrEqual((await box(page, ".cv")).right + 1);
+  expect(title.y).toBeGreaterThanOrEqual((await box(page, ".frame-caption")).bottom);
 
   // The picture got sharper after decode, without ever going blank.
   await expect(page.locator('.fr[data-frame="live-view"] img')).not.toHaveAttribute(
@@ -232,7 +216,7 @@ test("canvas: double-tap fits a frame and back; the keyboard works", async ({ pa
   // Two taps a moment apart, as a finger makes them.
   await page.waitForTimeout(60);
   await tap(page, screen.width / 2, screen.height / 2);
-  await expect(here(page, "Mocks")).toBeVisible();
+  await expect(page.locator(".frame-caption")).toHaveCount(0);
   if (info.project.name === "desktop") {
     await page.keyboard.press("n");
     await expect(here(page, "Welcome")).toBeVisible();
@@ -242,7 +226,7 @@ test("canvas: double-tap fits a frame and back; the keyboard works", async ({ pa
   }
 });
 
-test("the article: blocks, embeds, changed sections, settings and contents", async ({ page }, info) => {
+test("the article: blocks, embeds, changed sections, settings and contents", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/camerabuddy/roadmap/plan");
   await expect(page.getByRole("heading", { name: "Camera Buddy roadmap" })).toBeVisible();
@@ -259,21 +243,14 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   await expect(page.getByText(/^Changed in \d+ places? since v1\.$/)).toBeVisible();
   await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");
   await shot(page, "03-1-reading", desktop);
-  if (info.project.name === "desktop") {
-    const panel = await box(page, ".panel");
-    expect((await box(page, ".article")).right).toBeLessThanOrEqual(panel.x);
-    const capsule = await box(page, ".capsule");
-    expect(capsule.x + capsule.w / 2).toBeCloseTo(panel.x / 2, -1);
-  }
-
   // The words v2 added, marked where they are; hidden until Changes is on.
   await expect(page.locator(".article ins.chg")).toHaveText("a faster");
-  await page.getByRole("button", { name: "Show" }).click();
+  await chooseMore(page, "Show changes");
   await expect(page.locator(".show-changes ins.chg", { hasText: "a faster" })).toBeInViewport();
 
   expect(await overflowsSideways(page)).toBe(false);
 
-  await page.getByRole("button", { name: "Reading settings" }).click();
+  await chooseMore(page, "Reading settings");
   await page.getByRole("button", { name: "Large" }).click();
   await page.getByRole("button", { name: "Sans" }).click();
   await expect(page.locator(".article")).toHaveAttribute("style", /--ui/);
@@ -300,7 +277,7 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
     .locator(".article figure img")
     .first()
     .evaluate((img: HTMLImageElement) => img.decode());
-  await page.getByRole("button", { name: "Contents" }).click();
+  await chooseMore(page, "Contents");
   // Focus moves into the sheet, so a keyboard or screen reader user isn't left behind the dim.
   await expect(page.getByRole("dialog", { name: "Contents" })).toBeFocused();
   await page.getByRole("dialog").getByRole("button", { name: "Phase 2" }).click();
@@ -308,43 +285,28 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   expect(errors).toEqual([]);
 });
 
-test("the reader's glass draws back on the way down and fits its ink to a picture", async ({
-  page,
-}, info) => {
-  test.skip(info.project.name !== "iphone", "phone only");
-  const errors = watchErrors(page);
+test("the reader's corner stays in reach while scrolling", async ({ page }) => {
   await page.goto("/camerabuddy/roadmap/plan");
-  const root = page.locator("html");
-  const bar = page.locator(".vbar");
-  const picture = page.locator(".article img").filter({ visible: true }).first();
-  await expect(picture).toBeAttached();
-  await expect(root).not.toHaveClass(/reading/);
-  await expect(bar.getByText("Contents")).toBeVisible();
-  const full = (await bar.boundingBox())?.height as number;
-
-  await picture.evaluate((image) => {
-    const box = image.getBoundingClientRect();
-    const barTop = (document.querySelector(".vbar") as HTMLElement).getBoundingClientRect().top;
-    scrollTo(0, scrollY + box.top + box.height / 2 - barTop - 26);
-  });
-  await expect(root).toHaveClass(/reading/);
-  // The bar draws back: shorter than it stands at rest.
-  await expect.poll(async () => (await bar.boundingBox())?.height).toBeLessThan(full);
-  await expect(bar).toHaveAttribute("data-tone", /dark|light/);
-  if (process.env.GLASS_SHOT) await page.screenshot({ animations: "disabled", path: process.env.GLASS_SHOT });
-
-  await page.evaluate(() => scrollBy(0, -40));
-  await expect(root).not.toHaveClass(/reading/);
-  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(full);
-  expect(errors).toEqual([]);
+  const corner = page.getByRole("button", { name: "More", exact: true });
+  await expect(corner).toBeInViewport();
+  const before = await box(page, ".corner");
+  await page.locator('[data-block="phase-2"]').scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(corner).toBeInViewport();
+  expect(await box(page, ".corner")).toEqual(before);
+  await expect((await openMore(page)).getByRole("button", { name: "Contents" })).toBeVisible();
 });
 
 test("a pinned version shows that version", async ({ page }) => {
   await page.goto("/camerabuddy/roadmap/v/1/plan");
-  await expect(page.getByRole("button", { name: "Version history" })).toHaveText("v1");
+  await expect(
+    (await openMore(page)).getByRole("button", { name: "Version history, viewing v1" }),
+  ).toHaveText("v1");
   await expect(page.getByText("Ship pairing, live view")).toBeVisible();
   await page.goto("/camerabuddy/roadmap/plan?v=1");
-  await expect(page.getByRole("button", { name: "Version history" })).toHaveText("v1");
+  await expect(
+    (await openMore(page)).getByRole("button", { name: "Version history, viewing v1" }),
+  ).toHaveText("v1");
   await page.goto("/camerabuddy/roadmap/v/9/plan");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
 });

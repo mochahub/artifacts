@@ -16,6 +16,10 @@ export const hashOf = (key: string) => key.slice(BLOBS.length);
  */
 export const boardUploadKey = (artifactId: string, hash: string) => `${UPLOADS}boards/${artifactId}/${hash}`;
 
+export const identityImageKey = (version: string) => `identity-images/${version}.webp`;
+export const identityImageUrl = (version: string | null | undefined) =>
+  version ? `/api/images/${version}.webp` : undefined;
+
 export const cropKey = (threadId: string) => `${CROPS}${threadId}.webp`;
 
 /** A connector's upload plan, kept out of tool results. */

@@ -1,12 +1,12 @@
 import type { Artifact, ArtifactLinks, Thread, VersionPageOf } from "@artifacts/schema";
 import { articleStyle } from "@artifacts/schema/theme-css";
 import { useSignal } from "@preact/signals";
-import { Diff, List, MessageCircle, MessagesSquare, ShieldAlert } from "lucide-preact";
+import { ALargeSmall, Diff, List, MessageCircle, ShieldAlert } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
+import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
-import { PageCapsule } from "../components/shell.tsx";
 import { useEditing } from "../editing/entry.tsx";
 import { capitalize, plural } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
@@ -15,7 +15,6 @@ import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
 import { firstChange, markChanges } from "./diff.ts";
 import { markLinkCards } from "./link-cards.ts";
-import { useLiquidChrome, usePool } from "./liquid.ts";
 import { decorate, quoteFromSelection } from "./marks.ts";
 
 export type ArticlePage = VersionPageOf<"article">;
@@ -28,8 +27,8 @@ type Props = {
   previous: number | null;
   latest: boolean;
   threads: Remote<Thread[]>;
-  onPages(): void;
-  onVersions(): void;
+  onPages(menu?: PageMenu): void;
+  onVersions?(): void;
 };
 
 const SIZES = [17, 19, 21];
@@ -44,16 +43,7 @@ const hostOf = (url: string) => {
   }
 };
 
-export function ArticleView({
-  artifact,
-  page,
-  version,
-  previous,
-  latest,
-  threads,
-  onPages,
-  onVersions,
-}: Props) {
+export function ArticleView({ artifact, page, version, previous, latest, threads, onPages }: Props) {
   const links = useSignal<ArtifactLinks | null>(null);
   const linksFailed = useSignal(false);
   useEffect(() => {
@@ -74,9 +64,6 @@ export function ArticleView({
     };
   }, [artifact.id, artifact.projectKind, version]);
   const body = useRef<HTMLDivElement>(null);
-  const capsule = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const pool = useRef<HTMLElement>(null);
   const contents = useSignal(false);
   const settings = useSignal(false);
   const changes = useSignal(false);
@@ -89,9 +76,7 @@ export function ArticleView({
   const loaded = useSignal(0);
   const failed = useSignal(false);
   const attempt = useSignal(0);
-  useLiquidChrome({ capsule, bar, body, loaded: loaded.value });
   const picking = useSignal(false);
-  usePool(bar, pool, [changes.value, picking.value]);
   const review = useReview({
     artifact,
     page: page.key,
@@ -247,7 +232,7 @@ export function ArticleView({
   }, [artifact.id, version, page.key]);
 
   return (
-    <div class="reader has-panel">
+    <div class={review.docked ? "reader has-panel" : "reader"}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: picking a block is a touch shortcut; selecting text works by keyboard */}
       <article
         class={`article${changes.value ? " show-changes" : ""}${picking.value ? " picking" : ""}`}
@@ -341,29 +326,51 @@ export function ArticleView({
           </footer>
         )}
       </article>
-      <PageCapsule
-        box={capsule}
-        liquid
-        title={page.title ?? page.key}
-        subtitle={artifact.title}
-        version={version}
-        onPages={onPages}
-        onVersions={onVersions}
-      >
-        <button
-          type="button"
-          class="round"
-          aria-label="Reading settings"
-          style="font:700 15px var(--serif)"
-          onClick={() => {
-            settings.value = !settings.value;
+      {!editing.editing && !draft.value && !picking.value && (
+        <CornerButton
+          title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
+          open={review.openCount}
+          onClick={() =>
+            onPages({
+              tools: [
+                {
+                  label: "Contents",
+                  Icon: List,
+                  onClick() {
+                    contents.value = true;
+                  },
+                },
+                { label: "Show changes", Icon: Diff, pressed: changes.value, onClick: toggleChanges },
+                {
+                  label: "Reading settings",
+                  Icon: ALargeSmall,
+                  onClick() {
+                    settings.value = true;
+                  },
+                },
+              ],
+              onComment: canComment
+                ? () => {
+                    picking.value = true;
+                  }
+                : undefined,
+              onComments: () => {
+                listOpen.value = true;
+              },
+            })
+          }
+        />
+      )}
+      {editing.key && !editing.editing && !draft.value && !picking.value && (
+        <div class="page-actions">{editing.key}</div>
+      )}
+      {settings.value && (
+        <Sheet
+          title="Reading"
+          onClose={() => {
+            settings.value = false;
           }}
         >
-          Aa
-        </button>
-      </PageCapsule>
-      {settings.value && (
-        <div class="popover glass liquid thick">
           <span class="gh">Text size</span>
           <div class="seg">
             {SIZES.map((value, index) => (
@@ -409,63 +416,30 @@ export function ArticleView({
               </button>
             ))}
           </div>
-        </div>
+        </Sheet>
       )}
-      <div
-        ref={bar}
-        class={`vbar glass liquid${draft.value ? " hidden" : ""}${editing.key ? " can-edit" : ""}`}
-      >
-        <i ref={pool} class="pool" />
-        <button
-          type="button"
-          class="vb"
-          onClick={() => {
-            contents.value = true;
-          }}
-        >
-          <List />
-          <span class="l">Contents</span>
-        </button>
-        <button type="button" class="vb" aria-pressed={changes.value} onClick={toggleChanges}>
-          <Diff />
-          <span class="l">Changes</span>
-        </button>
-        <i class="vsep" />
-        {canComment && (
+      {editing.overlay}
+      {picking.value && (
+        <div class="pick-hint">
+          Tap the paragraph your comment is about
           <button
             type="button"
-            class="vb comment-key"
-            aria-pressed={picking.value}
+            class="btn soft fit"
             onClick={() => {
-              picking.value = !picking.value;
+              picking.value = false;
             }}
           >
-            <MessageCircle />
-            <span class="l">Comment</span>
+            Cancel
           </button>
-        )}
-        <button
-          type="button"
-          class="vb"
-          onClick={() => {
-            listOpen.value = true;
-          }}
-        >
-          <MessagesSquare />
-          <span class="l">Comments</span>
-          {review.openCount > 0 && <b class="count">{review.openCount}</b>}
-        </button>
-        {editing.key}
-      </div>
-      {editing.overlay}
-      {picking.value && <div class="hint glass liquid thick">Tap a paragraph</div>}
+        </div>
+      )}
       {selection.value && !draft.value && (
         <button
           type="button"
           class="btn mark selbtn"
           style={{
             left: `${Math.max(12, selection.value.x)}px`,
-            // A long paragraph can end below the screen. This keeps the button on it, above the bar.
+            // A long paragraph can end below the screen. This keeps the button on it, above the corner controls.
             top: `min(${selection.value.y}px, calc(100dvh - env(safe-area-inset-bottom) - 138px))`,
           }}
           onClick={() => {

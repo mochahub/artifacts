@@ -15,6 +15,7 @@ import type { Caller } from "../auth/caller.ts";
 import { activity, editAuthors, people, suggestions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
+import { identityImageUrl } from "../layout.ts";
 import { visibleTo } from "../library/visible.ts";
 import { contentHash, yToDoc } from "./model.ts";
 import { applyOps } from "./ops.ts";
@@ -45,6 +46,7 @@ export async function authorsFor(
       agent: editAuthors.agent,
       sources: editAuthors.sources,
       name: people.name,
+      picture: people.pictureVersion,
     })
     .from(editAuthors)
     .leftJoin(people, eq(people.id, editAuthors.personId))
@@ -53,6 +55,7 @@ export async function authorsFor(
   return rows.map((row) => ({
     key: row.key,
     kind: row.kind,
+    pictureUrl: row.kind === "person" ? identityImageUrl(row.picture) : undefined,
     name: row.kind === "agent" ? (row.agent ?? "agent") : (row.name ?? "Someone"),
     agent: row.kind === "agent" ? row.agent : null,
     for: row.kind === "agent" ? (row.name ?? null) : null,

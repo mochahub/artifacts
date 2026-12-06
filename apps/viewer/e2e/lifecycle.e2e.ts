@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { box, shot, token } from "./helpers.ts";
+import { box, chooseMore, openMore, shot, token } from "./helpers.ts";
 import { publishCopy, publishPreparedCopy } from "./seed.ts";
+import { BASE_URL } from "./stack.ts";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -8,29 +9,34 @@ test("archive shows the banner and stops comments; unarchive undoes it", async (
   const slug = `arch-${info.project.name}`;
   publishCopy(slug, token());
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
+  await chooseMore(page, "Archive or delete");
   await shot(page, "07-1-menu");
   await page.getByRole("button", { name: /^Archive/ }).click();
   await expect(page.getByText(/^Archived on .*Read-only\.$/)).toBeVisible();
   await shot(page, "07-5-archived");
   await page.goto(`/camerabuddy/${slug}/plan`);
-  await expect(page.locator(".vbar").getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
+  const archived = await openMore(page);
+  await expect(archived.getByText(/^Archived on .*Read-only\.$/)).toBeVisible();
+  await expect(archived.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
   await page.goto("/camerabuddy");
   await page.getByRole("button", { name: "Archived" }).click();
   // The iPhone and desktop runs share a project, so this looks for its own.
   await expect(page.getByText(`Roadmap ${slug}`)).toBeVisible();
   await shot(page, "07-4-archived-filter");
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "Unarchive" }).click();
+  await chooseMore(page, "Unarchive");
   await expect(page.getByText(/^Archived on/)).toHaveCount(0);
 });
 
-test("delete, the deleted link, Recently deleted and restore", async ({ page }, info) => {
+test("delete, the deleted link, Deleted items and restore", async ({ page }, info) => {
   const slug = `del-${info.project.name}`;
   publishCopy(slug, token());
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: /^Delete/ }).click();
+  await chooseMore(page, "Archive or delete");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Delete/ })
+    .click();
   await expect(page.getByText("Share links stop now")).toBeVisible();
   await shot(page, "07-2-delete");
   await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -44,7 +50,9 @@ test("delete, the deleted link, Recently deleted and restore", async ({ page }, 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This artifact was deleted");
 
   await page.goto("/settings/deleted");
-  const row = page.locator(".li").filter({ hasText: `Roadmap ${slug}` });
+  const deleted = page.getByRole("main");
+  await expect(deleted.getByRole("heading", { name: "Deleted items" })).toBeVisible();
+  const row = deleted.locator(".li").filter({ hasText: `Roadmap ${slug}` });
   await expect(row.getByText("30 days left")).toBeVisible();
   await shot(page, "07-3-recently-deleted");
   await page.getByRole("button", { name: "Delete all now" }).click();
@@ -54,15 +62,15 @@ test("delete, the deleted link, Recently deleted and restore", async ({ page }, 
   await row.getByRole("button", { name: "Restore" }).click();
   await expect(row).toHaveCount(0);
   await page.goto(`/camerabuddy/${slug}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
+  await expect(page).toHaveTitle(`Plan – Roadmap ${slug} – Mochahub`);
 });
 
 test("version history: preview, name, restore and compare", async ({ page }, info) => {
   const slug = `ver-${info.project.name}`;
   publishPreparedCopy(slug, token(), true);
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Version history" }).click();
+  await chooseMore(page, "Version history");
   const sheet = page.getByRole("dialog", { name: "Version history" });
   await sheet.getByRole("button", { name: /^v1/ }).click();
   await shot(page, "01-6-version-open");
@@ -75,13 +83,35 @@ test("version history: preview, name, restore and compare", async ({ page }, inf
   await expect(page.locator(".tt", { hasText: "mocks/live-view" })).toBeVisible();
 
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Version history" }).click();
+  await chooseMore(page, "Version history");
   await sheet.getByRole("button", { name: /^v1/ }).click();
   await sheet.getByRole("button", { name: "Restore" }).click();
   await expect(sheet).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("v3", { exact: true })).toBeVisible();
+  const menu = await openMore(page);
+  await expect(menu.getByRole("button", { name: "Version history, viewing v3" })).toHaveText("v3");
+});
+
+test("move an item to a folder from its page", async ({ page }, info) => {
+  const slug = `move-${info.project.name}`;
+  const folder = `Review ${info.project.name}`;
+  publishCopy(slug, token());
+  const created = await page.request.post("/api/projects/camerabuddy/folders", {
+    headers: { Origin: BASE_URL },
+    data: { name: folder },
+  });
+  expect(created.ok()).toBe(true);
+
+  await page.goto(`/camerabuddy/${slug}`);
+  await chooseMore(page, "Details");
+  const details = page.getByRole("dialog", { name: "Details" });
+  await details.getByRole("button", { name: "Move to" }).click();
+  const move = page.getByRole("dialog", { name: "Move to" });
+  await move.getByLabel("Folder").selectOption({ label: folder });
+  await move.getByRole("button", { name: "Move item" }).click();
+  await expect(move).toHaveCount(0);
+  await expect(details.getByText(folder, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/camerabuddy/${slug}/plan$`));
 });
 
 test("activity lists what happened, and filters", async ({ page }) => {

@@ -95,7 +95,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
   // leave a stray paragraph beside the page, and text with no author key the server refuses.
   const ready = useSignal(false);
   const readyRef = useRef(false);
-  const others = useSignal<{ name: string; kind: string; for?: string | null }[]>([]);
+  const others = useSignal<{ name: string; kind: string; pictureUrl?: string; for?: string | null }[]>([]);
   const suggestions = useSignal<Suggestion[]>([]);
   const authors = useSignal<Attribution["authors"]>([]);
   const sheet = useSignal<null | "modes" | "save" | "delegate" | "menu" | "review" | "link">(null);
@@ -282,7 +282,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
       }),
     ];
     const onPeople = () => {
-      const list: { name: string; kind: string; for?: string | null }[] = [];
+      const list: { name: string; kind: string; pictureUrl?: string; for?: string | null }[] = [];
       people.getStates().forEach((value, client) => {
         if (client === ydoc.clientID || !value.user) return;
         list.push(value.user);
@@ -389,7 +389,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
   const who = (
     <ul class="who ed-who" aria-label="Who is here">
       <li>
-        <Avatar name={me.value?.name ?? "You"} you />
+        <Avatar pictureUrl={me.value?.pictureUrl} name={me.value?.name ?? "You"} you />
         <span class="sr">You</span>
       </li>
       {others.value.map((user, index) => (
@@ -399,7 +399,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
               <Pencil />
             </span>
           ) : (
-            <Avatar name={user.name} />
+            <Avatar pictureUrl={user.pictureUrl} name={user.name} />
           )}
           <span class="sr">
             {user.kind === "agent" && user.for ? `${user.name} for ${user.for}` : user.name}

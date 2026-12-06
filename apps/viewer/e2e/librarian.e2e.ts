@@ -93,9 +93,9 @@ test("non-admin settings and logs do not fetch admin data", async ({ page }) => 
     return r.fulfill({ status: 403, json: {} });
   });
   await page.goto("/settings/librarian");
-  await expect(page.getByText("Admin access required.")).toBeVisible();
+  await expect(page.getByText("Only admins can change this.")).toBeVisible();
   await page.goto("/settings/librarian/runs");
-  await expect(page.getByText("Admin access required.")).toBeVisible();
+  await expect(page.getByText("Only admins can change this.")).toBeVisible();
   expect(reads).toBe(0);
 });
 

@@ -26,7 +26,7 @@ import {
   startTestServer,
   type TestServer,
 } from "../helpers.ts";
-import { file, hash, makePerson, publish, published } from "../publish-helper.ts";
+import { file, hash, makeAccount, publish, published } from "../publish-helper.ts";
 
 describe("lifecycle", () => {
   let t: TestServer;
@@ -35,6 +35,7 @@ describe("lifecycle", () => {
   let orgId: string;
   let personId: string;
   let member: string;
+  let memberCookie: string;
   let slugs = 0;
 
   const fresh = async (visibility: "me" | "org" = "org") => {
@@ -62,7 +63,7 @@ describe("lifecycle", () => {
     personId = made.person.id;
     orgId = made.orgId;
     cookie = await signIn(t, OWNER.email, OWNER.password);
-    member = (await makePerson(t, orgId, "member")).token;
+    ({ token: member, cookie: memberCookie } = await makeAccount(t, orgId, "member"));
   });
   afterAll(() => t.stop());
 
@@ -160,6 +161,27 @@ describe("lifecycle", () => {
     expect((await t.api(`/api/artifacts/${row.id}`, { bearer: token })).status).toBe(200);
     expect((await t.api(`/api/s/${url.split("/s/")[1]}`)).status).toBe(200);
     expect((await post(`/api/artifacts/${row.id}/undelete`, { bearer: token })).status).toBe(409);
+  });
+
+  test("organization deleted items require an administrator session", async () => {
+    const row = await fresh();
+    expect((await post(`/api/artifacts/${row.id}/delete`, { bearer: token })).status).toBe(200);
+    const path = "/api/org/deleted";
+    const admin = await makeAccount(t, orgId, "admin");
+    expect((await t.api(path)).status).toBe(401);
+    expect((await t.api(path, { cookie: memberCookie })).status).toBe(403);
+    expect((await t.api(path, { bearer: token })).status).toBe(403);
+    for (const auth of [cookie, admin.cookie]) {
+      const response = await t.api(path, { cookie: auth });
+      expect(response.status).toBe(200);
+      expect(await json(response)).toContainEqual(
+        expect.objectContaining({
+          kind: "artifact",
+          artifact: expect.objectContaining({ id: row.id }),
+        }),
+      );
+    }
+    expect((await post(`/api/artifacts/${row.id}/undelete`, { bearer: token })).status).toBe(200);
   });
 
   test("purge: a person with a recent sign-in, only from Recently deleted, and it frees the slug", async () => {

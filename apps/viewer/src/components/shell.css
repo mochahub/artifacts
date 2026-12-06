@@ -157,154 +157,18 @@
   }
 }
 /* Viewer chrome on pages */
-.capsule {
-  position: fixed;
-  top: calc(env(safe-area-inset-top) + 10px);
-  left: calc(env(safe-area-inset-left) + 12px);
-  right: calc(env(safe-area-inset-right) + 12px);
-  max-width: 560px;
-  margin: 0 auto;
-  min-height: 54px;
-  border-radius: 99px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 7px 0 8px;
-  z-index: 40;
-  color: var(--tx);
-}
-.capsule .where {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  line-height: 1.2;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  padding: 6px 0;
-  cursor: pointer;
-}
-.capsule .where b {
-  display: block;
-  font-size: 16px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.capsule .where span {
-  display: block;
-  font-size: 13px;
-  color: var(--tx2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:where(.capsule .where):focus {
-  outline: none;
-}
-:where(.capsule .where):focus-visible {
-  outline: 2px solid var(--tx);
-  outline-offset: 2px;
-}
-.vbar {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 14px);
-  transform: translateX(-50%);
-  height: 68px;
-  border-radius: 99px;
-  display: flex;
-  padding: 4px;
-  gap: 1px;
-  z-index: 40;
-  color: var(--tx);
-}
-.vb {
-  position: relative;
-  width: 74px;
-  border: 0;
-  background: none;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  font: 600 12px var(--ui);
-  border-radius: 99px;
-  cursor: pointer;
-}
-.vb svg {
-  width: 23px;
-  height: 23px;
-}
-.vb[aria-pressed="true"] {
-  background: rgba(255, 216, 77, 0.4);
-  color: var(--mark-ink);
-}
-.vb .count {
-  position: absolute;
-  top: 4px;
-  right: 10px;
-  min-width: 20px;
-  height: 20px;
-  font-size: 12px;
-  padding: 0 5px;
-}
-.vsep {
-  width: 1px;
-  background: var(--sep);
-  margin: 14px 3px;
-}
-
-:where(.vb) {
-  transition:
-    background-color 120ms ease,
-    box-shadow 120ms ease,
-    transform 120ms ease,
-    scale 120ms ease;
-  -webkit-tap-highlight-color: transparent;
-}
-@media (hover: hover) {
-  .vb:not([aria-pressed="true"]):hover {
-    background: var(--hover);
-  }
-}
-.vb:active {
-  transform: scale(0.96);
-}
-:where(.vb):focus {
-  outline: none;
-}
-:where(.vb):focus-visible {
-  outline: 2px solid var(--tx);
-  outline-offset: 2px;
-}
 @supports (text-box: trim-both cap alphabetic) {
-  .tab .count,
-  .vb .count {
+  .tab .count {
     padding-block: calc((20px - 1cap) / 2);
   }
 }
-/* The toolbar steps aside for a sheet without a dim, or its labels show through the glass. */
-.vbar.hidden {
-  display: none;
+.artifact-sheet {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
-.hint {
-  position: fixed;
-  top: calc(env(safe-area-inset-top) + 78px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 16px;
-  border-radius: 99px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--mark-word);
-  white-space: nowrap;
-  z-index: 40;
+.artifact-sheet [aria-current="page"] {
+  background: var(--soft);
 }
 
 .tabbar {
@@ -373,14 +237,30 @@
 }
 .type-tiles button {
   display: grid;
-  justify-items: start;
+  justify-items: center;
   align-content: start;
-  gap: 6px;
-  padding: 10px 8px;
-  border: 1px solid var(--sep);
+  gap: 5px;
+  padding: 8px 0;
   border-radius: 8px;
-  text-align: start;
-  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.type-tile-square {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 3px;
+  border-radius: 12px;
+  color: white;
+}
+.type-tile-square svg {
+  width: 26px;
+  height: 26px;
+}
+.type-tile-beta {
+  font-size: 12px;
+  color: var(--tx2);
 }
 .type-tiles button:hover,
 .type-filters button:hover,
@@ -463,9 +343,35 @@
   }
   .home-types .type-tiles {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+    max-width: 640px;
   }
   .home-review-rows,
   .home-tools {
     display: none;
   }
+}
+
+/* An artifact started from a tile, before its first version (16). */
+.being-made {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 24px;
+  max-width: 34rem;
+}
+.being-made .type-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.being-made .h1 {
+  margin: 10px 0 0;
+}
+.being-made p {
+  margin: 0;
+}
+.agentword {
+  color: var(--agent, #2b8cd6);
+  font-weight: 600;
 }

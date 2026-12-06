@@ -1,11 +1,12 @@
 import type { Home as HomeData, ProjectRow } from "@artifacts/schema";
-import { BookOpen, Folder, House, Inbox, Menu, Search } from "lucide-preact";
-import type { ComponentChildren, Ref } from "preact";
+import { BookOpen, Folder, House, Inbox, Search } from "lucide-preact";
+import type { ComponentChildren } from "preact";
 import { useLocation } from "preact-iso";
 import { initials } from "../format.ts";
 import { artifactHref, projectHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
+import { OrgLogo } from "./identity-image.tsx";
 
 import { SpaceTree } from "./space-tree.tsx";
 import { starred } from "./starred.ts";
@@ -27,7 +28,7 @@ export function Shell({ children, wide }: { children: ComponentChildren; wide?: 
     <div class="app">
       <nav class="rail" aria-label="Main">
         <div class="brand">
-          <span class="logo" />
+          <OrgLogo />
           {meta.value?.orgName}
         </div>
         {TABS.filter(({ href }) => href !== "/projects").map(({ href, label, Icon }) => (
@@ -82,41 +83,3 @@ export function Shell({ children, wide }: { children: ComponentChildren; wide?: 
 }
 
 export const ProjectTile = ({ name }: { name: string }) => <span class="kind">{initials(name)}</span>;
-
-/** The floating bar over every page: the page switcher, where you are, and the version (board 01). */
-export function PageCapsule({
-  title,
-  subtitle,
-  version,
-  onPages,
-  onVersions,
-  liquid,
-  box,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  version: number;
-  onPages(): void;
-  onVersions(): void;
-  /** The reader's Liquid Glass (article/liquid.ts), which needs the element too. */
-  liquid?: boolean;
-  box?: Ref<HTMLDivElement>;
-  children?: ComponentChildren;
-}) {
-  return (
-    <div ref={box} class={`capsule glass${liquid ? " liquid" : ""}`}>
-      <button type="button" class="icon-btn" aria-label="Pages" onClick={onPages}>
-        <Menu />
-      </button>
-      <button type="button" class="where" onClick={onPages}>
-        <b>{title}</b>
-        <span>{subtitle}</span>
-      </button>
-      <button type="button" class="vchip" aria-label="Version history" onClick={onVersions}>
-        v{version}
-      </button>
-      {children}
-    </div>
-  );
-}

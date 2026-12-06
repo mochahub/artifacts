@@ -24,23 +24,6 @@
   --hover: var(--no-light, rgba(0, 0, 0, 0.04)) var(--no-dark, rgba(255, 255, 255, 0.06));
   --press: var(--no-light, rgba(0, 0, 0, 0.11)) var(--no-dark, rgba(255, 255, 255, 0.18));
   --sheet: var(--no-light, rgba(250, 250, 252, 0.985)) var(--no-dark, rgba(34, 36, 42, 0.96));
-  --glass: var(--no-light, rgba(255, 255, 255, 0.78)) var(--no-dark, rgba(36, 38, 44, 0.72));
-  --glass-line: var(--no-light, rgba(0, 0, 0, 0.08)) var(--no-dark, rgba(255, 255, 255, 0.16));
-  --liquid-tint: var(--no-light, 255 255 255) var(--no-dark, 28 30 36);
-  --liquid-bright: var(--no-light, 1.12) var(--no-dark, 0.62);
-  --liquid-ink-2: var(--no-light, #2c3037) var(--no-dark, #e1e4ea);
-  --liquid-agent: var(--no-light, #2a1e96) var(--no-dark, #d6ceff);
-  --liquid-rim-hi: var(--no-light, rgba(255, 255, 255, 0.95)) var(--no-dark, rgba(255, 255, 255, 0.5));
-  --liquid-rim-lo: var(--no-light, rgba(20, 24, 32, 0.12)) var(--no-dark, rgba(255, 255, 255, 0.06));
-  --liquid-inner: var(
-      --no-light,
-      inset 0 1px 1px rgba(255, 255, 255, 0.55),
-      inset 0 -1px 2px rgba(20, 24, 32, 0.08)
-    )
-    var(--no-dark, inset 0 1px 1px rgba(255, 255, 255, 0.16), inset 0 -1px 2px rgba(0, 0, 0, 0.25));
-  --liquid-drop: var(--no-light, 0 1px 2px rgba(20, 24, 32, 0.12), 0 10px 26px -8px rgba(20, 24, 32, 0.32))
-    var(--no-dark, 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 28px -8px rgba(0, 0, 0, 0.7));
-  --liquid-pool: var(--no-light, rgba(255, 255, 255, 0.5)) var(--no-dark, rgba(255, 255, 255, 0.16));
   --canvas: #1b1d22;
 
   --bg: var(--no-light, #f5f6f8) var(--no-dark, #15171c);
@@ -87,8 +70,6 @@
   --hover: rgba(255, 255, 255, 0.06);
   --press: rgba(255, 255, 255, 0.18);
   --sheet: rgba(34, 36, 42, 0.96);
-  --glass: rgba(36, 38, 44, 0.72);
-  --glass-line: rgba(255, 255, 255, 0.16);
   --agent-word: #7cc4ee;
   --mark-word: var(--mark);
 }

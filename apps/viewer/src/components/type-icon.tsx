@@ -32,13 +32,18 @@ export function TypeIcon({ type }: { type?: ArtifactType | null }) {
 export function TypeTiles({ choose }: { choose(type: ArtifactType): void }) {
   return (
     <div class="type-tiles">
-      {typeKeys.map((type) => (
-        <button type="button" key={type} onClick={() => choose(type)}>
-          <TypeIcon type={type} />
-          <span>{TYPES[type].label}</span>
-          {(type === "sheets" || type === "whiteboard") && <span class="ss">Beta</span>}
-        </button>
-      ))}
+      {typeKeys.map((type) => {
+        const { Icon, label, square } = TYPES[type];
+        return (
+          <button type="button" key={type} onClick={() => choose(type)}>
+            <span class="type-tile-square" style={{ backgroundColor: square }} aria-hidden="true">
+              <Icon />
+            </span>
+            <span>{label}</span>
+            {"beta" in TYPES[type] && <span class="type-tile-beta">Beta</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

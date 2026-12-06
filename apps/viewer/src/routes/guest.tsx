@@ -4,6 +4,7 @@ import { useEffect } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
 import { post } from "../api.ts";
 import { artifactHref } from "../paths.ts";
+import { invalidateIdentity } from "../session.ts";
 
 /** Redeem the link in this browser, then use the item's regular viewer. */
 export function GuestLanding() {
@@ -16,6 +17,7 @@ export function GuestLanding() {
     let active = true;
     post<{ artifact: Pick<ShareLinkPreview["artifact"], "project" | "slug"> }>(`/api/s/${token}/guest`)
       .then(({ artifact }) => {
+        invalidateIdentity();
         if (active) route(artifactHref(artifact), true);
       })
       .catch(() => {

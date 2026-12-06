@@ -24,6 +24,7 @@ import { authRoutes } from "./auth.ts";
 import { deviceRoutes } from "./device.ts";
 import { fileRoutes } from "./files.ts";
 import { googleRoutes } from "./google.ts";
+import { identityImageRoutes } from "./identity-images.ts";
 import { lifecycleRoutes } from "./lifecycle.ts";
 import { listRoutes } from "./lists.ts";
 import { passkeyRoutes } from "./passkeys.ts";
@@ -60,6 +61,7 @@ export function mountApi(routes: Routes, deps: Deps) {
   editingRoutes(routes, deps);
   libraryRoutes(routes, deps);
   brandRoutes(routes, deps);
+  identityImageRoutes(routes, deps);
   reviewRoutes(routes, deps, review);
   deliveryRoutes(routes, deps);
   versionRoutes(routes, deps);

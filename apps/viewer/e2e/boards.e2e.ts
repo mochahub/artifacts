@@ -1,7 +1,7 @@
 import type { BoardObject } from "@artifacts/schema/boards";
 import { expect, type Page, test } from "@playwright/test";
 import { BoardFixture, checkout, firePointer, IDS, screenOf, seedBoard } from "./boards-real.ts";
-import { auth, settle, shot, watchErrors } from "./helpers.ts";
+import { auth, chooseMore, settle, shot, watchErrors } from "./helpers.ts";
 import { BASE_URL } from "./stack.ts";
 
 // Exercise server checkpoints and persisted drafts without service worker caching.
@@ -63,7 +63,7 @@ test("reading a native board: drawn from its checkpoint, an Objects list, and no
   );
   await expect(page.locator(".bo.k-connector")).toHaveCount(2);
   await shot(page, "18-1-board-read");
-  await page.getByRole("button", { name: "Objects" }).click();
+  await chooseMore(page, "Objects");
   const list = page.getByRole("list", { name: "Objects on this board" });
   await expect(list.getByRole("button")).toHaveCount(9);
   await expect(list).toContainText("from Shape: Cart to Shape: Pay");

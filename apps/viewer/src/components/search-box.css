@@ -1,0 +1,80 @@
+.search-results {
+  display: grid;
+  gap: 14px;
+}
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.search-filter {
+  display: flex;
+  align-items: stretch;
+  max-width: 100%;
+}
+.search-filter button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--tx2);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.search-filter button[aria-expanded] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-filter button:hover {
+  color: var(--tx);
+}
+.search-filter button[aria-expanded="true"],
+.search-filter strong {
+  color: var(--tx);
+}
+.search-filter svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.search-filter .search-filter-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-inline-start: -8px;
+  padding: 0;
+}
+@media (max-width: 480px) {
+  .search-filter button {
+    padding-inline: 4px;
+  }
+  .search-filter strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.sheet:has(> .search-options) {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 12px;
+}
+.search-options .li {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.search-options .ss {
+  display: block;
+}
+.search-options .li svg {
+  width: 16px;
+  height: 16px;
+}

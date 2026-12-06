@@ -1,5 +1,11 @@
-import type { Artifact, Home, SearchResults } from "@artifacts/schema";
-import { Seen } from "@artifacts/schema";
+import {
+  type Artifact,
+  type Home,
+  parseSearchQuery,
+  SEARCH_FILTER_KEYS,
+  type SearchResults,
+  Seen,
+} from "@artifacts/schema";
 import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { heldProjects, type LoadedArtifact, toProject } from "../auth/access.ts";
 import { type Caller, guestCommentLink, viewerId } from "../auth/caller.ts";
@@ -29,6 +35,7 @@ import type { RouteRequest, Routes } from "../http/routes.ts";
 import { buildCards, matchesType } from "../library/cards.ts";
 import { spaceFolders } from "../library/folders.ts";
 import { rateLimitSearch, searchHits, snippet } from "../library/search.ts";
+import { filteredSearchIds, searchIds, searchOptions } from "../library/search-filters.ts";
 import { ofType } from "../library/types.ts";
 import { visibleTo } from "../library/visible.ts";
 import { changedSince, hashesOf } from "../versions/diff.ts";
@@ -66,37 +73,69 @@ export function listRoutes(routes: Routes, deps: Deps) {
     return new Set([...direct, ...through].map((row) => row.id));
   }
 
-  routes.get("/api/search", { action: "home.read" }, async (c) => {
-    const q = (c.req.query("q") ?? "").trim().toLowerCase().slice(0, 100);
-    if (q.length < 2) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
-    rateLimitSearch(deps, c.get("caller"));
+  routes.get("/api/search/options", { action: "home.read" }, async (c) => {
+    const options = await searchOptions(deps, c.var.caller, await visibleSearchIds(c));
+    return etagJson(c, options);
+  });
+
+  async function visibleSearchIds(c: RouteRequest) {
     // SPEC 5.5: archived artifacts leave people's search. Agents ask for them through the library.
-    const list = ofType(await visible(deps, c), c.req.query("type")).filter((entry) => !entry.row.archivedAt);
+    return (await visible(deps, c)).filter(({ row }) => !row.archivedAt).map(({ row }) => row.id);
+  }
+
+  routes.get("/api/search", { action: "home.read" }, async (c) => {
+    const parsed = parseSearchQuery((c.req.query("q") ?? "").slice(0, 2048));
+    const q = parsed.text.toLowerCase().slice(0, 100);
+    const filters = { ...parsed.filters };
+    for (const key of SEARCH_FILTER_KEYS) {
+      const value = c.req.query(key)?.trim().slice(0, 200);
+      if (value && !filters[key]) filters[key] = value;
+    }
+    const empty: SearchResults = { artifacts: [], pages: [], comments: [], content: [] };
+    if (q.length < 2 && !Object.keys(filters).length) return c.json(empty);
+    rateLimitSearch(deps, c.var.caller);
+    const list = (await visible(deps, c)).filter(({ row }) => !row.archivedAt);
     const known = new Map(list.map((entry) => [entry.row.id, entry]));
-    const ids = [...known.keys()];
-    if (ids.length === 0) return c.json({ artifacts: [], pages: [], comments: [], content: [] });
-    const where = (entry: LoadedArtifact) => ({
-      id: entry.row.id,
-      project: entry.project.slug,
-      slug: entry.row.slug,
-      title: entry.row.title,
-    });
+    const ids = await filteredSearchIds(deps, c.var.caller, [...known.keys()], filters);
+    if (ids.length === 0) return c.json(empty);
+    const result = (id: string) => {
+      const { row, project } = known.get(id) as LoadedArtifact;
+      return { id, project: project.slug, slug: row.slug, title: row.title };
+    };
+    const idsSql = searchIds(ids);
     const like = containing(q);
-    const [pageRows, commentRows, content] = await Promise.all([
-      deps.db
-        .select({ artifactId: versions.artifactId, n: versions.n, key: pages.pageKey, title: pages.title })
+    const titleRows = db
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(
+        and(
+          sql`${artifacts.id} = any(${idsSql})`,
+          q.length >= 2
+            ? sql`(${artifacts.title} ilike ${like} or ${artifacts.slug} ilike ${like})`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(artifacts.updatedAt), artifacts.id)
+      .limit(RESULTS);
+    if (q.length < 2) {
+      return c.json({ ...empty, artifacts: (await titleRows).map(({ id }) => result(id)) });
+    }
+    const [titles, pageRows, commentRows, content] = await Promise.all([
+      titleRows,
+      db
+        .select({ artifactId: versions.artifactId, key: pages.pageKey, title: pages.title })
         .from(pages)
         .innerJoin(versions, eq(versions.id, pages.versionId))
         .innerJoin(artifacts, eq(artifacts.id, versions.artifactId))
         .where(
           and(
-            inArray(versions.artifactId, ids),
+            sql`${versions.artifactId} = any(${idsSql})`,
             eq(versions.n, artifacts.latestVersion),
             ilike(pages.title, like),
           ),
         )
         .limit(RESULTS),
-      deps.db
+      db
         .select({
           thread: threads.n,
           pageKey: threads.pageKey,
@@ -106,31 +145,28 @@ export function listRoutes(routes: Routes, deps: Deps) {
         })
         .from(comments)
         .innerJoin(threads, eq(threads.id, comments.threadId))
-        .where(and(inArray(threads.artifactId, ids), ilike(comments.body, like)))
+        .where(and(sql`${threads.artifactId} = any(${idsSql})`, ilike(comments.body, like)))
         .orderBy(desc(comments.createdAt))
         .limit(RESULTS),
       // Words in the work itself, which the title and comment searches above can't see.
       searchHits(deps, { ids, q, limit: RESULTS, offset: 0, sources: CONTENT_SOURCES }),
     ]);
     return c.json({
-      artifacts: list
-        .filter((entry) => entry.row.title.toLowerCase().includes(q) || entry.row.slug.includes(q))
-        .slice(0, RESULTS)
-        .map(where),
+      artifacts: titles.map(({ id }) => result(id)),
       pages: pageRows.map((row) => ({
-        ...where(known.get(row.artifactId) as LoadedArtifact),
+        ...result(row.artifactId),
         pageKey: row.key,
         pageTitle: row.title,
       })),
       comments: commentRows.map((row) => ({
-        ...where(known.get(row.artifactId) as LoadedArtifact),
+        ...result(row.artifactId),
         thread: row.thread,
         pageKey: row.pageKey,
         body: row.body.slice(0, 200),
         author: row.author,
       })),
       content: content.map((hit) => ({
-        ...where(known.get(hit.artifactId) as LoadedArtifact),
+        ...result(hit.artifactId),
         source: hit.source,
         pageKey: hit.page,
         ref: hit.ref,
@@ -364,6 +400,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
       permissions: {
         publish: can(caller, "artifact.publish", resource),
         comment: can(caller, "artifact.comment", resource),
+        guest: caller.kind === "guest" || undefined,
         guestNeedsName: caller.kind === "guest" && guestCommentLink(caller.links, resource.id)?.name === "",
         decide: can(caller, "artifact.decide", resource),
         manage: can(caller, "artifact.manage", resource),

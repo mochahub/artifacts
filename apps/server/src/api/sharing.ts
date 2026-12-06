@@ -21,7 +21,7 @@ import { can, effective } from "../auth/can.ts";
 import { createInvite, findPersonByEmail } from "../auth/invites.ts";
 import { findLiveLink, isLiveLink } from "../auth/links.ts";
 import { randomSecret, sha256 } from "../auth/secrets.ts";
-import { GUEST_COOKIE, isSecureRequest, setSessionCookie } from "../auth/sessions.ts";
+import { GUEST_COOKIE, isSecureRequest, personView, setSessionCookie } from "../auth/sessions.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -125,10 +125,7 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
           .orderBy(asc(people.name));
     return c.json({
       people: added.map(({ person, permission }) => ({
-        id: person.id,
-        name: person.name,
-        email: person.email,
-        role: person.role,
+        ...personView(person),
         permission,
       })),
       teams: granted.map(({ team, permission, viaToken, members }) => ({
@@ -155,10 +152,7 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
           const staff = person.role === "owner" || person.role === "admin";
           const level = effective(person, resource);
           return {
-            id: person.id,
-            name: person.name,
-            email: person.email,
-            role: person.role,
+            ...personView(person),
             level,
             via: person.id === resource.publisherId ? "publisher" : staff ? "role" : "grant",
             sources: staff

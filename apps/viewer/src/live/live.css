@@ -16,7 +16,7 @@
 /* The one piece of viewer chrome on a free-form page: small, solid, out of the page's way. */
 .corner {
   position: fixed;
-  right: calc(env(safe-area-inset-right) + 14px);
+  right: calc(env(safe-area-inset-right) + 14px + var(--right-panel, 0px));
   bottom: calc(env(safe-area-inset-bottom) + 14px);
   width: 44px;
   height: 44px;
@@ -60,7 +60,76 @@
   border-radius: 99px;
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100% - 28px);
   z-index: 40;
+  background: var(--card);
+  border: 1px solid var(--sep);
   color: var(--tx);
+}
+
+/* Contextual actions sit beside the corner button. */
+.page-actions {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 14px + 44px + 10px + var(--right-panel, 0px));
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  display: flex;
+  gap: 8px;
+  z-index: 40;
+}
+.page-actions .btn {
+  min-height: 44px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+/* Instructions and Cancel while picking a comment location. */
+.pick-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 14px;
+  background: #1b1d22;
+  color: #f2f2f4;
+  font-size: 14px;
+  font-weight: 600;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  z-index: 41;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.pick-hint .btn {
+  flex: none;
+  min-height: 44px;
+  background: #2c2f36;
+  color: #f2f2f4;
+}
+/* Which frame of a canvas is in view: a quiet caption, not navigation. */
+.frame-caption {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + 14px);
+  top: calc(env(safe-area-inset-top) + 14px);
+  display: flex;
+  flex-direction: column;
+  max-width: min(60vw, 420px);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--tx);
+  font-size: 13px;
+  z-index: 30;
+  pointer-events: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+.frame-caption b,
+.frame-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frame-caption span {
+  color: var(--tx2);
 }

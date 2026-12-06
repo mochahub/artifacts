@@ -8,4 +8,5 @@ export * from "./librarian.ts";
 export * from "./manifest.ts";
 export * from "./messages.ts";
 export * from "./repo.ts";
+export * from "./search.ts";
 export * from "./theme-css.ts";

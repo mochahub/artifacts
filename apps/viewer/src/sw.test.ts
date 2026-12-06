@@ -120,6 +120,9 @@ describe("what the worker keeps", () => {
     "/api/people/search",
     "/api/artifacts/abc/teams/def",
     "/api/events",
+    "/api/images/abc.webp",
+    "/api/profile",
+    "/api/artifacts/0b9f1e8c-1111-2222-3333-444444444444/link",
     "/api/artifacts/0b9f1e8c-1111-2222-3333-444444444444/access",
     "/api/artifacts/0b9f1e8c-1111-2222-3333-444444444444/data/shared",
     "/api/artifacts/0b9f1e8c-1111-2222-3333-444444444444/data-export",
@@ -129,6 +132,25 @@ describe("what the worker keeps", () => {
     const worker = load();
     expect(await worker.handles(path)).toBe(false);
     expect(worker.kept).toEqual([]);
+  });
+
+  test("lets fresh-only polls reach the network without the offline fallback", async () => {
+    const worker = load();
+    const request = new Request(`${ORIGIN}/api/artifacts/by-slug/camerabuddy/roadmap`, { cache: "no-cache" });
+    expect(await worker.request(request)).toBeUndefined();
+  });
+
+  test("still handles document reloads for offline reading", async () => {
+    const worker = load();
+    const request = {
+      url: `${ORIGIN}/camerabuddy/roadmap/plan`,
+      method: "GET",
+      mode: "navigate",
+      cache: "no-cache",
+      headers: new Headers(),
+    };
+    const answer = await worker.request(request as Request);
+    expect(answer?.ok).toBe(true);
   });
 
   test.each([

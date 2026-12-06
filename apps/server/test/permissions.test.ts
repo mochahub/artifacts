@@ -68,7 +68,9 @@ const person = (id: string, role: "owner" | "admin" | "member" | "reviewer" | "o
 const guest = (permission: "view" | "comment", active: boolean): Caller => ({
   kind: "guest",
   guestId: "g",
-  links: [{ artifactId: ARTIFACT, shareLinkId: "l", permission, name: "Guest", active }],
+  links: [
+    { artifactId: ARTIFACT, shareLinkId: "l", permission, name: "Guest", active, artifactDeleted: false },
+  ],
 });
 const orgToken = (projectIds: string[] | null, scopes = ALL_SCOPES, tokenId = "t"): Caller => ({
   kind: "orgToken",
@@ -432,6 +434,8 @@ function expected(
       return anyPerson;
     case "account.manage":
       return anyPerson && !name.startsWith("cliToken");
+    case "profile.manage":
+      return GUESTS_OK.includes(name) || (anyPerson && !name.startsWith("cliToken"));
     case "deleted.read":
       return anyPerson && !readOnly; // A token needs manage: agents can undelete, so they must find what they deleted.
     case "brand.propose":

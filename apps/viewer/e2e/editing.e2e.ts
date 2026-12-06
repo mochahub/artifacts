@@ -291,7 +291,7 @@ test("@smoke Edit loads the editor chunk on tap; typing, modes, a suggestion acc
   // Save version, from the keyboard on a desktop and the menu on a phone.
   if (info.project.name === "desktop") await page.keyboard.press("ControlOrMeta+s");
   else {
-    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("banner").getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: /Save version/ }).click();
   }
   await page.getByRole("textbox", { name: "Name this version" }).fill("Q3 pricing folded in");

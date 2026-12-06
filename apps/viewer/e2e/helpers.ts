@@ -79,9 +79,19 @@ export async function join(page: Page, browser: Browser, email: string, name: st
   return { context, page: other };
 }
 
-/** The canvas's page capsule, which names the frame or page on screen and then where it sits. */
+/** The canvas caption identifies the focused frame. */
 export const here = (page: Page, title: string) =>
-  page.getByRole("button", { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `) });
+  page.locator(".frame-caption").getByText(title, { exact: true });
+
+export async function openMore(page: Page) {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  return page.getByRole("dialog");
+}
+
+export async function chooseMore(page: Page, name: string | RegExp) {
+  const sheet = await openMore(page);
+  await sheet.getByRole("button", { name, exact: true }).click();
+}
 
 /** The canvas transform, which the engine mirrors onto the world as numbers. */
 export const transform = (page: Page) =>

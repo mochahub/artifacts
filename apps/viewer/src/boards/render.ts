@@ -7,7 +7,7 @@ import { connectorPath, type Point, poseBounds, type Scene, worldPose } from "./
  * Text goes in as text nodes, never HTML. Colours are the object's content, whatever the viewer theme.
  */
 
-export type AuthorInfo = { name: string; kind: "person" | "agent" | "source" };
+export type AuthorInfo = { name: string; kind: "person" | "agent" | "source"; pictureUrl?: string };
 export type Look = {
   assetUrl(hash: string): string;
   renderUrl(hash: string): string;
@@ -276,6 +276,17 @@ export function objectElement(scene: Scene, object: BoardObject, look: Look): HT
       else {
         const dot = document.createElement("i");
         dot.textContent = initials(who.name);
+        if (who.pictureUrl) {
+          const picture = document.createElement("img");
+          picture.className = "identity-photo";
+          picture.alt = "";
+          picture.onload = () => {
+            dot.firstChild?.remove();
+          };
+          picture.onerror = () => picture.remove();
+          picture.src = who.pictureUrl;
+          dot.append(picture);
+        }
         tag.append(dot, who.name.split(/\s+/)[0] ?? who.name);
       }
       el.append(tag);
