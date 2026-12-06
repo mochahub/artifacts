@@ -27,7 +27,7 @@ export function viewerHeaders(env: Env, bucket: string): MiddlewareHandler {
     if (c.req.path.startsWith("/api/") && !c.res.headers.has("Cache-Control")) {
       c.header("Cache-Control", "no-store");
     }
-    c.header("Content-Security-Policy", csp);
+    if (!c.res.headers.has("Content-Security-Policy")) c.header("Content-Security-Policy", csp);
     c.header("Strict-Transport-Security", "max-age=31536000");
     c.header("X-Frame-Options", "DENY");
     c.header("Cross-Origin-Opener-Policy", "same-origin");

@@ -346,6 +346,7 @@ export type BoardSuggestion = z.infer<typeof BoardSuggestion>;
 export const BoardPresence = z.strictObject({
   kind: z.enum(["person", "agent"]),
   name: z.string(),
+  pictureUrl: z.string().optional(),
   for: z.string().nullable(),
   mode: EditMode.nullable(),
   objects: z.array(BoardObjectId).max(50),
@@ -474,6 +475,7 @@ export const BoardAwarenessState = z.strictObject({
   user: z.strictObject({
     author: z.string(),
     name: z.string(),
+    pictureUrl: z.string().optional(),
     kind: z.enum(["person", "agent"]),
     color: z.string(),
   }),

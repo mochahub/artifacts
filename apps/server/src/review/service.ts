@@ -25,14 +25,16 @@ import {
   decisions,
   frames,
   guestLinks,
+  guests,
   pages,
+  people,
   threads,
   versions,
 } from "../db/schema.ts";
 import { enqueueComment } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
-import { blobKey, cropKey } from "../layout.ts";
+import { blobKey, cropKey, identityImageUrl } from "../layout.ts";
 import { audienceOf } from "../library/audience.ts";
 import { notifyReply } from "../push/notify.ts";
 import { cropAround } from "./crop.ts";
@@ -93,14 +95,25 @@ async function authorOf(
   throw new ApiError("forbidden", "You can't comment.");
 }
 
-const authorView = (row: { authorGuestId: string | null; authorName: string; agent?: string | null }) => ({
+const authorView = (
+  row: { authorGuestId: string | null; authorName: string; agent?: string | null },
+  pictureUrl?: string,
+) => ({
+  ...(!row.agent && pictureUrl && { pictureUrl }),
   name: row.agent ? agentLabel(row.authorName, row.agent) : row.authorName,
   kind: row.agent ? ("agent" as const) : row.authorGuestId ? ("guest" as const) : ("person" as const),
 });
 
-export const commentView = (row: CommentRow): Comment => ({
+export const callerPicture = (caller: Caller) =>
+  caller.kind === "person"
+    ? caller.person.pictureUrl
+    : caller.kind === "guest"
+      ? caller.pictureUrl
+      : undefined;
+
+export const commentView = (row: CommentRow, pictureUrl?: string): Comment => ({
   id: row.id,
-  author: authorView(row),
+  author: authorView(row, pictureUrl),
   agent: row.agent ? agentLabel(row.authorName, row.agent) : null,
   body: row.body,
   version: row.version,
@@ -118,8 +131,14 @@ export function createReview(deps: Deps) {
   async function threadViews(rows: ThreadRow[]): Promise<Thread[]> {
     if (rows.length === 0) return [];
     const commentRows = await db
-      .select()
+      .select({
+        comment: comments,
+        personPicture: people.pictureVersion,
+        guestPicture: guests.pictureVersion,
+      })
       .from(comments)
+      .leftJoin(people, and(eq(comments.authorPersonId, people.id), isNull(people.removedAt)))
+      .leftJoin(guests, eq(comments.authorGuestId, guests.id))
       .where(
         inArray(
           comments.threadId,
@@ -129,7 +148,11 @@ export function createReview(deps: Deps) {
       .orderBy(asc(comments.createdAt), asc(comments.id));
     return Promise.all(
       rows.map(async (row) => {
-        const own = commentRows.filter((comment) => comment.threadId === row.id);
+        const own = commentRows
+          .filter(({ comment }) => comment.threadId === row.id)
+          .map(({ comment, personPicture, guestPicture }) =>
+            commentView(comment, identityImageUrl(personPicture ?? guestPicture)),
+          );
         return {
           id: row.id,
           n: row.n,
@@ -143,9 +166,9 @@ export function createReview(deps: Deps) {
           createdVersion: row.createdVersion,
           fixedVersion: row.fixedVersion,
           // Threads don't store an agent; the comment that opened one does.
-          author: authorView(own[0] ?? row),
+          author: own[0]?.author ?? authorView(row),
           crop: row.cropKey ? await bucket.presignGet(row.cropKey) : null,
-          comments: own.map(commentView),
+          comments: own,
           createdAt: row.createdAt.toISOString(),
           resolvedAt: row.resolvedAt?.toISOString() ?? null,
         };
@@ -412,7 +435,7 @@ export function createReview(deps: Deps) {
       body: comment.body,
       actor: author.agent ? null : comment.authorPersonId,
     });
-    return commentView(comment);
+    return commentView(comment, callerPicture(caller));
   }
 
   async function setResolved(asker: Asker<Person>, thread: ThreadRow, resolved: boolean) {

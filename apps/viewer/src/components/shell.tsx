@@ -6,6 +6,7 @@ import { initials } from "../format.ts";
 import { artifactHref, projectHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
+import { OrgLogo } from "./identity-image.tsx";
 
 import { SpaceTree } from "./space-tree.tsx";
 import { starred } from "./starred.ts";
@@ -27,7 +28,7 @@ export function Shell({ children, wide }: { children: ComponentChildren; wide?: 
     <div class="app">
       <nav class="rail" aria-label="Main">
         <div class="brand">
-          <span class="logo" />
+          <OrgLogo />
           {meta.value?.orgName}
         </div>
         {TABS.filter(({ href }) => href !== "/projects").map(({ href, label, Icon }) => (

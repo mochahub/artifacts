@@ -101,6 +101,7 @@ export const Meta = z.object({
   version: z.string(),
   minCliVersion: z.string(),
   orgName: z.string().nullable(),
+  logoUrl: z.string().optional(),
   homeDomain: z.string().nullable(),
   publicUrl: z.string(),
   contentUrl: z.string().nullable(),
@@ -110,7 +111,13 @@ export const Meta = z.object({
 });
 export type Meta = z.infer<typeof Meta>;
 
-export const Person = z.object({ id: Id, name: z.string(), email: z.string(), role: Role });
+export const Person = z.object({
+  id: Id,
+  name: z.string(),
+  email: z.string(),
+  role: Role,
+  pictureUrl: z.string().optional(),
+});
 export type Person = z.infer<typeof Person>;
 
 export const SetupRequest = z.object({
@@ -131,6 +138,14 @@ export const RecoverResponse = z.object({ resetUrl: z.string() });
 export type RecoverResponse = z.infer<typeof RecoverResponse>;
 
 // Sign-in and account
+export const Profile = z.object({
+  name: z.string(),
+  email: z.string().nullable(),
+  pictureUrl: z.string().optional(),
+});
+export type Profile = z.infer<typeof Profile>;
+export const ImageChange = z.object({ url: z.string().nullable() });
+export type ImageChange = z.infer<typeof ImageChange>;
 export const PasswordSignIn = z.object({ email: Email, password: z.string() });
 export const PersonResponse = z.object({ person: Person });
 export type PersonResponse = z.infer<typeof PersonResponse>;
@@ -399,6 +414,7 @@ export const Artifact = ArtifactCard.extend({
     publish: z.boolean().optional(),
     comment: z.boolean(),
     guestNeedsName: z.boolean().optional(),
+    guest: z.boolean().optional(),
     /** Approve, request changes or resolve: people only, and not on access a token granted. Absent from older servers. */
     decide: z.boolean().optional(),
     manage: z.boolean(),
@@ -467,7 +483,7 @@ export type TeamList = z.infer<typeof TeamList>;
 export const TeamDetail = z.object({
   team: Team,
   /** Empty for a token: this is the people directory, and that's for browsers (04). */
-  members: z.array(z.object({ id: Id, name: z.string(), email: z.string(), role: TeamRole, orgRole: Role })),
+  members: z.array(Person.omit({ role: true }).extend({ role: TeamRole, orgRole: Role })),
   /** Only what the caller can see. */
   shared: z.array(
     z.object({ id: Id, project: z.string(), slug: z.string(), title: z.string(), level: Permission }),
@@ -476,7 +492,7 @@ export const TeamDetail = z.object({
 });
 export type TeamDetail = z.infer<typeof TeamDetail>;
 export const PeopleSearch = z.object({
-  people: z.array(z.object({ id: Id, name: z.string(), email: z.string(), role: Role })),
+  people: z.array(Person),
 });
 export type PeopleSearch = z.infer<typeof PeopleSearch>;
 
@@ -491,7 +507,7 @@ export const RestrictProject = z.object({
   revokeLinks: z.boolean().optional(),
 });
 /** `email` is left out for a token: addresses are the directory, and that's for browsers (04). */
-const ProjectAccessRow = z.object({ id: Id, name: z.string(), email: z.string().optional(), role: Role });
+const ProjectAccessRow = Person.extend({ email: z.string().optional() });
 export const ProjectAccessList = z.object({
   project: z.object({ slug: z.string(), name: z.string(), restricted: z.boolean() }),
   people: z.array(ProjectAccessRow.extend({ permission: ProjectPermission, capped: z.boolean() })),
@@ -756,7 +772,11 @@ const Body = z
   .string()
   .max(COMMENT_MAX)
   .refine((value) => value.trim().length > 0, "write something");
-const CommentAuthor = z.object({ name: z.string(), kind: z.enum(["person", "guest", "agent"]) });
+const CommentAuthor = z.object({
+  name: z.string(),
+  kind: z.enum(["person", "guest", "agent"]),
+  pictureUrl: z.string().optional(),
+});
 
 export const Comment = z.object({
   id: Id,
@@ -1189,6 +1209,7 @@ export const ActivityItem = z.object({
   id: Id,
   kind: ActivityKind,
   actor: z.string(),
+  pictureUrl: z.string().optional(),
   agent: z.string().nullable(),
   artifact: z.object({ title: z.string(), slug: z.string(), project: z.string() }).nullable(),
   payload: z.record(z.string(), z.unknown()),

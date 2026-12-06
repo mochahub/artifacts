@@ -33,6 +33,7 @@ import { etagJson } from "../http/etag.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
 import { purgeArtifact, purgeVersion } from "../jobs/purge.ts";
+import { identityImageUrl } from "../layout.ts";
 import { reanchorThreads } from "../review/reanchor.ts";
 import { createComparer } from "../versions/compare.ts";
 import { writeContent } from "../versions/content.ts";
@@ -463,7 +464,8 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       .select({
         row: activity,
         actor: people.name,
-        guest: guests.id,
+        personPicture: people.pictureVersion,
+        guestPicture: guests.pictureVersion,
         title: artifacts.title,
         slug: artifacts.slug,
         project: projects.slug,
@@ -515,7 +517,8 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       if (visible.length === 50) break;
     }
     return etagJson(c, {
-      items: visible.map(({ row, actor, title, slug, project }) => ({
+      items: visible.map(({ row, actor, title, slug, project, personPicture, guestPicture }) => ({
+        pictureUrl: row.agent ? undefined : identityImageUrl(personPicture ?? guestPicture),
         id: row.id,
         kind: row.kind,
         actor: (row.agent && actor ? agentLabel(actor, row.agent) : (row.agent ?? actor)) ?? "A guest",

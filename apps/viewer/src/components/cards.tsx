@@ -2,6 +2,7 @@ import type { ArtifactCard } from "@artifacts/schema";
 import { Check, Pencil } from "lucide-preact";
 import { agentShort, ago, plural } from "../format.ts";
 import { artifactHref, renderUrl } from "../paths.ts";
+import { IdentityPhoto } from "./identity-image.tsx";
 import { TypeIcon } from "./type-icon.tsx";
 
 /** An agent edits in blue pencil. It isn't a person, so it gets no initial, and no sparkle. */
@@ -12,9 +13,36 @@ export const AgentMark = () => (
 );
 
 /** A person's initial, in yellow when it's you. */
-export const Avatar = ({ name, you }: { name: string; you?: boolean }) => (
-  <span class={`av${you ? " you" : ""}`}>{name[0]}</span>
-);
+export function Avatar({
+  name,
+  you,
+  pictureUrl,
+  href,
+  label,
+}: {
+  name: string;
+  you?: boolean;
+  pictureUrl?: string;
+  href?: string;
+  label?: string;
+}) {
+  const className = `av${you ? " you" : ""}`;
+  const face = (
+    <>
+      {name[0]}
+      <IdentityPhoto url={pictureUrl} />
+    </>
+  );
+  return href ? (
+    <a class={className} href={href} aria-label={label}>
+      {face}
+    </a>
+  ) : (
+    <span class={className} aria-hidden="true">
+      {face}
+    </span>
+  );
+}
 
 export function Byline({ card }: { card: ArtifactCard }) {
   if (card.latestVersion === 0) return null;

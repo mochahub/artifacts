@@ -105,6 +105,7 @@ type Conn = {
   id: string;
   personId: string;
   name: string;
+  pictureUrl?: string;
   author: string;
   mode: EditMode;
   block: string | null;
@@ -804,6 +805,7 @@ export class DocHub {
       id: ws.data.id,
       personId: caller.person.id,
       name: caller.person.name,
+      pictureUrl: caller.person.pictureUrl,
       author: "",
       mode: "write",
       block: null,
@@ -1261,7 +1263,13 @@ export class DocHub {
           state: {
             ...board.data,
             mode: conn.mode,
-            user: { author: conn.author, name: conn.name, kind: "person", color },
+            user: {
+              author: conn.author,
+              name: conn.name,
+              kind: "person",
+              color,
+              pictureUrl: conn.pictureUrl,
+            },
           },
         });
         conn.objects = objects;
@@ -1275,7 +1283,7 @@ export class DocHub {
         state: {
           ...parsed.data,
           mode: conn.mode,
-          user: { author: conn.author, name: conn.name, kind: "person", color },
+          user: { author: conn.author, name: conn.name, kind: "person", color, pictureUrl: conn.pictureUrl },
         },
       });
       conn.block = parsed.data.block;

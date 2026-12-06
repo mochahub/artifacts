@@ -432,6 +432,8 @@ function expected(
       return anyPerson;
     case "account.manage":
       return anyPerson && !name.startsWith("cliToken");
+    case "profile.manage":
+      return GUESTS_OK.includes(name) || (anyPerson && !name.startsWith("cliToken"));
     case "deleted.read":
       return anyPerson && !readOnly; // A token needs manage: agents can undelete, so they must find what they deleted.
     case "brand.propose":

@@ -55,6 +55,13 @@ export function apiGuards(deps: Deps): MiddlewareHandler<ApiVars> {
     }
     if (path === "/api/health" || path === "/api/meta") return next();
 
+    // These URLs identify immutable images. A public cache must never see a session cookie on them.
+    if ((c.req.method === "GET" || c.req.method === "HEAD") && path.startsWith("/api/images/")) {
+      c.set("org", org);
+      c.set("caller", { kind: "anonymous" });
+      return next();
+    }
+
     // Only a Bearer token skips this, since it is the only header resolveCaller uses in place of cookies.
     const bearer = c.req.header("authorization")?.startsWith("Bearer ");
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && !bearer) {

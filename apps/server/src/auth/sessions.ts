@@ -5,6 +5,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import type { Db } from "../db/index.ts";
 import { identities, passkeys, passwords, type people, sessions, tokens } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
+import { identityImageUrl } from "../layout.ts";
 import { newApiToken, randomSecret, sha256 } from "./secrets.ts";
 
 export const SESSION_COOKIE = "art_session";
@@ -75,6 +76,7 @@ export const personView = (row: typeof people.$inferSelect) => ({
   name: row.name,
   email: row.email,
   role: row.role,
+  ...(row.pictureVersion && { pictureUrl: identityImageUrl(row.pictureVersion) }),
 });
 
 /** A sign-in proved again just now: what "recent" means for the actions that ask for it (04). */

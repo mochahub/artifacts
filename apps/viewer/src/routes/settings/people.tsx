@@ -97,7 +97,7 @@ export function People() {
               selected.value = row;
             }}
           >
-            <Avatar name={row.name} you={row.id === me.value?.id} />
+            <Avatar pictureUrl={row.pictureUrl} name={row.name} you={row.id === me.value?.id} />
             <div class="grow">
               <div class="tt">{row.name}</div>
               <div class="ss">

@@ -36,7 +36,11 @@ export function authorLookup(authors: Author[]) {
   return (key: string): AuthorInfo | null => {
     const author = byKey.get(key);
     return author
-      ? { name: author.kind === "agent" ? (author.agent ?? author.name) : author.name, kind: author.kind }
+      ? {
+          name: author.kind === "agent" ? (author.agent ?? author.name) : author.name,
+          kind: author.kind,
+          pictureUrl: author.pictureUrl,
+        }
       : null;
   };
 }

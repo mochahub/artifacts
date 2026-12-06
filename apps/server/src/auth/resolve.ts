@@ -7,6 +7,7 @@ import { guestLinks, guests, oauthGrants, people, sessions, shareLinks, tokens }
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { MCP_PATH, requestOrigin } from "../http/origins.ts";
+import { identityImageUrl } from "../layout.ts";
 import type { Caller, GuestLink } from "./caller.ts";
 import { isLiveLink } from "./links.ts";
 import { sha256 } from "./secrets.ts";
@@ -106,7 +107,8 @@ async function byGuest(deps: Deps, org: OrgRow, secret: string): Promise<Caller 
     .from(guests)
     .where(and(eq(guests.orgId, org.id), eq(guests.tokenHash, sha256(secret))))
     .limit(1);
-  return guest ? guestCaller(deps, org, guest.id) : null;
+  if (!guest) return null;
+  return { ...(await guestCaller(deps, org, guest.id)), pictureUrl: identityImageUrl(guest.pictureVersion) };
 }
 
 /** A guest's current links. The content port calls this too, to re-check an open frame (04). */

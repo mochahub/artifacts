@@ -17,6 +17,7 @@ const CALLER_KINDS = {
   "librarian.logs": SESSION,
   "account.read": PEOPLE,
   "account.manage": SESSION,
+  "profile.manage": ["person", "guest"],
   "home.read": MEMBERS,
   "project.list": MEMBERS,
   "project.read": MEMBERS,
@@ -484,6 +485,8 @@ function canOnOrg(caller: Caller, action: Action): boolean {
       return person !== null;
     case "account.manage":
       return session;
+    case "profile.manage":
+      return session || (caller.kind === "guest" && caller.links.some((link) => link.active));
     case "deleted.read":
       return session || (caller.kind === "cliToken" && caller.scopes.includes("manage"));
     case "home.read":

@@ -212,7 +212,7 @@ export function BoardEditor({
   const sheet = useSignal<null | "more" | "save" | "delegate" | "modes" | "outline">(null);
   const notice = useSignal<string | null>(null);
   const error = useSignal<string | null>(null);
-  const others = useSignal<{ name: string; kind: string }[]>([]);
+  const others = useSignal<{ name: string; kind: string; pictureUrl?: string }[]>([]);
   const authors = useSignal<Author[]>(initialAuthors);
   const suggestions = useSignal<BoardSuggestion[]>([]);
   const previews = useSignal<Map<string, BoardSuggestionPreview>>(new Map());
@@ -232,6 +232,7 @@ export function BoardEditor({
             key: hello.value.author,
             kind: "person" as const,
             name: me.value?.name ?? "You",
+            pictureUrl: me.value?.pictureUrl,
             agent: null,
             for: null,
             sources: [],
@@ -978,9 +979,9 @@ export function BoardEditor({
       }),
     ];
     const onPeople = () => {
-      const list: { name: string; kind: string }[] = [];
+      const list: { name: string; kind: string; pictureUrl?: string }[] = [];
       people.getStates().forEach((value, client) => {
-        const user = (value as { user?: { name: string; kind: string } }).user;
+        const user = (value as { user?: { name: string; kind: string; pictureUrl?: string } }).user;
         if (client !== ydoc.clientID && user) list.push(user);
       });
       others.value = list;
@@ -1359,7 +1360,7 @@ export function BoardEditor({
         <span class="grow" />
         <ul class="who ed-who" aria-label="Who is here">
           <li>
-            <Avatar name={me.value?.name ?? "You"} you />
+            <Avatar pictureUrl={me.value?.pictureUrl} name={me.value?.name ?? "You"} you />
             <span class="sr">You</span>
           </li>
           {others.value.map((user, index) => (
@@ -1369,7 +1370,7 @@ export function BoardEditor({
                   <Pencil />
                 </span>
               ) : (
-                <Avatar name={user.name} />
+                <Avatar pictureUrl={user.pictureUrl} name={user.name} />
               )}
               <span class="sr">{user.name}</span>
             </li>

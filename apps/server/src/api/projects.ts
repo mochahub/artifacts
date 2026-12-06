@@ -23,6 +23,7 @@ import { ApiError } from "../http/errors.ts";
 import { isUuid } from "../http/params.ts";
 import { projectParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
+import { identityImageUrl } from "../layout.ts";
 
 /** Enough names to recognise who a restriction shuts out, without listing the organization. */
 const NAMES_SHOWN = 5;
@@ -166,6 +167,7 @@ export function projectRoutes(routes: Routes, deps: Deps) {
       const rowFor = (person: typeof people.$inferSelect) => ({
         id: person.id,
         name: person.name,
+        pictureUrl: identityImageUrl(person.pictureVersion),
         ...(directory ? { email: person.email } : {}),
         role: person.role,
       });
