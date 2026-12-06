@@ -76,8 +76,15 @@ const server = Bun.serve({
     if (!inside(resolve(realRoot, path)) || !(await file.exists()) || !inside(realpathSync(file.name))) {
       return new Response("missing", { status: 404 });
     }
-    const type = job.types[path.slice(path.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
-    return new Response(file, { headers: { "Content-Type": type } });
+    const listed = Object.hasOwn(job.coverFiles ?? {}, path) ? job.coverFiles[path] : undefined;
+    const type =
+      listed ?? job.types[path.slice(path.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
+    const headers = { "Content-Type": type };
+    if (request.headers.has("x-artifacts-cover")) {
+      headers["Content-Security-Policy"] =
+        "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'";
+    }
+    return new Response(file, { headers });
   },
 });
 const origin = `http://127.0.0.1:${server.port}`;
@@ -449,28 +456,79 @@ async function convertImages(images) {
   return converted;
 }
 
+async function prototypeCovers(browser, problems) {
+  const covers = {};
+  const { width, height, maxBytes } = job.coverViewport;
+  for (const { key, src } of job.prototypes) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 1,
+      reducedMotion: "reduce",
+      serviceWorkers: "block",
+      extraHTTPHeaders: { "x-artifacts-cover": "1" },
+    });
+    try {
+      await context.routeWebSocket("**/*", (socket) => socket.close());
+      await context.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        const path = decodeURIComponent(url.pathname).slice(1);
+        if (
+          url.origin === origin &&
+          (Object.hasOwn(job.coverFiles, path) || (job.backend && /(?:^|\/)api\//.test(path)))
+        )
+          return route.continue();
+        return route.abort();
+      });
+      const page = await context.newPage();
+      await page.addInitScript(determinism(job.fixtures, key, NOW));
+      const url = `${origin}/${src.split("/").map(encodeURIComponent).join("/")}`;
+      const loaded = await page.goto(url, { waitUntil: "load", timeout: 8000 });
+      if (!loaded?.ok()) throw new Error("The page did not load.");
+      const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
+      const hash = await webp(png, job.out);
+      if (Bun.file(join(job.out, `${hash}.webp`)).size > maxBytes) throw new Error("The cover is too big.");
+      covers[key] = { hash, width, height };
+    } catch {
+      problems.push({
+        rule: "prototype/cover",
+        severity: "warning",
+        message: `Couldn't capture the cover for ${key}.`,
+      });
+    } finally {
+      await context.close();
+    }
+  }
+  return covers;
+}
+
 const browser = await webkit.launch();
 try {
   const problems = [];
-  const boards = [];
-  for (const board of job.boards) {
-    pagesByPath.set(board.shell, boardPage(board));
-    boards.push({
-      key: board.key,
-      pageKey: board.pageKey,
-      frames: await renderBoard(browser, board, problems),
-    });
+  const covers = await prototypeCovers(browser, problems);
+  if (job.coverOnly) {
+    writeFileSync(join(job.out, "result.json"), JSON.stringify({ covers, problems }));
+  } else {
+    const boards = [];
+    for (const board of job.boards) {
+      pagesByPath.set(board.shell, boardPage(board));
+      boards.push({
+        key: board.key,
+        pageKey: board.pageKey,
+        frames: await renderBoard(browser, board, problems),
+      });
+    }
+    const all = boards.flatMap((board) => board.frames);
+    const result = {
+      boards,
+      covers,
+      problems,
+      mermaid: await renderMermaid(browser, job.mermaid),
+      images: await convertImages(job.images),
+      og: await ogImage(browser, all),
+    };
+    await contactSheet(browser, all);
+    writeFileSync(join(job.out, "result.json"), JSON.stringify(result));
   }
-  const all = boards.flatMap((board) => board.frames);
-  const result = {
-    boards,
-    problems,
-    mermaid: await renderMermaid(browser, job.mermaid),
-    images: await convertImages(job.images),
-    og: await ogImage(browser, all),
-  };
-  await contactSheet(browser, all);
-  writeFileSync(join(job.out, "result.json"), JSON.stringify(result));
 } finally {
   await browser.close();
   sandbox.kill();

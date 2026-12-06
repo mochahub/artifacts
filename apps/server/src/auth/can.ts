@@ -27,6 +27,7 @@ const CALLER_KINDS = {
   "thread.resolve": SESSION,
   "artifact.decide": SESSION,
   "artifact.publish": MEMBERS,
+  "artifact.cover": MEMBERS,
   "artifact.manage": PEOPLE,
   "artifact.share": PEOPLE,
   "artifact.archive": PEOPLE,
@@ -376,6 +377,8 @@ function canOnArtifact(caller: Caller, action: Action, artifact: ArtifactResourc
       );
     case "artifact.publish":
       return writable && mayPublish(caller, artifact);
+    case "artifact.cover":
+      return writable && (mayPublish(caller, artifact) || mayEdit(caller, artifact));
     case "artifact.edit":
       return writable && mayEdit(caller, artifact);
     case "artifact.accept":

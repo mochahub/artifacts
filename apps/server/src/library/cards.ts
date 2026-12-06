@@ -3,6 +3,7 @@ import {
   agentLabel,
   type LibraryCard,
   type LibraryMatch,
+  type PageMeta,
   SUMMARY_MAX,
 } from "@artifacts/schema";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -194,7 +195,7 @@ export async function buildCards(
     ...new Set(list.filter(({ row }) => row.latestVersion === 0).map(({ row }) => row.publisherId)),
   ];
 
-  const [versionRows, decisionRows, threadRows, viewRows, pageCounts, draftPublishers] = await Promise.all([
+  const [versionRows, decisionRows, threadRows, viewRows, draftPublishers] = await Promise.all([
     db
       .select({
         id: versions.id,
@@ -203,6 +204,7 @@ export async function buildCards(
         agent: versions.agent,
         publishedAt: versions.publishedAt,
         publisher: people.name,
+        summary: versions.summary,
       })
       .from(versions)
       .innerJoin(people, eq(people.id, versions.publishedBy))
@@ -238,12 +240,6 @@ export async function buildCards(
             .from(guestViews)
             .where(and(eq(guestViews.guestId, who.guest), inArray(guestViews.artifactId, ids)))
         : Promise.resolve([]),
-    db
-      .select({ versionId: pages.versionId, count: sql<number>`count(*)::int` })
-      .from(pages)
-      .innerJoin(versions, eq(versions.id, pages.versionId))
-      .where(inArray(versions.artifactId, ids))
-      .groupBy(pages.versionId),
     draftIds.length
       ? db.select({ id: people.id, name: people.name }).from(people).where(inArray(people.id, draftIds))
       : [],
@@ -253,28 +249,41 @@ export async function buildCards(
   for (const version of versionRows) {
     latestByArtifact.set(version.artifactId, [...(latestByArtifact.get(version.artifactId) ?? []), version]);
   }
-  const heads = list.flatMap(({ row }) => latestByArtifact.get(row.id)?.slice(0, 2) ?? []);
-  const frameRows = heads.length
-    ? await db
-        .select({
-          versionId: frames.versionId,
-          pageKey: frames.pageKey,
-          frameKey: frames.frameKey,
-          contentHash: frames.contentHash,
-          renders: frames.renders,
-          y: frames.y,
-          x: frames.x,
-          w: frames.w,
-          h: frames.h,
-        })
-        .from(frames)
-        .where(
-          inArray(
-            frames.versionId,
-            heads.map((version) => version.id),
-          ),
-        )
-    : [];
+  const heads = [...latestByArtifact.values()].flatMap((recent) => recent.slice(0, 2).map(({ id }) => id));
+  const latestIds = [...latestByArtifact.values()].flatMap(([latest]) => (latest ? [latest.id] : []));
+  const [frameRows, pageRows, boardCovers] = heads.length
+    ? await Promise.all([
+        db
+          .select({
+            versionId: frames.versionId,
+            pageKey: frames.pageKey,
+            frameKey: frames.frameKey,
+            contentHash: frames.contentHash,
+            renders: frames.renders,
+            y: frames.y,
+            x: frames.x,
+            w: frames.w,
+            h: frames.h,
+          })
+          .from(frames)
+          .where(inArray(frames.versionId, heads)),
+        db
+          .select({
+            versionId: pages.versionId,
+            key: pages.pageKey,
+            cover: sql<PageMeta["cover"]>`${pages.meta}->'cover'`,
+            items: sql<PageMeta["items"]>`${pages.meta}->'items'`,
+          })
+          .from(pages)
+          .where(inArray(pages.versionId, latestIds))
+          .orderBy(pages.position, pages.pageKey),
+        // An unpublished draft's capture must never appear on a card.
+        db
+          .select({ versionId: boardVersions.versionId, renders: boardVersions.renders })
+          .from(boardVersions)
+          .where(inArray(boardVersions.versionId, latestIds)),
+      ])
+    : [[], [], []];
 
   const replies = new Map<string, number>();
   const mine = threadRows.filter(
@@ -308,19 +317,12 @@ export async function buildCards(
     }
   }
 
-  // Only immutable checkpoint captures can supply a native board cover. A draft capture must never
-  // reveal unpublished objects on the library or wiki cards.
-  const boardCovers = heads.length
-    ? await db
-        .select({ versionId: boardVersions.versionId, renders: boardVersions.renders })
-        .from(boardVersions)
-        .where(
-          inArray(
-            boardVersions.versionId,
-            heads.map((head) => head.id),
-          ),
-        )
-    : [];
+  const pagesByVersion = new Map<string, typeof pageRows>();
+  for (const page of pageRows) {
+    const own = pagesByVersion.get(page.versionId) ?? [];
+    own.push(page);
+    pagesByVersion.set(page.versionId, own);
+  }
 
   return list.flatMap(({ row, project }) => {
     const [latest, previous] = latestByArtifact.get(row.id) ?? [];
@@ -367,8 +369,26 @@ export async function buildCards(
     const changedFrames = previous
       ? changes(frameHashes(framesOf(previous.id)), frameHashes(own)).changed.length
       : 0;
+    const ownPages = pagesByVersion.get(latest.id) ?? [];
+    const sortedFrames = [...own].sort((a, b) => a.y - b.y || a.x - b.x);
+    const image = ({ hash, width, height }: { hash: string; width?: number; height?: number }) => ({
+      renderHash: hash,
+      w: width,
+      h: height,
+    });
+    const frameImage = (frame: (typeof own)[number]) =>
+      image({ hash: frame.renders.thumb, width: frame.w, height: frame.h });
     const thumbnail = boardCovers.find((board) => board.versionId === latest.id)?.renders?.thumbnail;
-    const first = [...own].sort((a, b) => a.y - b.y || a.x - b.x)[0];
+    let cover: ArtifactCard["cover"] | undefined = thumbnail ? image(thumbnail) : undefined;
+    for (const page of ownPages) {
+      if (cover) break;
+      const frame = sortedFrames.find((entry) => entry.pageKey === page.key);
+      const galleryImage = page.items?.find((item) => item.type?.startsWith("image/"));
+      if (page.cover) cover = image(page.cover);
+      else if (frame) cover = frameImage(frame);
+      else if (galleryImage) cover = image(galleryImage);
+    }
+    if (!cover && sortedFrames[0]) cover = frameImage(sortedFrames[0]);
     return [
       {
         id: row.id,
@@ -378,12 +398,8 @@ export async function buildCards(
         type: row.type,
         properties: row.properties,
         folderId: row.folderId,
-        cover: thumbnail
-          ? { renderHash: thumbnail.hash, w: thumbnail.width, h: thumbnail.height }
-          : first
-            ? { renderHash: first.renders.thumb, w: first.w, h: first.h }
-            : { title: row.title },
-        pageCount: pageCounts.find((entry) => entry.versionId === latest.id)?.count ?? 0,
+        cover: cover ?? { title: row.title, ...(latest.summary ? { summary: latest.summary } : {}) },
+        pageCount: ownPages.length,
         latestVersion: latest.n,
         status,
         counts: {

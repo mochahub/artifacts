@@ -137,6 +137,7 @@ a server-owned `native: 1` canvas may have an empty rendered-board list.
 - **Light and dark mode:** follows the system, with an override switch.
 - **Marks:** yellow is a person's (pins, highlights, open counts); blue is an agent's (new versions, replies, changed frames and paragraphs). Labels are coloured words, not tinted pills; only counts get a filled badge. Agents sign with a blue pencil, never a sparkle icon or initials in a coloured square, and nothing uses a coloured bar down a card's edge.
 - **Home and Activity:** Home lists the artifacts waiting on you (a new version since you last looked, or replies to you). Activity is a feed of publishes, comments and decisions across projects, which you can filter to agents or people.
+- **Card covers:** Home and Library show a published picture when one is available. An article can use its first bundled image, and a free-form page can use a screenshot taken at publish or refreshed from a published version. A card without a picture shows the title and a line of summary in the type's colours.
 - **Installable:** a PWA you can add to the Home Screen. A service worker caches the versions you've viewed, so they open offline.
 - **Links:**
   - `/<project>/<artifact>` always shows the latest version

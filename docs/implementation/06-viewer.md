@@ -78,11 +78,12 @@ In setup mode, every route renders the "Almost ready" page (06·1).
 ### 01 · Find and open
 1. **Review (home).**
    - **Data:** `GET /api/home`.
-   - **Card:** cover thumbnails, title, "<agent> published vN, <time>", then coloured word counts: blue "3 frames changed" and "4 replies to you", yellow "5 open".
+   - **Card:** a cover, title, "<agent> published vN, <time>", then coloured word counts, such as "3 frames changed", "4 replies to you" and "5 open". The review queue shows cards at phone and desktop widths.
    - **Below:** recently viewed.
    - **Tab bar** (Review with a count badge, Projects, Activity, Search) floats above Safari's bar.
 2. **Projects.** Search field, then rows with an initials tile (neutral, not per-project colours), artifact count and time, and a yellow count badge for open comments.
 3. **A project.** Search, sort (Recent / Name), filter tabs, and a grid of artifact cards (cover, title, page count or kind, status word: Waiting on you, With Claude, Approved v2, Not reviewed yet). Status is computed (02 "Derived state").
+   - **Covers:** a native board checkpoint thumbnail takes precedence. Otherwise the first page with an article image, prototype screenshot, frame thumbnail or gallery image supplies the picture. When a picture is unavailable, show the title and one line of summary in the launcher's colour family for that type.
 4. **An artifact and its pages.**
    - **Header:** title, description, "vN by <agent>, <time>" and the status.
    - **"What changed in vN"** as plain text with a blue heading.

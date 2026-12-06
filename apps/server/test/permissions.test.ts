@@ -393,6 +393,7 @@ function throughGrant(
     case "artifact.decide":
       return unarchived && may.includes("d");
     case "artifact.publish":
+    case "artifact.cover":
       return unarchived && may.includes("p");
     case "artifact.manage":
     case "artifact.share":
@@ -482,6 +483,7 @@ function expected(
         !commentOnlyFromTokenGrant(name, visibility, place)
       );
     case "artifact.publish":
+    case "artifact.cover":
       return unarchived && seen && publishers.includes(name);
     case "artifact.manage":
     case "artifact.share":
@@ -856,6 +858,8 @@ describe("editing a wiki page", () => {
 
   test("an edit grant never publishes, manages or shares", () => {
     const resource = page([onProject(EDITOR, "edit")]);
+    expect(can(person(EDITOR, "member"), "artifact.cover", resource)).toBe(true);
+    expect(can(person(OTHER, "member"), "artifact.cover", resource)).toBe(false);
     for (const action of [
       "artifact.publish",
       "artifact.manage",

@@ -91,18 +91,11 @@ function HomeScreen() {
           <>
             <h2 class="gh">Waiting on you</h2>
             {home.waiting.length ? (
-              <>
-                <div class="home-review grid">
-                  {home.waiting.map((card) => (
-                    <ReviewCard card={card} key={card.id} />
-                  ))}
-                </div>
-                <div class="home-review-rows group">
-                  {home.waiting.map((card) => (
-                    <ArtifactRow card={card} key={card.id} showStatus={false} />
-                  ))}
-                </div>
-              </>
+              <div class="home-review grid">
+                {home.waiting.map((card) => (
+                  <ReviewCard card={card} key={card.id} />
+                ))}
+              </div>
             ) : (
               <div class="empty">Nothing is waiting on you.</div>
             )}

@@ -266,6 +266,8 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 
 **`pages`**: `id`, `org_id`, `version_id`, `page_key` text (manifest page `id`), `kind` `page_kind`, `title`, `group` text null, `position` int, `meta` jsonb (article: `{ readingMinutes, htmlHash, outline: [{ id, title, level }], theme?: { accent, font, display, radius } }`; canvas: `{ boards: [{ key, title, subtitle, x, y, w, h }] }`; gallery: `{ items: [{ hash, caption?, type? }] }`, `type` being the file's content type, so a video plays as one). Unique `(version_id, page_key)`.
 
+Article and prototype pages may carry `meta.cover: { hash, width, height }` for a WebP cover in `blobs/`. On articles, `null` means the server checked for a cover and found no usable image. A missing field remains eligible for backfill.
+
 **`frames`**: canvas frames, one row per frame per version.
 
 | Column | Type | Notes |

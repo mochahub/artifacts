@@ -32,6 +32,7 @@ import { BLOBS, CROPS, DATA, hashOf, PLANS } from "../layout.ts";
 import { createLibrarianJob } from "../librarian/integration.ts";
 import { reapExpiredRuns } from "../librarian/leases.ts";
 import { retainLibrarian } from "../librarian/retention.ts";
+import { backfillArticleCovers } from "../library/covers.ts";
 import { sendDigest } from "../push/notify.ts";
 import { startEditingSweep } from "./editing.ts";
 import { purgeExpired } from "./purge.ts";
@@ -64,6 +65,7 @@ async function referencedHashes(deps: Deps) {
   }
   for (const row of await deps.db.select({ meta: pages.meta }).from(pages)) {
     add(row.meta.htmlHash);
+    add(row.meta.cover?.hash);
     for (const item of row.meta.items ?? []) add(item.hash);
   }
   // Native boards (14): a version's source images and pictures, and every image associated with a board,
@@ -238,11 +240,27 @@ export function startJobs(deps: Deps) {
   const deliveryTimer = setInterval(() => {
     deliveries?.().catch((error) => deps.log.error("delivery dispatch failed", { error: String(error) }));
   }, 10_000);
+  let covering = false;
+  const cover = async () => {
+    if (covering) return;
+    covering = true;
+    try {
+      await backfillArticleCovers(deps);
+    } catch (error) {
+      deps.log.error("article cover backfill failed", { error: String(error) });
+    } finally {
+      covering = false;
+    }
+  };
+  const firstCover = setTimeout(cover, 1_000);
+  const coverTimer = setInterval(cover, 30_000);
   const stopSweep = startEditingSweep(deps);
   return () => {
     clearInterval(librarianTimer);
     clearInterval(deliveryTimer);
     clearTimeout(first);
+    clearTimeout(firstCover);
+    clearInterval(coverTimer);
     clearInterval(timer);
     stopSweep();
   };

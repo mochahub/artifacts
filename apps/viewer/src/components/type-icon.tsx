@@ -5,7 +5,7 @@ export const TYPES = {
   docs: { label: "Docs", Icon: FileText, square: "#1f3b66", ink: "#9cc3ff" },
   slides: { label: "Slides", Icon: Presentation, square: "#6b2b16", ink: "#ffb48c" },
   sheets: { label: "Sheets", Icon: Table, square: "#1c4a29", ink: "#93dca0", beta: true },
-  design: { label: "Design", Icon: Palette, square: "#34306f", ink: "#c4bdff" },
+  design: { label: "Design", Icon: Palette, square: "#164b4a", ink: "#8cdbd6" },
   data: { label: "Data", Icon: BarChart3, square: "#6c2020", ink: "#ffa3a3" },
   whiteboard: { label: "Whiteboard", Icon: Shapes, square: "#5b1d3d", ink: "#ffadd0", beta: true },
 } satisfies Record<

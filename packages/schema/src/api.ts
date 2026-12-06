@@ -354,10 +354,10 @@ export const ArtifactCard = z.object({
   project: z.string(),
   slug: z.string(),
   title: z.string(),
-  /** The first frame's thumb, with its size so a tile can keep the whole page in view. */
+  /** An image and its dimensions, or text for the typographic cover. */
   cover: z.union([
     z.object({ renderHash: Sha256, w: z.number().optional(), h: z.number().optional() }),
-    z.object({ title: z.string() }),
+    z.object({ title: z.string(), summary: z.string().optional() }),
   ]),
   pageCount: z.number().int(),
   latestVersion: z.number().int(),
@@ -621,6 +621,12 @@ export type BoardPageMeta = z.infer<typeof BoardPageMeta>;
 export const OutlineEntry = z.object({ id: z.string(), title: z.string(), level: z.number().int() });
 export type BoardRecord = z.infer<typeof BoardRecord>;
 export type OutlineEntry = z.infer<typeof OutlineEntry>;
+export const PageCover = z.object({
+  hash: Sha256,
+  width: z.number().int().positive().max(1280),
+  height: z.number().int().positive().max(800),
+});
+export type PageCover = z.infer<typeof PageCover>;
 export const PageRecord = z.object({
   key: Key,
   kind: PageKind,
@@ -636,6 +642,8 @@ export const PageRecord = z.object({
     board: BoardPageMeta.optional(),
     device: z.string().optional(),
     livePath: z.string().optional(),
+    /** CLI capture for a prototype. For articles the server derives it, or records null after checking. */
+    cover: PageCover.nullable().optional(),
     items: z
       .array(z.object({ hash: Sha256, caption: z.string().optional(), type: z.string().optional() }))
       .optional(),

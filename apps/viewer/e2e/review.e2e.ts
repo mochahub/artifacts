@@ -30,8 +30,9 @@ async function pinComment(page: Page, text: string) {
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await sheet.getByLabel("Comment").fill(text);
   await sheet.getByRole("button", { name: "Post" }).click();
-  await expect(page.getByRole("dialog").filter({ hasText: text })).toBeVisible();
-  await page.keyboard.press("Escape");
+  const thread = page.getByRole("dialog").filter({ hasText: text });
+  await thread.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(thread).toBeHidden();
 }
 
 test("pin a comment, read it, reply and resolve", async ({ page }, info) => {

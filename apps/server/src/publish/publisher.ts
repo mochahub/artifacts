@@ -13,6 +13,7 @@ import {
   normalizeRepo,
   type Origin,
   type PageRecord,
+  PROTOTYPE_COVER,
   type PublishCommit,
   type PublishPrepare,
   type PublishResult,
@@ -49,6 +50,7 @@ import { ApiError } from "../http/errors.ts";
 import { requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
 import { audienceOf } from "../library/audience.ts";
+import { articleCover, checkPrototypeCover } from "../library/covers.ts";
 import { mapLimit } from "../map-limit.ts";
 import { notifyPublished } from "../push/notify.ts";
 import { reanchorThreads } from "../review/reanchor.ts";
@@ -444,6 +446,23 @@ export function createPublisher(deps: Deps) {
         throw new ApiError("invalid", `Live page ${frame.livePath} isn't in the bundle.`);
       }
     }
+    const articleSources = new Set(wanted.keys());
+    const prototypeCovers = new Map<string, number>();
+    for (const page of body.pages) {
+      if (page.kind !== "prototype" || !page.meta.cover) continue;
+      const { hash, width, height } = page.meta.cover;
+      if (width !== PROTOTYPE_COVER.width || height !== PROTOTYPE_COVER.height) {
+        throw new ApiError("invalid", "A prototype cover must match the desktop capture size.");
+      }
+      if (prototypeCovers.has(hash)) continue;
+      const head = await bucket.head(blobKey(hash));
+      if (head?.contentType !== "image/webp")
+        throw new ApiError("invalid", "The prototype cover wasn't uploaded as WebP.");
+      if (head.size > PROTOTYPE_COVER.maxBytes)
+        throw new ApiError("too_large", "The cover is too big.", { limit: PROTOTYPE_COVER.maxBytes });
+      prototypeCovers.set(hash, head.size);
+      if (!wanted.has(hash)) wanted.set(hash, head.size);
+    }
     if (body.backendHash && !wanted.has(body.backendHash)) {
       throw new ApiError("invalid", "The backend module isn't in the bundle.");
     }
@@ -453,6 +472,11 @@ export function createPublisher(deps: Deps) {
       throw new ApiError("too_large", "That's too many files.", { limit: FILES_MAX });
     }
     await verifyBlobs(deps, org.id, wanted);
+    await mapLimit([...prototypeCovers.keys()], 2, async (hash) => {
+      const object = await bucket.get(blobKey(hash));
+      if (!object) throw new ApiError("invalid", "The prototype cover wasn't uploaded.");
+      await checkPrototypeCover(object.body);
+    });
     // The sandbox fetches this module on every request, so a huge one must never get in (08).
     if (body.backendHash) {
       const size = (await knownBlobs(deps, org.id, [body.backendHash])).get(body.backendHash) ?? 0;
@@ -470,14 +494,14 @@ export function createPublisher(deps: Deps) {
       const hash = page.meta.htmlHash;
       // A native board's marker and JSON are the server's; a client never supplies them (14).
       if (page.kind !== "article") {
-        const { board: _board, ...meta } = page.meta;
-        return { ...page, meta };
+        const { board: _board, cover, ...meta } = page.meta;
+        return { ...page, meta: { ...meta, ...(page.kind === "prototype" && cover ? { cover } : {}) } };
       }
       if (!hash || !wanted.has(hash)) throw new ApiError("invalid", `Article ${page.key} has no HTML.`);
       const object = await bucket.get(blobKey(hash));
       if (!object) throw new ApiError("invalid", `Article ${page.key} has no HTML.`);
       // Only checkpoints set lasting ids (13); a client's are ignored.
-      const { blockIds: _ignored, ...meta } = page.meta;
+      const { blockIds: _ignored, cover: _cover, ...meta } = page.meta;
       const clean = sanitizeArticle(new TextDecoder().decode(object.body));
       // From the HTML just cleaned, never from the client: backlinks are only as true as this (SPEC 16).
       for (const link of articleLinks(clean)) linked.add(link);
@@ -494,13 +518,20 @@ export function createPublisher(deps: Deps) {
           })
         : null;
       if (kept) carried.set(page.key, kept.blocks);
+      const html = kept?.html ?? clean;
       const htmlHash = await putBlob(
         deps,
         org.id,
-        new TextEncoder().encode(kept?.html ?? clean),
+        new TextEncoder().encode(html),
         "text/html; charset=utf-8",
       );
-      return { ...page, meta: { ...meta, htmlHash, ...(kept ? { blockIds: kept.blockIds } : {}) } };
+      const cover = await articleCover(deps, org.id, html, (source) => articleSources.has(source)).catch(
+        (error) => {
+          deps.log.warn("couldn't make article cover", { page: page.key, error: String(error) });
+          return undefined; // The backfill will retry storage failures.
+        },
+      );
+      return { ...page, meta: { ...meta, htmlHash, cover, ...(kept ? { blockIds: kept.blockIds } : {}) } };
     });
 
     const taken = new Map<string, number>();

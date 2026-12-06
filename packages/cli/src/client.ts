@@ -37,7 +37,7 @@ export class Client {
   ) {}
 
   /** Whatever built this client, nothing goes to a plain http server that isn't this machine. */
-  private send(path: string, init: { method?: string; body?: string; json?: boolean } = {}) {
+  private send(path: string, init: { method?: string; body?: string | Blob; contentType?: string } = {}) {
     requireHttps(this.url);
     const agent = detectAgent();
     return fetch(`${this.url}${path}`, {
@@ -48,7 +48,7 @@ export class Client {
         // them the server answers as it did before, with object-anchored threads carrying anchor null.
         [FEATURES_HEADER]: `${EDITING_FEATURE},${BOARDS_FEATURE}`,
         ...(agent ? { "Artifacts-Agent": agent } : {}),
-        ...(init.json ? { "Content-Type": "application/json" } : {}),
+        ...(init.contentType ? { "Content-Type": init.contentType } : {}),
         ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
       },
       body: init.body,
@@ -61,12 +61,13 @@ export class Client {
   }
 
   /** The answer's body as text, or the failure the server gave. */
-  private async fetchText(method: string, path: string, body?: unknown): Promise<string> {
-    const response = await this.send(path, {
-      method,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      json: body !== undefined,
-    });
+  private async fetchText(
+    method: string,
+    path: string,
+    body?: string | Blob,
+    contentType?: string,
+  ): Promise<string> {
+    const response = await this.send(path, { method, body, contentType });
     if (response.status === 426)
       throw new CliError("This CLI is too old for the server. Run artifacts upgrade.");
     let text: string;
@@ -93,8 +94,17 @@ export class Client {
   }
 
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const text = await this.fetchText(method, path, body);
+    const text = await this.fetchText(
+      method,
+      path,
+      JSON.stringify(body),
+      body === undefined ? undefined : "application/json",
+    );
     return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  async putImage(path: string, image: Blob): Promise<unknown> {
+    return JSON.parse(await this.fetchText("PUT", path, image, "image/webp"));
   }
 
   /** A route that answers text, such as a page's Markdown. */

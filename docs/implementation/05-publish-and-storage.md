@@ -67,6 +67,7 @@ Files are collected by a crawler that parses HTML (htmlparser2), CSS (postcss) a
 | Source files (HTML, CSS, JS, images, fonts) | The author | `blobs/<sha256>`, with the path in `versions.files` |
 | Images | `render` resizes over-budget images and converts them to WebP (AVIF where smaller) with sharp; the original path is kept and the content replaced | Blobs |
 | Frame renders | Playwright WebKit (below) | `frames.renders` → blobs |
+| Page cover renders | Playwright WebKit for prototypes, Sharp for article images | `pages.meta.cover` → blobs |
 | Article HTML | The Markdown pipeline (below) | A blob; `pages.meta.htmlHash` |
 | Backend module (Phase 2) | `bun build api/index.ts --target=browser --format=esm --minify` | A blob; `versions.backend_hash` |
 
@@ -88,6 +89,12 @@ For each canvas page and each board:
 The **contact sheet** `.artifacts/contact-sheet.png` tiles every 1x render with its id, for the agent to look at before publishing (the skill requires it).
 
 **OG image:** a 1200×630 composite of the first three frames (or the article title set in the kit's article type), as `__og.webp` in the bundle.
+
+## Card covers
+
+`publish` and `pack` capture one desktop WebKit viewport (1280 × 800 at 1x) per prototype. The CLI uploads each WebP like a frame render and stores its hash and dimensions in the page's optional `meta.cover`. A capture that fails leaves that page without a picture and produces a warning. The CLI can refresh a cover from the published bundle using `artifacts cover refresh` (07).
+
+For an article, the server reads the first bundled image reference from its sanitized HTML. It resizes the image to fit within 640 × 640 without upscaling and writes a content-addressed WebP. A cover can use only an image file or frame render referenced by that version. A background job also fills missing metadata on existing latest versions and on editor checkpoints. It records `cover: null` for pages without a usable image. Card queries read the stored metadata in a batch. Cover blobs use the same download authorization and garbage collection as frame renders.
 
 ## Building articles (CLI)
 
