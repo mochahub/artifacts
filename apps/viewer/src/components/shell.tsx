@@ -106,7 +106,13 @@ export function PageCapsule({
 }) {
   return (
     <div ref={box} class={`capsule glass${liquid ? " liquid" : ""}`}>
-      <button type="button" class="icon-btn" aria-label="Pages" onClick={onPages}>
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="More"
+        title="Pages, share and versions"
+        onClick={onPages}
+      >
         <Menu />
       </button>
       <button type="button" class="where" onClick={onPages}>

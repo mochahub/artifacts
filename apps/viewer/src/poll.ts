@@ -16,18 +16,35 @@ export type Remote<T> = {
 };
 
 /**
+ * The last answer for each path, so a screen opened again draws at once and revalidates behind it,
+ * instead of flashing placeholders (06). Signing out clears it.
+ */
+const remembered = new Map<string, { text: string; data: unknown }>();
+const REMEMBER = 60;
+export function forgetAnswers() {
+  remembered.clear();
+}
+function remember(path: string, text: string, data: unknown) {
+  remembered.delete(path);
+  remembered.set(path, { text, data });
+  if (remembered.size > REMEMBER) remembered.delete(remembered.keys().next().value as string);
+}
+
+/**
  * Loads a path, then polls it while the tab is visible (06). The browser revalidates with the ETag,
  * so an unchanged answer costs a 304 and no re-render. When the path changes, the last answer stays
  * on screen until the new one lands: a search retyped never empties the list between keystrokes. A
  * failed poll keeps the last good answer too, and says so in `error`.
  */
 export function usePoll<T>(path: string | null, everyMs: number): Remote<T> {
-  const data = useSignal<T | null>(null);
+  const seen = path ? remembered.get(path) : undefined;
+  const data = useSignal<T | null>((seen?.data as T) ?? null);
   const error = useSignal<ApiFailure | null>(null);
-  const last = useSignal("");
+  const last = useSignal(seen?.text ?? "");
   const current = useRef(path);
   current.current = path;
-  const settled = useRef<string | null>(null);
+  // A remembered answer counts as settled: the screen draws it while the fresh one is asked for.
+  const settled = useRef<string | null>(seen ? path : null);
   const answered = useSignal(0);
 
   async function refresh() {
@@ -41,6 +58,7 @@ export function usePoll<T>(path: string | null, everyMs: number): Remote<T> {
         data.value = parseJson<T>(response.status, text);
         last.value = text;
       }
+      if (response.ok) remember(path, text, data.value);
       error.value = null;
     } catch (failure) {
       if (current.current !== path) return;
@@ -54,7 +72,14 @@ export function usePoll<T>(path: string | null, everyMs: number): Remote<T> {
     answered.value += 1;
   }
   useEffect(() => {
-    last.value = "";
+    const known = path ? remembered.get(path) : undefined;
+    if (known && settled.current !== path) {
+      // Back on a path seen before: its last answer stands in at once.
+      data.value = known.data as T;
+      settled.current = path;
+      answered.value += 1;
+    }
+    last.value = known?.text ?? "";
     error.value = null;
     refresh();
     let ticks = 0;

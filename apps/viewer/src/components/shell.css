@@ -469,3 +469,28 @@
     display: none;
   }
 }
+
+/* An artifact started from a tile, before its first version (16). */
+.being-made {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 24px;
+  max-width: 34rem;
+}
+.being-made .type-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.being-made .h1 {
+  margin: 10px 0 0;
+}
+.being-made p {
+  margin: 0;
+}
+.agentword {
+  color: var(--agent, #2b8cd6);
+  font-weight: 600;
+}

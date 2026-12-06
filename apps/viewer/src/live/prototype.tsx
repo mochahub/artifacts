@@ -84,7 +84,8 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         <button
           type="button"
           class="corner"
-          aria-label={`${artifact.title}, v${version}: pages, share and versions`}
+          aria-label="More"
+          title={`${artifact.title}, v${version}: pages, share and versions`}
           onClick={() => {
             pages.value = true;
           }}
