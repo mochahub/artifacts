@@ -9,7 +9,7 @@ import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
-import { PageCapsule } from "../components/shell.tsx";
+import { CornerButton } from "../components/corner.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -112,21 +112,12 @@ type Props = {
   latest: boolean;
   threads: Remote<Thread[]>;
   onPages(): void;
-  onVersions(): void;
+  onVersions?(): void;
   /** No native snapshot for this version (or no server for it yet): the frame canvas reads it as before. */
   onLegacy(): void;
 };
 
-export function BoardReader({
-  artifact,
-  page,
-  version,
-  latest,
-  threads,
-  onPages,
-  onVersions,
-  onLegacy,
-}: Props) {
+export function BoardReader({ artifact, page, version, latest, threads, onPages, onLegacy }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -383,7 +374,7 @@ export function BoardReader({
 
   const agents = (view.value?.authors ?? []).filter((a) => a.kind === "agent");
   return (
-    <div class="on-canvas on-board has-panel">
+    <div class={review.docked ? "on-canvas on-board has-panel" : "on-canvas on-board"}>
       <div
         class="cv board"
         ref={root}
@@ -398,16 +389,10 @@ export function BoardReader({
         Drag or use two fingers to move around. 0 fits the board, 1 shows it at actual size. The Objects list
         has everything on this board.
       </p>
-      <PageCapsule
-        title={page.title ?? artifact.title}
-        subtitle={
-          agents.length
-            ? `${artifact.title} · ✎ ${agents.map((a) => a.agent ?? a.name).join(", ")}`
-            : artifact.title
-        }
-        version={version}
-        onPages={onPages}
-        onVersions={onVersions}
+      <CornerButton
+        title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
+        open={0}
+        onClick={() => onPages()}
       />
       {canAsk && (
         <div class="board-line" role="note">

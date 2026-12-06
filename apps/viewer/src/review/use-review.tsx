@@ -56,9 +56,11 @@ export function useReview<D extends Draft = Draft>({
     onShow?.(thread, "link");
   });
 
+  // The wide-screen panel docks only once there is something in it; until then the page keeps its column.
+  const docked = all.length > 0;
   const sheets = (
     <>
-      <CommentsPanel artifact={artifact} threads={all} onOpen={show} />
+      {docked && <CommentsPanel artifact={artifact} threads={all} onOpen={show} />}
       {draft.value && (
         <CommentSheet
           artifact={artifact}
@@ -97,5 +99,5 @@ export function useReview<D extends Draft = Draft>({
       )}
     </>
   );
-  return { all, openId, openCount, draft, listOpen, sheets };
+  return { all, openId, openCount, draft, listOpen, sheets, docked };
 }

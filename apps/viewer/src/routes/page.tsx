@@ -3,6 +3,7 @@ import { useSignal } from "@preact/signals";
 import { lazy, useLocation, useRoute } from "preact-iso";
 import { useArtifactAddress } from "../components/artifact-address.ts";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
+import type { PageMenu } from "../components/corner.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
@@ -90,11 +91,16 @@ function PageView({
   onChanged(): void;
 }) {
   const pages = useSignal(false);
+  const menu = useSignal<PageMenu>({});
   const versions = useSignal(false);
+  const close = () => {
+    pages.value = false;
+  };
   const chrome = {
     threads,
     latest: version === artifact.latestVersion,
-    onPages() {
+    onPages(own: PageMenu = {}) {
+      menu.value = own;
       pages.value = true;
     },
     onVersions() {
@@ -131,9 +137,24 @@ function PageView({
           current={page.key}
           version={version}
           onChanged={onChanged}
-          onClose={() => {
-            pages.value = false;
-          }}
+          onClose={close}
+          tools={menu.value.tools}
+          onComment={
+            menu.value.onComment
+              ? () => {
+                  close();
+                  menu.value.onComment?.();
+                }
+              : undefined
+          }
+          onComments={
+            menu.value.onComments
+              ? () => {
+                  close();
+                  menu.value.onComments?.();
+                }
+              : undefined
+          }
         />
       )}
       {versions.value && (

@@ -64,3 +64,60 @@
   z-index: 40;
   color: var(--tx);
 }
+
+/* A page's own contextual actions (Edit, Try it) sit beside the corner button, never over the work. */
+.page-actions {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 14px + 44px + 10px);
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  display: flex;
+  gap: 8px;
+  z-index: 40;
+}
+.page-actions .btn {
+  min-height: 44px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+/* While picking where a comment goes: what to do, and a way out. Solid, not glass. */
+.pick-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 14px;
+  background: #1b1d22;
+  color: #f2f2f4;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 41;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.pick-hint .btn {
+  min-height: 36px;
+  background: #2c2f36;
+  color: #f2f2f4;
+}
+/* Which frame of a canvas is in view: a quiet caption, not navigation. */
+.frame-caption {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + 14px);
+  top: calc(env(safe-area-inset-top) + 14px);
+  display: flex;
+  flex-direction: column;
+  max-width: min(60vw, 420px);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--tx);
+  font-size: 13px;
+  z-index: 30;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+.frame-caption span {
+  color: var(--tx2);
+}

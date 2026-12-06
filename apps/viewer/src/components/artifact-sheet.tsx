@@ -14,6 +14,7 @@ import {
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
+import type { PageTool } from "./corner.tsx";
 import { DeliveryRows } from "./deliveries.tsx";
 import { DetailsRows } from "./details.tsx";
 import { ArtifactMenu } from "./manage.tsx";
@@ -35,6 +36,7 @@ export function ArtifactSheet({
   onChanged,
   onComment,
   onComments,
+  tools,
 }: {
   artifact: Artifact;
   current: string;
@@ -43,6 +45,8 @@ export function ArtifactSheet({
   onChanged(): void;
   onComment?(): void;
   onComments?(): void;
+  /** The page's own tools, listed first. */
+  tools?: PageTool[];
 }) {
   const open = useSignal<Open>("menu");
   const canDecide = artifact.permissions.comment && artifact.permissions.decide !== false && me.value;
@@ -126,6 +130,25 @@ export function ArtifactSheet({
         ))}
       <DeliveryRows artifact={artifact} />
       <div class="group">
+        {tools?.map((tool) => (
+          <button
+            type="button"
+            class="li btn-li"
+            key={tool.label}
+            aria-pressed={tool.pressed}
+            onClick={() => {
+              onClose();
+              tool.onClick();
+            }}
+          >
+            <tool.Icon />
+            <div class="grow">
+              <div class="tt">{tool.label}</div>
+            </div>
+            {tool.pressed && <span class="ss">On</span>}
+            {!!tool.count && <span class="ss">{tool.count}</span>}
+          </button>
+        ))}
         {onComment && (
           <button type="button" class="li btn-li" onClick={onComment}>
             <MessageCircle />

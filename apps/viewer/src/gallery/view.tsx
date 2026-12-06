@@ -2,7 +2,7 @@ import type { Artifact, PageMeta, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { ChevronLeft, ChevronRight, X } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
-import { PageCapsule } from "../components/shell.tsx";
+import { CornerButton } from "../components/corner.tsx";
 import { renderUrl } from "../paths.ts";
 
 type Item = NonNullable<PageMeta["items"]>[number];
@@ -27,13 +27,12 @@ export function GalleryView({
   page,
   version,
   onPages,
-  onVersions,
 }: {
   artifact: Artifact;
   page: GalleryPage;
   version: number;
   onPages(): void;
-  onVersions(): void;
+  onVersions?(): void;
 }) {
   const open = useSignal<number | null>(null);
   const items = page.meta.items ?? [];
@@ -54,12 +53,10 @@ export function GalleryView({
   const current = open.value === null ? null : items[open.value];
   return (
     <div class="on-canvas gallery">
-      <PageCapsule
-        title={page.title ?? page.key}
-        subtitle={artifact.title}
-        version={version}
-        onPages={onPages}
-        onVersions={onVersions}
+      <CornerButton
+        title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
+        open={0}
+        onClick={() => onPages()}
       />
       <div class="grid-g">
         {items.map((item, index) => (

@@ -5,7 +5,7 @@
   --gutter: 32px;
   max-width: calc(42rem - 48px + 2 * var(--gutter));
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 82px) calc(env(safe-area-inset-right) + var(--gutter))
+  padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + var(--gutter))
     calc(env(safe-area-inset-bottom) + 108px) calc(env(safe-area-inset-left) + var(--gutter));
   color: var(--tx);
   font: var(--read-size, 19px) / 1.55 var(--read-font, var(--theme-font, var(--serif)));

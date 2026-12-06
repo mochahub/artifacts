@@ -211,9 +211,9 @@ export class CanvasEngine {
     return { x: left, y: top - LABEL_ABOVE, w: right - left, h: bottom - top + LABEL_ABOVE };
   }
 
-  /** Room for the capsule and toolbar, so a fitted frame isn't underneath them. */
+  /** Room for the frame caption at the top and the corner button at the bottom, so a fitted frame isn't underneath them. */
   private insets() {
-    return { top: 84, bottom: 96, side: 16 };
+    return { top: 56, bottom: 80, side: 16 };
   }
 
   /** The root's own box: with the comments panel open it is narrower than the window, and the fit is to it. */
