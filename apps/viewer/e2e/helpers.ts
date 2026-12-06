@@ -75,7 +75,7 @@ export async function join(page: Page, browser: Browser, email: string, name: st
   await other.getByRole("button", { name: "Use a password instead" }).click();
   await other.getByLabel("Password").fill("a perfectly long password");
   await other.getByRole("button", { name: "Join" }).click();
-  await expect(other.getByRole("heading", { level: 1 })).toHaveText("Home");
+  await expect(other.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
   return { context, page: other };
 }
 

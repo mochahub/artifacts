@@ -12,13 +12,18 @@ const cachePrefix = (token: string) =>
 
 const fixture = join(import.meta.dirname, "../../../fixtures/camerabuddy-roadmap");
 
-const envFor = (dir: string, token: string) => ({
+export const fixtureCliEnv = (
+  dir: string,
+  token: string,
+  agent = "Claude Code",
+  helperDir = join(tmpdir(), "artifacts-test-helper"),
+) => ({
   PATH: process.env.PATH ?? "",
   HOME: dir,
   ARTIFACTS_URL: BASE_URL,
   ARTIFACTS_TOKEN: token,
-  ARTIFACTS_HELPER_DIR: join(tmpdir(), "artifacts-test-helper"),
-  ARTIFACTS_AGENT: "Claude Code",
+  ARTIFACTS_HELPER_DIR: helperDir,
+  ARTIFACTS_AGENT: agent,
   PLAYWRIGHT_BROWSERS_PATH:
     process.env.PLAYWRIGHT_BROWSERS_PATH ??
     join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright"),
@@ -28,7 +33,7 @@ const envFor = (dir: string, token: string) => ({
 export function seedFixture(token: string) {
   const dir = mkdtempSync(join(tmpdir(), "artifacts-e2e-"));
   cpSync(fixture, dir, { recursive: true });
-  const env = envFor(dir, token);
+  const env = fixtureCliEnv(dir, token);
   let version = 0;
   const publish = (message: string) =>
     execFileSync("bun", [preparedPublisher, `${cachePrefix(token)}-${++version}.json`, "capture", message], {
@@ -65,7 +70,11 @@ export function publishCopy(slug: string, token: string, twice = false, project 
       .replace('"title": "Camera Buddy roadmap"', `"title": "Roadmap ${slug}"`),
   );
   const publish = () =>
-    execFileSync("bun", [cli, "publish", "--json"], { cwd: dir, env: envFor(dir, token), stdio: "pipe" });
+    execFileSync("bun", [cli, "publish", "--json"], {
+      cwd: dir,
+      env: fixtureCliEnv(dir, token),
+      stdio: "pipe",
+    });
   publish();
   if (twice) {
     const board = join(dir, "boards/02-shoot.html");
@@ -80,7 +89,11 @@ export function publishFixture(name: string, slug: string, token: string) {
   cpSync(join(import.meta.dirname, "../../../fixtures", name), dir, { recursive: true });
   const manifest = join(dir, "artifact.json");
   writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/"slug": "[^"]+"/, `"slug": "${slug}"`));
-  execFileSync("bun", [cli, "publish", "--json"], { cwd: dir, env: envFor(dir, token), stdio: "pipe" });
+  execFileSync("bun", [cli, "publish", "--json"], {
+    cwd: dir,
+    env: fixtureCliEnv(dir, token),
+    stdio: "pipe",
+  });
 }
 
 /** Fresh artifact IDs and real publish validation/uploads, reusing claim's immutable rendered fixture. */
@@ -91,7 +104,7 @@ export function publishPreparedCopy(slug: string, token: string, twice = false) 
     JSON.stringify(Array.from({ length: twice ? 2 : 1 }, (_, i) => `${cachePrefix(token)}-${i + 1}.json`)),
   );
   execFileSync("bun", [preparedPublisher, list, "copy", slug, `Roadmap ${slug}`], {
-    env: envFor(tmpdir(), token),
+    env: fixtureCliEnv(tmpdir(), token),
     stdio: "pipe",
   });
 }

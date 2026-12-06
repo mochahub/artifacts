@@ -33,6 +33,8 @@ import { SandboxPool } from "./sandbox/pool.ts";
 export type StartOptions = {
   log: Logger;
   clock?: Clock;
+  /** Address shared by the three listeners. */
+  hostname?: string;
   /** The built viewer. Found automatically: beside server.js in the image, in apps/viewer in the repo. */
   viewerDir?: string | null;
   /** Runs the daily jobs on a timer. Without it they run only when POST /internal/jobs/:name asks. */
@@ -143,6 +145,7 @@ export async function startServer(env: Env, options: StartOptions) {
 
   const servers = [
     Bun.serve({
+      hostname: options.hostname,
       port: env.port,
       fetch(request, server) {
         if (/^\/api\/connectors\/[^/]+\/deliveries$/.test(new URL(request.url).pathname))
@@ -151,9 +154,10 @@ export async function startServer(env: Env, options: StartOptions) {
       },
       websocket: syncSocket(docs),
     }),
-    Bun.serve({ port: env.contentPort, fetch: createContentApp(deps).fetch }),
+    Bun.serve({ hostname: options.hostname, port: env.contentPort, fetch: createContentApp(deps).fetch }),
     // It takes no body at all, so a large one isn't read, whoever sends it.
     Bun.serve({
+      hostname: options.hostname,
       port: env.internalPort,
       maxRequestBodySize: 1024,
       fetch: createInternalApp(env, log, jobsFor(deps)).fetch,

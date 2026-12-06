@@ -100,6 +100,10 @@ artifacts comments --open --json
 artifacts reply 3 "Moved it above the strip" --fixed
 ```
 
+Start from a template with `artifacts init --template <name>`.
+
+![Starter templates for a design review, presentation, case study, product requirements document, RFC, research report, and weekly status update.](docs/images/templates.webp)
+
 Invite people with `artifacts org invite sam@example.com`, which prints a link to send yourself. The server never sends email. Group them into teams in Settings, and share an artifact with a team from its Share sheet or with `artifacts share --team design`. A project is open to the organization until you restrict it from its own Share sheet, to chosen people and teams. Reviewers and outside people never go above commenting, and admins see everything.
 
 Google sign-in is optional. `artifacts setup` asks for a client, or an admin adds one under Settings, Sign-in, which lists the redirect URIs to paste. Google turns on after one test by that admin. People still need an invite, unless an admin opts in to letting a Google Workspace domain join.
@@ -129,6 +133,8 @@ bun run test     # unit, permission and API tests (needs Docker)
 bun run e2e      # Playwright in WebKit (needs Docker)
 bun run lint
 ```
+
+To regenerate the README screenshots with fictional data, run `bun scripts/readme-shots/run.ts` after `bun install`. It needs Docker Compose and ImageMagick, builds the current viewer, and removes its private stack when it exits.
 
 The design lives in [docs/SPEC.md](docs/SPEC.md) and [docs/implementation/](docs/implementation/README.md).
 
