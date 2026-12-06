@@ -12,11 +12,13 @@ import { useSignal } from "@preact/signals";
 import { ChevronDown, ChevronRight, Copy } from "lucide-preact";
 import { api, del } from "../../api.ts";
 import { copy } from "../../clipboard.ts";
+import { OrgLogo } from "../../components/identity-image.tsx";
+import { ImageSetting } from "../../components/image-setting.tsx";
 import { useAction } from "../../components/reauth.tsx";
 import { capitalize } from "../../format.ts";
 import { artifactHref } from "../../paths.ts";
 import { usePoll } from "../../poll.ts";
-import { meta } from "../../session.ts";
+import { meta, setLogo } from "../../session.ts";
 import { Frame, isAdmin } from "./frame.tsx";
 
 type BrandTheme = Omit<ThemeValues, "mode">;
@@ -271,6 +273,16 @@ export function BrandSettings() {
   const admin = isAdmin();
   return (
     <Frame title="Brand">
+      {admin && (
+        <ImageSetting
+          title="Organization logo"
+          endpoint="/api/brand/logo"
+          url={meta.value?.logoUrl}
+          square
+          preview={<OrgLogo />}
+          onChange={setLogo}
+        />
+      )}
       <p class="fn">
         {brand
           ? `Templates use ${brand.name}. A project's own theme still wins.`

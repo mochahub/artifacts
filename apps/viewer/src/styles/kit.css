@@ -73,6 +73,31 @@
   background: var(--mark);
   display: inline-block;
 }
+.identity-setting :is(.logo, .av) {
+  width: 48px;
+  height: 48px;
+}
+.identity-setting .ss {
+  margin-top: 6px;
+}
+.identity-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  z-index: 1;
+}
+.logo:has(.identity-photo[data-ready]) {
+  background: transparent;
+}
+.logo:has(.identity-photo[data-ready])::after {
+  content: none;
+}
+.av:has(.identity-photo[data-ready]) {
+  color: transparent;
+}
 .logo::after {
   content: "";
   position: absolute;
@@ -567,6 +592,7 @@ select.field {
   background: var(--agent);
 }
 .av {
+  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 50%;

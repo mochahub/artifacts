@@ -3,6 +3,7 @@ import { type Db, findOrg } from "../db/index.ts";
 import type { Env } from "../env.ts";
 import type { createApp } from "../http/app.ts";
 import { viewerOrigins } from "../http/origins.ts";
+import { identityImageUrl } from "../layout.ts";
 import { MIN_CLI_VERSION, VERSION } from "../version.ts";
 
 export function metaRoutes(app: ReturnType<typeof createApp>, env: Env, db: Db) {
@@ -17,6 +18,7 @@ export function metaRoutes(app: ReturnType<typeof createApp>, env: Env, db: Db) 
       version: VERSION,
       minCliVersion: MIN_CLI_VERSION,
       orgName: org?.name ?? null,
+      logoUrl: identityImageUrl(org?.logoVersion),
       homeDomain: org?.homeDomain ?? null,
       publicUrl: env.publicUrl,
       contentUrl: env.contentUrl,

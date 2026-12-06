@@ -123,7 +123,7 @@ function Days({ items }: { items: Item[] }) {
                 const version = item.payload.version ? ` v${item.payload.version}` : "";
                 return (
                   <a class="li" key={item.id} href={item.artifact ? artifactHref(item.artifact) : undefined}>
-                    {item.agent ? <AgentMark /> : <Avatar name={item.actor} />}
+                    {item.agent ? <AgentMark /> : <Avatar pictureUrl={item.pictureUrl} name={item.actor} />}
                     <div class="grow">
                       <div class="tt" style="font-weight:400">
                         <b>{item.agent ? agentShort(item.agent) : item.actor}</b> {VERBS[item.kind]} {title}

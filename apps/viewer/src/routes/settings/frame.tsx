@@ -9,6 +9,8 @@ import { me } from "../../session.ts";
 import "./settings.css";
 
 export const isAdmin = () => me.value?.role === "owner" || me.value?.role === "admin";
+/** Members (not guests) see their teams; team leads manage theirs, and the server checks each change. */
+export const isMember = () => isAdmin() || me.value?.role === "member";
 
 const ACCOUNT = [
   ["profile", "Profile"],
@@ -71,7 +73,13 @@ function SettingsNav({ path, index }: { path: string; index: boolean }) {
         </a>
         {index ? <h1 class="h1">Settings</h1> : <div class="h1">Settings</div>}
       </div>
-      <SettingsGroup title="Your account" rows={ACCOUNT} path={path} />
+      <SettingsGroup
+        title="Your account"
+        rows={
+          isMember() && !isAdmin() ? [...ACCOUNT, ["teams", "Teams", "Teams you're in or lead"]] : ACCOUNT
+        }
+        path={path}
+      />
       {isAdmin() && <SettingsGroup title="Organization" rows={ORGANIZATION} path={path} />}
       {action.error.value && <p class="err">{action.error.value}</p>}
       <button

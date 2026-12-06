@@ -9,6 +9,7 @@ import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { isUuid } from "../http/params.ts";
 import type { ApiContext, RouteRequest, Routes } from "../http/routes.ts";
+import { identityImageUrl } from "../layout.ts";
 import { visibleTo } from "../library/visible.ts";
 
 type TeamRow = typeof teams.$inferSelect;
@@ -139,6 +140,7 @@ export function teamRoutes(routes: Routes, deps: Deps) {
       members: members.map(({ person, role }) => ({
         id: person.id,
         name: person.name,
+        pictureUrl: identityImageUrl(person.pictureVersion),
         email: person.email,
         role,
         orgRole: person.role,

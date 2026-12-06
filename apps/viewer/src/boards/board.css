@@ -124,6 +124,7 @@
   white-space: nowrap;
 }
 .bo-who i {
+  position: relative;
   width: 18px;
   height: 18px;
   border-radius: 9px;

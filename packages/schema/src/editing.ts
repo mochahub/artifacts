@@ -56,6 +56,7 @@ export type AgentPolicy = z.infer<typeof AgentPolicy>;
 export const Presence = z.object({
   kind: z.enum(["person", "agent"]),
   name: z.string(),
+  pictureUrl: z.string().optional(),
   /** An agent's person: who it acts for. Null for a person, and for an organization token. */
   for: z.string().nullable(),
   mode: EditMode.nullable(),
@@ -129,6 +130,7 @@ export const Author = z.object({
   key: z.string(),
   kind: z.enum(["person", "agent"]),
   name: z.string(),
+  pictureUrl: z.string().optional(),
   /** The agent's name, such as "Claude Code". */
   agent: z.string().nullable(),
   /** For an agent, the person it acted for; null for an organization token. */
@@ -340,6 +342,7 @@ export const AwarenessState = z.object({
   user: z.object({
     author: z.string(),
     name: z.string(),
+    pictureUrl: z.string().optional(),
     kind: z.enum(["person", "agent"]),
     color: z.string(),
   }),

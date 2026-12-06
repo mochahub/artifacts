@@ -58,6 +58,7 @@
 | `google_enabled` | boolean not null default false | Whether people can use it. |
 | `google_tested_by` | uuid null FK people | Who finished a round trip with these credentials. Only they can turn it on, and new credentials clear it. |
 | `brand` | jsonb null | The applied brand: `{ name, theme, fonts: [{ family, weight, style, format, hash }] }`. Null means the default look. Only a person changes it (04). |
+| `logo_version` | uuid null | Version of the current organization logo. |
 | `pseudonym_key` | bytea not null | 32 random bytes generated at setup. Keys the per-artifact caller pseudonyms (08). Separate from `SESSION_SECRET` so that secret can be rotated; never rotated itself, because `me` data is keyed by pseudonym. |
 | `created_at` | timestamptz | |
 
@@ -69,6 +70,7 @@
 | `org_id` | uuid FK org | |
 | `email` | citext not null | Sign-in name; unique per org among rows where `removed_at is null`. Never verified (SPEC §7.3). |
 | `name` | text not null | Display name. |
+| `picture_version` | uuid null | Version of the current profile picture. |
 | `role` | `role` | `outside` = account created by an artifact invite; sees only artifacts in `artifact_access`. |
 | `created_at`, `removed_at` | timestamptz | Removing a person sets `removed_at`, ends their sessions and tokens, revokes the organization tokens and share links they created, keeps their comments with their name. |
 
@@ -119,6 +121,7 @@ Index: unique `(org_id, lower(email)) where removed_at is null`.
 | `id` | uuid PK | Stable guest id; cookie `art_guest` holds a secret whose hash is `token_hash`. |
 | `org_id` | uuid | |
 | `token_hash` | text unique | |
+| `picture_version` | uuid null | Profile picture shared across this guest’s links. |
 | `created_at`, `last_seen_at` | timestamptz | |
 
 **`guest_links`**: a guest's name and access per share link. PK `(guest_id, share_link_id)`, `org_id`, `name` text not null (what they typed), `created_at`, `expires_at` (90 days from first use, never past the link's own expiry). Revoking or expiring the link ends access at once (checked on every request).
@@ -297,7 +300,8 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 | `moved_from_version` | int null | The removed version this thread was made on. It survives later re-anchoring, and purging that version scrubs the thread's crop and quote, which show the removed content. |
 | `author_person_id`, `author_guest_id` | uuid null | Exactly one is set. |
 | `author_name` | text | Snapshot for display. |
-| `crop_key` | text null | `crops/<thread id>.webp` for canvas threads. |
+| `crop_key` | text null | `identity-images/<version>.webp` | Organization logo and profile pictures, normalized to WebP. | The app | Until replaced or removed. The app checks that the version is current before serving it. |
+| `crops/<thread id>.webp` for canvas threads. |
 | `created_at`, `resolved_at` | timestamptz | |
 | `resolved_by` | uuid null | A person; never an agent (SPEC §6). |
 

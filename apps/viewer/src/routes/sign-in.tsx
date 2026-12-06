@@ -4,6 +4,7 @@ import { ScanFace } from "lucide-preact";
 import { useEffect } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { message, post } from "../api.ts";
+import { OrgLogo } from "../components/identity-image.tsx";
 import { googleAnswer } from "../google.ts";
 import { canUseHomePasskey, signInWithPasskey } from "../passkey.ts";
 import { googleStart, safeNext } from "../paths.ts";
@@ -55,7 +56,7 @@ export function SignIn() {
   return (
     <main class="screen">
       <div class="row">
-        <span class="logo" />
+        <OrgLogo />
         <b>{meta.value?.orgName}</b>
       </div>
       <h1 class="h1">Sign in</h1>

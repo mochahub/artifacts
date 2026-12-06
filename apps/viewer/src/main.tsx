@@ -23,6 +23,7 @@ import { SignIn } from "./routes/sign-in.tsx";
 import { boot, bootFailed, me, meta, ready } from "./session.ts";
 import "./styles/index.css";
 
+const ProfileSettings = lazy(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
 const ProjectPage = lazy(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
 const Projects = lazy(() => import("./routes/projects.tsx").then((m) => m.Projects));
 const Inbox = lazy(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
@@ -114,6 +115,7 @@ function App() {
           <Route path="/join/:token" component={Join} />
           <Route path="/s/:token" component={GuestLanding} />
           <Route path="/settings" component={Settings} />
+          <Route path="/settings/profile" component={ProfileSettings} />
           <Route path="/settings/:section" component={Settings} />
           <Route path="/settings/teams/:slug" component={Settings} />
           <Route path="/inbox/share" component={Inbox} />

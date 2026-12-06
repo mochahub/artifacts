@@ -113,6 +113,7 @@ export const org = pgTable("org", {
   vapidPrivate: text("vapid_private"),
   lastDigestAt: time("last_digest_at"),
   brand: jsonb("brand").$type<Brand>(),
+  logoVersion: uuid("logo_version"),
   /** Stored as is, like `vapid_private`: tying it to SESSION_SECRET would stop that being rotated (04). */
   googleClientId: text("google_client_id"),
   googleClientSecret: text("google_client_secret"),
@@ -133,6 +134,7 @@ export const people = pgTable(
     email: citext("email").notNull(),
     name: text("name").notNull(),
     role: role("role").notNull(),
+    pictureVersion: uuid("picture_version"),
     createdAt: createdAt(),
     removedAt: time("removed_at"),
   },
@@ -140,6 +142,7 @@ export const people = pgTable(
     uniqueIndex("people_org_email_unique")
       .on(t.orgId, sql`lower(${t.email})`)
       .where(sql`${t.removedAt} is null`),
+    index("people_picture_version_idx").on(t.pictureVersion).where(sql`${t.pictureVersion} is not null`),
   ],
 );
 
@@ -258,15 +261,22 @@ export const googleStates = pgTable("google_states", {
   expiresAt: time("expires_at").notNull(),
 });
 
-export const guests = pgTable("guests", {
-  id: id(),
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => org.id),
-  tokenHash: text("token_hash").notNull().unique(),
-  createdAt: createdAt(),
-  lastSeenAt: time("last_seen_at").notNull(),
-});
+export const guests = pgTable(
+  "guests",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    pictureVersion: uuid("picture_version"),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: createdAt(),
+    lastSeenAt: time("last_seen_at").notNull(),
+  },
+  (t) => [
+    index("guests_picture_version_idx").on(t.pictureVersion).where(sql`${t.pictureVersion} is not null`),
+  ],
+);
 
 // Teams
 

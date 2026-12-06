@@ -145,7 +145,11 @@ function Message({ comment }: { comment: Comment }) {
       {agent ? (
         <AgentMark />
       ) : (
-        <Avatar name={comment.author.name} you={comment.author.name === me.value?.name} />
+        <Avatar
+          pictureUrl={comment.author.pictureUrl}
+          name={comment.author.name}
+          you={comment.author.name === me.value?.name}
+        />
       )}
       <div class="grow">
         <div class="name">
@@ -339,6 +343,11 @@ function ThreadRows({ list, onOpen }: { list: Thread[]; onOpen(thread: Thread): 
       {list.map((thread) => (
         <button type="button" class="thread-row" key={thread.id} onClick={() => onOpen(thread)}>
           <span class={`pin static${thread.status === "resolved" ? " done" : ""}`}>{thread.n}</span>
+          {thread.author.kind === "agent" ? (
+            <AgentMark />
+          ) : (
+            <Avatar name={thread.author.name} pictureUrl={thread.author.pictureUrl} />
+          )}
           <span class="grow">
             <span class="ss">{thread.author.name}</span>
             <span class="body">{thread.comments[0]?.body}</span>

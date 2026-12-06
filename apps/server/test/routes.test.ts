@@ -18,6 +18,7 @@ const PUBLIC_ROUTES = [
   "GET /api/auth/google/start",
   "GET /api/auth/google/callback",
 
+  "GET /api/images/:file",
   "GET /api/invites/:token",
   "POST /api/invites/:token/accept",
   "GET /api/s/:token",

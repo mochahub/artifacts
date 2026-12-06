@@ -60,7 +60,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | Method, path | Auth | Body → response |
 |---|---|---|
 | `GET /api/health` | none | `{ ok: true, version, setupMode: bool }` (Railway health check) |
-| `GET /api/meta` | none | `{ version, minCliVersion, orgName, homeDomain, publicUrl, contentUrl, viewerOrigins: [], google }`. `orgName` and `homeDomain` are null in setup mode; `contentUrl` is null until `CONTENT_URL` is set. `google` says whether Continue with Google shows. |
+| `GET /api/meta` | none | `{ version, minCliVersion, orgName, logoUrl?, homeDomain, publicUrl, contentUrl, viewerOrigins: [], google }`. `orgName` and `homeDomain` are null in setup mode; `contentUrl` is null until `CONTENT_URL` is set. `google` says whether Continue with Google shows. |
 | `POST /api/setup` | `setupToken` in body | `{ setupToken, orgName, name, email, password, clientName, agent?, google?: { clientId, clientSecret } }` → `{ person, token }`. A Google client is stored, and stays off until an admin tests it. Only in setup mode; creates org (with `home_domain` = request `Host`), owner, password and a CLI token. 403 if the token is wrong (constant-time compare), 409 once set up. |
 | `POST /api/recover` | `setupToken` in body | `{ setupToken, email }` → `{ resetUrl }` for an owner. Rate-limited to 5 per IP per hour. |
 | `GET /.well-known/webauthn` | none | Only on the home domain: `{ "origins": [<other viewer origins>] }` (never the content origin). |
@@ -73,7 +73,10 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `POST /api/auth/passkey/options` | none | `{ local?: bool }` → WebAuthn authentication options (`rpId`, `challengeId`). Empty `allowCredentials` (discoverable). `local` asks for this domain instead of the home domain, for browsers without Related Origin Requests. |
 | `POST /api/auth/passkey/verify` | none | `{ challengeId, response }` → sets cookie; `{ person }` |
 | `POST /api/auth/logout` | session or CLI token | Ends this session, or revokes the token that called it, so `artifacts logout` leaves nothing valid behind. |
-| `GET /api/me` | any person caller | `{ person: { id, name, email, role }, org: { name }, recentAuth: bool }` |
+| `GET /api/me` | any person caller | `{ person: { id, name, email, role, pictureUrl? }, org: { name }, recentAuth: bool }` |
+| `GET /api/profile` | `profile.manage` | `{ name, email, pictureUrl? }`. Email is null for guests. |
+| `PUT /api/profile/picture` | `profile.manage` | Raw image body. Updates the caller's own picture and returns `{ url }`. |
+| `DELETE /api/profile/picture` | `profile.manage` | Removes the caller's picture and returns `{ url: null }`. |
 | `GET /api/me/sessions` | session | Sessions, CLI tokens and connectors: `[{ id, kind: "session"\|"cli"\|"connector", name, userAgent, lastSeenAt, current }]` |
 | `DELETE /api/me/sessions/:id` | session | Ends a session, revokes a CLI token, or ends a connector and every token from it. |
 | `POST /api/me/password` | session, recent auth | `{ password }` (12+ chars) → ends other sessions. |
@@ -194,9 +197,16 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 | `GET /api/brand` | `brand.read` | `{ brand, fonts: [{ hash, url }] }`. `brand` is null for the default look; `url` is a presigned GET. |
 | `PUT /api/brand` | `brand.apply` (a person) | `{ name, theme }`, set by hand in Settings, and applied at once. It's kept as a proposal with no sample, and saving a name again replaces that proposal. `fonts` is refused: `theme.font` and `theme.display` name a built-in font, or a family of the brand applied now, whose files stay. |
 | `DELETE /api/brand` | `brand.apply` | Back to the default look. Proposals stay, so any can be applied again. |
+| `PUT /api/brand/logo` | `brand.apply` | Raw square image body. Returns `{ url }` and publishes it as `logoUrl` in `/api/meta`. |
+| `DELETE /api/brand/logo` | `brand.apply` | Removes the logo and returns `{ url: null }`. |
+| `GET /api/images/:file` | none | Serves the current logo or profile picture by opaque version. |
 | `GET /api/brand/proposals` | `brand.read` | The latest 50: `[{ id, name, brand, sample: { project, slug } \| null, proposedBy, agent, createdAt, appliedAt, current }]`. `current` is true for any that match the brand applied now. `sample` is null for a caller who can't see it. |
 | `POST /api/brand/proposals` | `brand.propose` | `{ brand, project, slug, agent? }`, naming a published sample the caller may publish to. Each font's hash must be a file in its latest version → `{ id }`. Changes nothing until it's applied. |
 | `POST /api/brand/proposals/:id/apply` | `brand.apply` (a person) | Copies it to `org.brand`, as often as you like. |
+
+Logo and profile picture uploads accept PNG, JPEG or WebP identified by their bytes. Both dimensions must be at least 64 pixels. The body is limited to 1 MiB and a decoded image to 16 megapixels. The server normalizes a single frame to metadata-free WebP, at most 512 pixels on the longer side.
+
+The viewer origin serves each upload at `/api/images/<version>.webp` with `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`, a sandboxed CSP and `Cache-Control: public, max-age=31536000, immutable`. A replacement gets a new URL. Anyone holding a current URL can load it, including signed-out viewers. A previously cached copy can outlive removal.
 
 ## Lifecycle: archive and delete
 

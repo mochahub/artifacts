@@ -364,6 +364,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
       permissions: {
         publish: can(caller, "artifact.publish", resource),
         comment: can(caller, "artifact.comment", resource),
+        guest: caller.kind === "guest" || undefined,
         guestNeedsName: caller.kind === "guest" && guestCommentLink(caller.links, resource.id)?.name === "",
         decide: can(caller, "artifact.decide", resource),
         manage: can(caller, "artifact.manage", resource),

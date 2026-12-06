@@ -129,7 +129,7 @@ function Body({
             <Pencil />
           </span>
         ) : (
-          <Avatar name={author.name} />
+          <Avatar pictureUrl={author.pictureUrl} name={author.name} />
         )}
         <div class="grow">
           <div class={`tt${author.kind === "agent" ? " agent-word" : ""}`}>{wroteThis(author)}</div>

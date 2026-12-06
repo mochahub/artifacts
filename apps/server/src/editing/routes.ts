@@ -38,7 +38,7 @@ import { ApiError } from "../http/errors.ts";
 import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { ApiContext, Routes } from "../http/routes.ts";
-import { blobKey } from "../layout.ts";
+import { blobKey, identityImageUrl } from "../layout.ts";
 import { wikiAudience } from "../wiki/service.ts";
 import { checkpoint } from "./checkpoint.ts";
 import { authorRuns, docToMarkdown, yToDoc } from "./model.ts";
@@ -120,19 +120,20 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
     agentPolicy(deps, caller, artifact, { forAgents: true }),
   ]);
   const ids = [...new Set(present.map((entry) => entry.personId))];
-  const names = new Map(
+  const profiles = new Map(
     ids.length
       ? (
           await deps.db
-            .select({ id: people.id, name: people.name })
+            .select({ id: people.id, name: people.name, picture: people.pictureVersion })
             .from(people)
             .where(inArray(people.id, ids))
-        ).map((person) => [person.id, person.name])
+        ).map((person) => [person.id, person])
       : [],
   );
   const people_: Presence[] = present.map((entry) => ({
     kind: "person",
-    name: names.get(entry.personId) ?? "Someone",
+    name: profiles.get(entry.personId)?.name ?? "Someone",
+    pictureUrl: identityImageUrl(profiles.get(entry.personId)?.picture),
     for: null,
     mode: entry.mode,
     block: entry.blocks[0] ?? null,

@@ -1,7 +1,7 @@
 import { type Permission, type Role, type TokenScope, UNNAMED_AGENT } from "@artifacts/schema";
 import type { OrgRow } from "../db/index.ts";
 
-export type CallerPerson = { id: string; name: string; email: string; role: Role };
+export type CallerPerson = { id: string; name: string; email: string; role: Role; pictureUrl?: string };
 
 /** A guest's standing on one share link. `active` is false once the link is revoked or expired (04). */
 export type GuestLink = {
@@ -36,7 +36,7 @@ export type Caller =
       scopes: TokenScope[];
       projectIds: string[] | null;
     }
-  | { kind: "guest"; guestId: string; links: GuestLink[] }
+  | { kind: "guest"; guestId: string; links: GuestLink[]; pictureUrl?: string }
   | {
       kind: "content";
       artifactId: string;

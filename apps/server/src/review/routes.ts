@@ -18,7 +18,7 @@ import { etagJson } from "../http/etag.ts";
 import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { ApiContext, RouteRequest, Routes } from "../http/routes.ts";
-import { type CommentRow, commentView, type Review, type ThreadRow } from "./service.ts";
+import { type CommentRow, callerPicture, commentView, type Review, type ThreadRow } from "./service.ts";
 
 /** A page key, or the words around a quote. */
 const MAX_KEY_CHARS = 500;
@@ -137,7 +137,7 @@ export function reviewRoutes(routes: Routes, deps: Deps, review: Review) {
       .where(eq(comments.id, comment.id))
       .returning();
     void deps.events.emit(thread.artifactId, "comment", { thread: thread.n });
-    return c.json(commentView(updated as CommentRow));
+    return c.json(commentView(updated as CommentRow, callerPicture(c.var.caller)));
   });
 
   routes.delete("/api/comments/:id", commentRoute, async (c) => {

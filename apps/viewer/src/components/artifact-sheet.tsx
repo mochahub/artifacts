@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Scale,
   Share,
+  User,
 } from "lucide-preact";
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
@@ -141,6 +142,15 @@ export function ArtifactSheet({
         </div>
       )}
       <div class="group">
+        {artifact.permissions.guest && (
+          <a
+            class="li"
+            href={`/settings/profile?next=${encodeURIComponent(artifactHref(artifact, current))}`}
+          >
+            <User />
+            <span class="grow tt">Your profile</span>
+          </a>
+        )}
         {tools?.map((tool) => (
           <button
             type="button"

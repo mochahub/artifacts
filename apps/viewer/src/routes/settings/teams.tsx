@@ -162,7 +162,7 @@ function TeamView({ slug, body, refresh }: { slug: string; body: TeamPage; refre
         <div class="group">
           {members.map((member) => (
             <div class="li" key={member.id}>
-              <Avatar name={member.name} you={member.id === me.value?.id} />
+              <Avatar pictureUrl={member.pictureUrl} name={member.name} you={member.id === me.value?.id} />
               <div class="grow">
                 <div class="tt">{member.name}</div>
                 <div class="ss">

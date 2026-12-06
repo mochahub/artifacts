@@ -1,7 +1,7 @@
 import { lazy, useRoute } from "preact-iso";
 import { SignedIn } from "../../components/guard.tsx";
 import { useTitle } from "../../title.ts";
-import { Frame, isAdmin, ORGANIZATION } from "./frame.tsx";
+import { Frame, isAdmin, isMember, ORGANIZATION } from "./frame.tsx";
 
 const SignIn = lazy(() => import("./sign-in.tsx").then((m) => m.SignInSettings));
 const Notifications = lazy(() => import("./notifications.tsx").then((m) => m.Notifications));
@@ -38,7 +38,9 @@ const PAGES = {
 export function Settings() {
   const { path, params } = useRoute();
   const section = path.split("/")[2] ?? "";
-  const organization = ORGANIZATION.find(([id]) => id === section);
+  // Teams stay open to members: a team lead manages their own team, and the server checks each change.
+  const organization =
+    section === "teams" && isMember() ? undefined : ORGANIZATION.find(([id]) => id === section);
   const Page = Object.hasOwn(PAGES, section) ? PAGES[section as keyof typeof PAGES] : SignIn;
   useTitle("Settings");
   return (
