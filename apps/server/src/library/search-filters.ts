@@ -59,7 +59,9 @@ function reviewStatus(caller: Caller) {
 export async function filteredSearchIds(deps: Deps, caller: Caller, ids: string[], filters: SearchFilters) {
   const type = typeFilter(filters.type?.toLowerCase());
   if (!ids.length || !Object.keys(filters).length) return ids;
-  const { tag, space, owner } = filters;
+  const { tag, owner } = filters;
+  const space = filters.space?.toLowerCase();
+  const pickedSlug = space?.startsWith("slug:") ? space.slice(5) : undefined;
   const status = filters.status?.toLowerCase();
   const review = status === "your_turn" ? "waiting" : status;
   const derived = review && Object.hasOwn(reviewStatuses, review) ? reviewStatus(caller) : null;
@@ -74,7 +76,13 @@ export async function filteredSearchIds(deps: Deps, caller: Caller, ids: string[
     where a.id = any(${searchIds(ids)}) and a.archived_at is null and a.deleted_at is null
       ${type === null ? sql`and a.type is null` : type ? sql`and a.type = ${type}` : sql``}
       ${tag ? sql`and exists (select 1 from unnest(v.tags) tag where lower(tag) = lower(${tag}))` : sql``}
-      ${space ? sql`and (p.slug = lower(${space}) or lower(p.name) = lower(${space}))` : sql``}
+      ${
+        pickedSlug !== undefined
+          ? sql`and p.slug = ${pickedSlug}`
+          : space
+            ? sql`and (p.slug = ${space} or lower(p.name) = ${space})`
+            : sql``
+      }
       ${
         me
           ? sql`and ${ownerId} = ${viewerId(caller).person ?? null}`
@@ -111,7 +119,8 @@ export async function searchOptions(deps: Deps, caller: Caller, ids: string[]): 
     select 'tag' as field, lower(tag) as value, min(tag) as label from allowed a
       ${headJoin}, unnest(v.tags) tag group by lower(tag)
     union all
-    select distinct 'space', p.slug, p.name from allowed a join projects p on p.id = a.project_id
+    select 'space', 'slug:' || p.slug, p.name from projects p
+      join (select distinct project_id from allowed) used on used.project_id = p.id
     union all
     select distinct 'owner', owner.id::text, owner.name from allowed a ${ownerJoin}
       where owner.id::text is distinct from ${person ?? null}

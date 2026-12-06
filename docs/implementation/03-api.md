@@ -167,7 +167,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `GET /api/search/options` | `home.read` | Filter choices as `{ tag, space, owner, status }`, each a list of `{ value, label }`. Options come from readable live artifacts and their latest versions, plus the built-in review statuses and Me where applicable. |
 | `GET /api/activity?filter=all\|agents\|people&before=` | `home.read` | Activity rows the caller can see. |
 
-Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
+Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. Space picker values use `slug:<slug>` to match the exact slug, even when another space has that name. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
 
 `ArtifactCard` = `{ id, project, slug, title, cover: { renderHash } | { title }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
 
@@ -209,7 +209,7 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 
 Logo and profile picture uploads accept PNG, JPEG or WebP identified by their bytes. Both dimensions must be at least 64 pixels. The body is limited to 1 MiB and a decoded image to 16 megapixels. The server normalizes a single frame to metadata-free WebP, at most 512 pixels on the longer side.
 
-The viewer origin serves each upload at `/api/images/<version>.webp` with `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`, a sandboxed CSP and `Cache-Control: public, max-age=31536000, immutable`. A replacement gets a new URL. Anyone holding a current URL can load it, including signed-out viewers. A previously cached copy can outlive removal.
+The viewer origin serves each upload at `/api/images/<version>.webp` with `Content-Type: image/webp`, `X-Content-Type-Options: nosniff`, a sandboxed CSP, an ETag and `Cache-Control: private, no-cache`. A replacement gets a new URL. Anyone holding a current URL can load it, including signed-out viewers. The server checks that the version is current before honoring a conditional request.
 
 ## Lifecycle: archive and delete
 

@@ -24,7 +24,7 @@
   cursor: pointer;
 }
 .guide-tabs > button {
-  flex: none;
+  flex: 1 0 auto;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
 }
@@ -109,9 +109,6 @@
   .main:has(> .install-guide) {
     max-width: 920px;
   }
-  .guide-tabs {
-    flex-wrap: wrap;
-  }
 }
 /* The guide can also fill the New item sheet. Keep the existing form’s solid surface. */
 .sheet:has(> .install-guide) {
@@ -119,7 +116,4 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border-radius: 12px;
-}
-.sheet > .install-guide .guide-tabs {
-  flex-wrap: nowrap;
 }

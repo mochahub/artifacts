@@ -3,7 +3,16 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import type { OrgRow } from "../db/index.ts";
-import { guestLinks, guests, oauthGrants, people, sessions, shareLinks, tokens } from "../db/schema.ts";
+import {
+  artifacts,
+  guestLinks,
+  guests,
+  oauthGrants,
+  people,
+  sessions,
+  shareLinks,
+  tokens,
+} from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { MCP_PATH, requestOrigin } from "../http/origins.ts";
@@ -119,17 +128,19 @@ export async function guestCaller(
 ): Promise<Extract<Caller, { kind: "guest" }>> {
   const now = deps.clock.now();
   const rows = await deps.db
-    .select({ row: guestLinks, link: shareLinks })
+    .select({ row: guestLinks, link: shareLinks, deletedAt: artifacts.deletedAt })
     .from(guestLinks)
     .innerJoin(shareLinks, eq(shareLinks.id, guestLinks.shareLinkId))
+    .innerJoin(artifacts, eq(artifacts.id, shareLinks.artifactId))
     .where(eq(guestLinks.guestId, guestId));
-  const links: GuestLink[] = rows.map(({ row, link }) => ({
+  const links: GuestLink[] = rows.map(({ row, link, deletedAt }) => ({
     artifactId: link.artifactId,
     shareLinkId: link.id,
     permission: link.permission,
     name: row.name,
     // Checked on every request, so revoking a link ends access at once (02).
     active: org.settings.linkSharing && isLiveLink(link, now) && row.expiresAt > now,
+    artifactDeleted: deletedAt !== null,
   }));
   return { kind: "guest", guestId, links };
 }

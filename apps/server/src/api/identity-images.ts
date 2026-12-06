@@ -5,6 +5,7 @@ import { guests, org, people } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
+import { matchesEtag } from "../http/etag.ts";
 import { isUuid } from "../http/params.ts";
 import type { Routes } from "../http/routes.ts";
 import { identityImageKey, identityImageUrl } from "../layout.ts";
@@ -93,14 +94,17 @@ export function identityImageRoutes(routes: Routes, { bucket, db, limits, log }:
       ) as found
     `);
     if (!active?.found) return c.notFound();
+    const etag = `"${version}"`;
+    const headers = {
+      ETag: etag,
+      "Cache-Control": "private, no-cache",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    };
+    if (matchesEtag(c.req.header("if-none-match"), etag)) return c.body(null, 304, headers);
     const object = await bucket.get(identityImageKey(version));
     if (!object) return c.notFound();
     return new Response(Buffer.from(object.body), {
-      headers: {
-        "Content-Type": MEDIA_TYPE,
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-      },
+      headers: { ...headers, "Content-Type": MEDIA_TYPE },
     });
   });
 

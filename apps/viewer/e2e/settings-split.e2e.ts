@@ -112,7 +112,12 @@ test("an administrator sees both groups and can navigate organization settings",
 
 test("a member sees account settings and cannot open organization pages", async ({ page, browser }, info) => {
   const member = await join(page, browser, `settings-${info.project.name}@example.com`, "Settings member");
+  const headers = { Origin: new URL(page.url()).origin };
+  const name = `Review team ${info.project.name}`;
   try {
+    await member.page.setViewportSize(
+      info.project.name === "iphone" ? { width: 393, height: 852 } : { width: 1280, height: 800 },
+    );
     await member.page.goto("/settings");
     await expect(nav(member.page).getByRole("heading", { name: "Your account" })).toBeVisible();
     await expect(nav(member.page).getByRole("heading", { name: "Organization" })).toHaveCount(0);
@@ -122,10 +127,58 @@ test("a member sees account settings and cannot open organization pages", async 
     await expect(member.page.getByText("You have no command-line tokens.")).toBeVisible();
     await expect(member.page.getByRole("button", { name: "Create token" })).toHaveCount(0);
 
-    for (const route of ["/settings/org", "/settings/teams/example", "/settings/deleted"]) {
-      await member.page.goto(route);
-      await expect(member.page.getByText("Only admins can change this.")).toBeVisible();
-    }
+    await member.page.goto("/settings/org");
+    await expect(member.page.getByText("Only admins can change this.")).toBeVisible();
+
+    const created = await page.request.post("/api/teams", { headers, data: { name } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { team } = await created.json();
+    await member.page.goto("/settings");
+    await nav(member.page)
+      .getByRole("link", { name: /^Teams/ })
+      .click();
+    await member.page.getByRole("link", { name: new RegExp(name) }).click();
+    await expect(member.page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(member.page.getByRole("button", { name: `Rename ${name}` })).toHaveCount(0);
+    const rename = await member.page.request.patch(`/api/teams/${team.slug}`, {
+      headers,
+      data: { name: "Forbidden rename" },
+    });
+    expect(rename.status()).toBe(403);
+
+    const title = `Member's deleted page ${info.project.name}`;
+    const prepared = await member.page.request.post("/api/publish/prepare", {
+      headers,
+      data: { project: "camerabuddy", slug: `scoped-trash-${info.project.name}`, title, files: [] },
+    });
+    expect(prepared.ok(), await prepared.text()).toBe(true);
+    const { uploadId, artifactId } = await prepared.json();
+    const committed = await member.page.request.post("/api/publish/commit", {
+      headers,
+      data: {
+        uploadId,
+        files: {},
+        pages: [{ key: "plan", title, kind: "canvas", group: null, position: 0, meta: { boards: [] } }],
+        frames: [],
+        blocks: [],
+      },
+    });
+    expect(committed.ok(), await committed.text()).toBe(true);
+    const deleted = await member.page.request.post(`/api/artifacts/${artifactId}/delete`, { headers });
+    expect(deleted.ok(), await deleted.text()).toBe(true);
+    const denied = await member.page.request.get("/api/org/deleted");
+    expect(denied.status()).toBe(403);
+
+    await member.page.goto("/settings");
+    const scoped = member.page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/deleted",
+    );
+    await nav(member.page).getByRole("link", { name: "Recently deleted" }).click();
+    expect((await scoped).ok()).toBe(true);
+    await expect(member.page.getByRole("heading", { level: 1, name: "Recently deleted" })).toBeVisible();
+    await expect(member.page.getByText(title)).toBeVisible();
+    await member.page.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(member.page.getByText("Nothing here.")).toBeVisible();
   } finally {
     await member.context.close();
   }

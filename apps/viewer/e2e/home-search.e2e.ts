@@ -108,7 +108,15 @@ test("filter sheets, clear buttons and quoted tokens refine the same search", as
 
   await input.fill("release");
   await filters.getByRole("button", { name: "Space", exact: true }).click();
-  await page.getByRole("dialog", { name: "Space" }).getByRole("button", { name: "Camera Buddy" }).click();
+  const picked = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/search" && url.searchParams.get("space") === "slug:camerabuddy";
+  });
+  await page
+    .getByRole("dialog", { name: "Space" })
+    .getByRole("button", { name: /^Camera Buddy(?: camerabuddy)?$/ })
+    .click();
+  expect((await picked).ok()).toBeTruthy();
   await expect(filters.getByRole("button", { name: "Space Camera Buddy" })).toBeVisible();
   await expect(result).toBeVisible();
   await expect(

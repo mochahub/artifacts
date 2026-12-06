@@ -100,10 +100,19 @@ const AGENTS: Agent[] = [
     name: "OpenCode",
     docs: "https://opencode.ai/docs/mcp-servers/",
     skill: { folder: "~/.config/opencode/skills/artifacts/" },
-    config: (url) => json("mcp", { type: "remote", url }),
+    config: (url) =>
+      JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          mcp: { servers: { artifacts: { type: "remote", url } } },
+        },
+        null,
+        2,
+      ),
     setup: (
       <>
-        Add this to <b>opencode.json</b> in your project. Merge the Artifacts entry into any existing servers.
+        Add this to <b>opencode.json</b> in your project. Merge the Artifacts entry into{" "}
+        <code>mcp.servers</code>.
       </>
     ),
     signIn: (

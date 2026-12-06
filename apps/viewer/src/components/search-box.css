@@ -71,6 +71,9 @@
   min-height: 44px;
   overflow-wrap: anywhere;
 }
+.search-options .ss {
+  display: block;
+}
 .search-options .li svg {
   width: 16px;
   height: 16px;

@@ -110,7 +110,7 @@ function HomeScreen() {
             {home.recent.length ? (
               <div class="group">
                 {home.recent.map((card) => (
-                  <ArtifactRow card={card} key={card.id} />
+                  <ArtifactRow card={card} key={card.id} showStatus={card.status.kind !== "waiting"} />
                 ))}
               </div>
             ) : (

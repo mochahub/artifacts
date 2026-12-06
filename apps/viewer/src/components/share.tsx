@@ -229,8 +229,8 @@ export function ShareSheet({
   onChanged(): void;
 }) {
   const path = `/api/artifacts/${artifact.id}`;
-  const access = usePoll<ArtifactAccess>(`${path}/access`, 60_000);
-  const links = usePoll<ShareLinkState>(`${path}/link`, 60_000);
+  const access = usePoll<ArtifactAccess>(`${path}/access`, 60_000, { remember: false });
+  const links = usePoll<ShareLinkState>(`${path}/link`, 60_000, { remember: false });
   const url = useSignal<string | null>(null);
   const adding = useSignal<Level>("comment");
   const choosing = useSignal(false);

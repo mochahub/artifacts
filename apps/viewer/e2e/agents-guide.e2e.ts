@@ -86,7 +86,7 @@ test("Agents shows copyable setup instructions for every agent", async ({ page, 
   const url = `${baseURL}/api/mcp`;
   await expect(list.getByRole("tab")).toHaveCount(AGENTS.length);
   const scrolls = await list.evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(scrolls).toBe(info.project.name === "iphone");
+  if (info.project.name === "iphone") expect(scrolls).toBe(true);
   const rows = await list
     .getByRole("tab")
     .evaluateAll((tabs) => new Set(tabs.map((tab) => tab.getBoundingClientRect().top)).size);
@@ -104,6 +104,11 @@ test("Agents shows copyable setup instructions for every agent", async ({ page, 
       .locator("pre");
     await expect(snippet).toContainText(format);
     await expect(snippet).toContainText(url);
+    if (name === "OpenCode") {
+      expect(JSON.parse((await snippet.textContent()) ?? "")).toMatchObject({
+        mcp: { servers: { artifacts: { type: "remote", url } } },
+      });
+    }
     await expect(copy).toBeVisible();
     if (!remote) {
       await expect(panel.getByRole("row", { name: /Install the CLI/ })).toContainText(

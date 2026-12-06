@@ -68,7 +68,9 @@ const person = (id: string, role: "owner" | "admin" | "member" | "reviewer" | "o
 const guest = (permission: "view" | "comment", active: boolean): Caller => ({
   kind: "guest",
   guestId: "g",
-  links: [{ artifactId: ARTIFACT, shareLinkId: "l", permission, name: "Guest", active }],
+  links: [
+    { artifactId: ARTIFACT, shareLinkId: "l", permission, name: "Guest", active, artifactDeleted: false },
+  ],
 });
 const orgToken = (projectIds: string[] | null, scopes = ALL_SCOPES, tokenId = "t"): Caller => ({
   kind: "orgToken",

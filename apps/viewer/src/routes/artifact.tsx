@@ -19,9 +19,11 @@ import { useTitle } from "../title.ts";
  */
 export function ArtifactPage() {
   const { params } = useRoute();
-  const { route, url } = useLocation();
+  const { route } = useLocation();
   const project = params.project ?? "";
-  const remote = usePoll<Artifact>(artifactApi({ project, slug: params.artifact ?? "" }), 10_000);
+  const remote = usePoll<Artifact>(artifactApi({ project, slug: params.artifact ?? "" }), 10_000, {
+    fresh: true,
+  });
   // Another artifact's detail must not stand in for this one while it loads: the shape does.
   const artifact = remote.loading ? null : remote.data.value;
   useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
@@ -29,8 +31,8 @@ export function ArtifactPage() {
   const first = artifact?.pages.find((page) => page.changed) ?? artifact?.pages[0];
   const target = artifact?.project === project && first ? artifactHref(artifact, first.key) : null;
   useEffect(() => {
-    // The query rides along: `?edit=1` opens the editor on the page it lands on.
-    if (target) route(`${target}${url.includes("?") ? url.slice(url.indexOf("?")) : ""}`, true);
+    // Carry the query and fragment so edit links and anchors land on the chosen page.
+    if (target) route(`${target}${location.search}${location.hash}`, true);
   }, [target]);
   if (target) return <PlaceholderPage />;
   const frame = (inner: ComponentChildren) => (

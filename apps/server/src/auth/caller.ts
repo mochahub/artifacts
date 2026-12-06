@@ -10,6 +10,7 @@ export type GuestLink = {
   permission: Permission;
   name: string;
   active: boolean;
+  artifactDeleted: boolean;
 };
 
 export function guestCommentLink(links: GuestLink[], artifactId: string) {

@@ -92,6 +92,7 @@ describe("viewer search filters", () => {
 
     const deck = await published(t, token, {
       project: "archive-room",
+      projectName: "studio",
       slug: "deck",
       title: "Filter test deck",
       tags: ["Release notes draft"],
@@ -145,13 +146,19 @@ describe("viewer search filters", () => {
   });
 
   test("space matches a slug or name", async () => {
-    expect(await slugs({ q: "filter test", space: "studio" })).toEqual(["brief"]);
+    expect(await slugs({ q: "filter test deck space:studio" })).toEqual(["deck"]);
     expect(await slugs({ q: "filter test", space: "Product Studio" })).toEqual(["brief"]);
+  });
+
+  test("a picker value matches only its space's slug, even when another space has that name", async () => {
+    const studio = (await options()).space.filter(({ label }) => label === "Product Studio");
+    expect(studio).toEqual([{ value: "slug:studio", label: "Product Studio" }]);
+    expect(await slugs({ q: "filter test", space: "slug:studio" })).toEqual(["brief"]);
   });
 
   test("owner matches me, a person's ID, or a name and falls back to publisher", async () => {
     expect(await slugs({ owner: "me", type: "docs" })).toEqual([]);
-    expect(await slugs({ owner: "me", space: "studio" }, member.token)).toEqual(["brief"]);
+    expect(await slugs({ owner: "me", space: "slug:studio" }, member.token)).toEqual(["brief"]);
     expect(await slugs({ owner: member.id })).toEqual(["brief"]);
     expect(await slugs({ owner: "Avery Chen" })).toEqual(["brief"]);
     expect(await slugs({ q: "filter test deck", owner: "me" })).toEqual(["deck"]);
@@ -190,7 +197,7 @@ describe("viewer search filters", () => {
 
     const visible = await options(member.token);
     expect(visible.tag).toContainEqual({ value: "release notes", label: "Release notes" });
-    expect(visible.space).toContainEqual({ value: "studio", label: "Product Studio" });
+    expect(visible.space).toContainEqual({ value: "slug:studio", label: "Product Studio" });
     expect(visible.owner).toContainEqual({ value: "me", label: "Me" });
     expect(visible.status).toContainEqual({ value: "property:in review", label: "In review" });
     expect(JSON.stringify(visible)).not.toMatch(/private|secret-space|retired tag/i);

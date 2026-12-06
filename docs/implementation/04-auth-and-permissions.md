@@ -228,7 +228,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 |---|---|
 | `account.read` | Any person caller: a session or a CLI token |
 | `account.manage` | A person in a browser session, never a token: their sessions, password, passkeys, approving devices |
-| `profile.manage` | A person in a browser session or a guest with an active share link. Changes are scoped to the caller's own picture. |
+| `profile.manage` | A person in a browser session or a guest with an active share link to a non-deleted artifact. Changes are scoped to the caller's own picture. |
 | `home.read`, `project.list`, `project.read` | Any person caller; tokens with `read` |
 | `artifact.read` | Visibility rule above |
 | `artifact.comment` | owner, admin, member, reviewer; outside and guests with `comment` permission; cliToken with `comment`; orgToken with `comment` and an explicit `project_ids` entry for the visible artifact’s project. Not on archived artifacts. |

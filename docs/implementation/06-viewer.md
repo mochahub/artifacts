@@ -228,10 +228,11 @@ See [08-micro-apps.md](08-micro-apps.md#try-it). Phase 2.
 ## Polling, realtime and the service worker
 
 - **MVP polling:** poll with ETags: the open artifact's threads and versions every 10 seconds while the tab is visible; home and lists every 60 seconds.
+- **Remembered answers:** polls can show the last answer for the current identity while they revalidate. An identity change clears the answers and discards in-flight replies. A 401, 403, 404, or 410 clears the affected poll. The Share sheet asks the server for current answers, and an artifact's root address revalidates before choosing a page.
 - **Phase 2 realtime:** an open artifact uses `GET /api/events` (SSE) and refreshes on each event. With a stream open, its fast polls drop to one a minute as a safety net.
 - **Service worker** (Phase 2, with the install prompt):
   - caches the app shell, plus renders and article HTML of versions you've opened (cache-first, since they're immutable). Renders are fetched with `?via=app`, because a bucket's answer can't be read without CORS. Video and audio aren't kept.
-  - fetches API calls network-first, with the last response kept for offline reading. Search, sessions, sign-in answers, and anything that lists other people (people, tokens, invites, who an artifact is shared with, its saved data and files) are never kept.
+  - fetches API calls network-first, with the last response kept for offline reading. Search, sessions, sign-in answers, and anything that lists other people (people, tokens, invites, who an artifact is shared with, its saved data and files) are never kept. Share links and identity images also bypass the offline cache.
   - keeps at most 1,500 files and 300 API answers, oldest out first
   - forgets everything but the app when the artifact or the session says this device has no access (401, 403, 404, 410), and at sign-out. A revoked device keeps its copies only until it next reaches the server.
   - handles Web Push

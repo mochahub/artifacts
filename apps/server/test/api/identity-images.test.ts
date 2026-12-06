@@ -73,7 +73,7 @@ describe("logos and profile pictures", () => {
       expect(image.headers.get("content-type")).toBe("image/webp");
       expect(image.headers.get("x-content-type-options")).toBe("nosniff");
       expect(image.headers.get("content-security-policy")).toContain("sandbox");
-      expect(image.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(image.headers.get("cache-control")).toBe("private, no-cache");
       expect(await sharp(Buffer.from(await image.arrayBuffer())).metadata()).toMatchObject({
         width: 80,
         height: 80,
@@ -107,10 +107,17 @@ describe("logos and profile pictures", () => {
     expect(
       (await json<Me>(await t.api("/api/me", { cookie: ownerSession }))).person.pictureUrl,
     ).toBeUndefined();
+    if (!url) throw new Error("The member picture had no URL.");
+    const image = await t.api(url);
+    expect(image.headers.get("cache-control")).toBe("private, no-cache");
+    const etag = image.headers.get("etag");
+    if (!etag) throw new Error("The image had no ETag.");
+    const headers = { "If-None-Match": `W/${etag}` };
+    expect((await t.api(url, { headers })).status).toBe(304);
     expect(await json(await t.api(picture, { method: "DELETE", cookie: member.cookie }))).toEqual({
       url: null,
     });
-    expect((await t.api(url as string)).status).toBe(404);
+    expect((await t.api(url, { headers })).status).toBe(404);
   });
 
   test("guests update their own profile and existing comments use the current picture", async () => {
@@ -143,6 +150,24 @@ describe("logos and profile pictures", () => {
     const [thread] = await json<Thread[]>(await t.api(endpoint, { cookie: ownerSession }));
     expect(thread?.author.pictureUrl).toBe(pictureUrl);
     expect(thread?.comments[0]?.author.pictureUrl).toBe(pictureUrl);
+  });
+
+  test("a guest needs a live share to a non-deleted artifact to update their profile", async () => {
+    const { id } = await published(t, owner.token, { slug: "guest-profile-access", visibility: "me" });
+    const { url } = await json<{ url: string }>(
+      await t.api(`/api/artifacts/${id}/links`, {
+        method: "POST",
+        bearer: owner.token,
+        json: { permission: "view" },
+      }),
+    );
+    const cookie = await joinAsGuest(t, url, "Guest with one link");
+    expect((await upload(picture, png, cookie)).status).toBe(200);
+    expect(
+      (await t.api(`/api/artifacts/${id}/delete`, { method: "POST", cookie: ownerSession })).status,
+    ).toBe(200);
+    expect((await upload(picture, png, cookie)).status).toBe(403);
+    expect((await t.api(picture, { method: "DELETE", cookie })).status).toBe(403);
   });
 
   test("limits repeated uploads per caller", async () => {

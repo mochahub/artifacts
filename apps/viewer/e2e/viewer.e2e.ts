@@ -102,9 +102,9 @@ test("the artifact shows what changed, with the page switcher and version histor
     },
     { times: 1 },
   );
-  await page.goto("/camerabuddy/roadmap");
+  await page.goto("/camerabuddy/roadmap?from=home#intro");
   await expect(page.locator(".ph-line").first()).toBeVisible();
-  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan$/);
+  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan\?from=home#intro$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
   await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(1);
   await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");

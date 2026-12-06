@@ -40,7 +40,9 @@ export function Settings() {
   const section = path.split("/")[2] ?? "";
   // Teams stay open to members: a team lead manages their own team, and the server checks each change.
   const organization =
-    section === "teams" && isMember() ? undefined : ORGANIZATION.find(([id]) => id === section);
+    section === "deleted" || (section === "teams" && isMember())
+      ? undefined
+      : ORGANIZATION.find(([id]) => id === section);
   const Page = Object.hasOwn(PAGES, section) ? PAGES[section as keyof typeof PAGES] : SignIn;
   useTitle("Settings");
   return (

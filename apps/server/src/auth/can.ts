@@ -486,7 +486,10 @@ function canOnOrg(caller: Caller, action: Action): boolean {
     case "account.manage":
       return session;
     case "profile.manage":
-      return session || (caller.kind === "guest" && caller.links.some((link) => link.active));
+      return (
+        session ||
+        (caller.kind === "guest" && caller.links.some((link) => link.active && !link.artifactDeleted))
+      );
     case "deleted.read":
       return session || (caller.kind === "cliToken" && caller.scopes.includes("manage"));
     case "home.read":

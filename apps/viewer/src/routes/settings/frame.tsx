@@ -5,7 +5,7 @@ import { post } from "../../api.ts";
 import { useAction } from "../../components/reauth.tsx";
 import { forgetDrafts } from "../../editing/forget.ts";
 import { clearOffline, turnOffNotifications } from "../../notify.ts";
-import { me } from "../../session.ts";
+import { invalidateIdentity, me } from "../../session.ts";
 import "./settings.css";
 
 export const isAdmin = () => me.value?.role === "owner" || me.value?.role === "admin";
@@ -76,7 +76,13 @@ function SettingsNav({ path, index }: { path: string; index: boolean }) {
       <SettingsGroup
         title="Your account"
         rows={
-          isMember() && !isAdmin() ? [...ACCOUNT, ["teams", "Teams", "Teams you're in or lead"]] : ACCOUNT
+          isAdmin()
+            ? ACCOUNT
+            : [
+                ...ACCOUNT,
+                ["deleted", "Recently deleted"],
+                ...(isMember() ? [["teams", "Teams", "Teams you're in or lead"] as const] : []),
+              ]
         }
         path={path}
       />
@@ -92,6 +98,7 @@ function SettingsNav({ path, index }: { path: string; index: boolean }) {
             await post("/api/auth/logout");
             await clearOffline();
             await forgetDrafts().catch(() => {});
+            invalidateIdentity();
             location.href = "/sign-in";
           })
         }

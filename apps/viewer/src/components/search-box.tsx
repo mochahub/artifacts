@@ -87,6 +87,7 @@ export function SearchBox({
     const options = choices(key);
     return (
       options.find((choice) => choice.value === value)?.value ??
+      options.find((choice) => key === "space" && choice.value === `slug:${value}`)?.value ??
       options.find(
         (choice) =>
           ((key === "owner" || key === "space") && choice.label.toLowerCase() === value) ||
@@ -140,7 +141,7 @@ export function SearchBox({
           const selected =
             value &&
             (choices(key).find((choice) => choice.value === selectedOption(key))?.label ??
-              value.replace(/^property:/i, ""));
+              value.replace(/^(?:property|slug):/i, ""));
           return (
             <div class="search-filter" key={key}>
               <button
@@ -188,6 +189,11 @@ export function SearchBox({
   );
 
   const selectedValue = filter ? selectedOption(filter) : "";
+  const filterChoices = filter ? choices(filter) : [];
+  const spaceNames = new Map<string, number>();
+  if (filter === "space") {
+    for (const { label } of filterChoices) spaceNames.set(label, (spaceNames.get(label) ?? 0) + 1);
+  }
   const optionList = filter && (
     <div class="search-options">
       {filter !== "type" && remote.loading && <p class="ss">Loading options…</p>}
@@ -197,7 +203,7 @@ export function SearchBox({
         </button>
       )}
       <div class="group">
-        {[{ value: "", label: `Any ${labels[filter].toLowerCase()}` }, ...choices(filter)].map(
+        {[{ value: "", label: `Any ${labels[filter].toLowerCase()}` }, ...filterChoices].map(
           ({ value, label }, index) => {
             const selected = selectedValue === value;
             return (
@@ -209,7 +215,10 @@ export function SearchBox({
                 aria-pressed={selected}
                 onClick={() => choose(filter, value)}
               >
-                <span class="grow">{label}</span>
+                <span class="grow">
+                  <span class="tt">{label}</span>
+                  {(spaceNames.get(label) ?? 0) > 1 && <span class="ss">{value.slice(5)}</span>}
+                </span>
                 {selected && <Check aria-hidden="true" />}
               </button>
             );
