@@ -10,6 +10,7 @@ import { mapLimit } from "../map-limit.ts";
 import { putBlob } from "../publish/blobs.ts";
 
 const ARTICLE_SIDE = 640;
+const ARTICLE_MIN_SIDE = 200;
 const ARTICLE_MAX_BYTES = 16 * 1024 * 1024;
 
 export async function articleCover(
@@ -24,13 +25,19 @@ export async function articleCover(
   const head = await deps.bucket.head(key);
   if (!head || head.size > ARTICLE_MAX_BYTES) return null;
   const object = await deps.bucket.get(key);
-  if (!object || object.body.length > ARTICLE_MAX_BYTES) return null;
-  const thumbnail = await sharp(object.body, { limitInputPixels: 32_000_000 })
-    .autoOrient()
-    .resize(ARTICLE_SIDE, ARTICLE_SIDE, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer({ resolveWithObject: true })
-    .catch(() => null);
+  if (!object || object.body.length === 0 || object.body.length > ARTICLE_MAX_BYTES) return null;
+  // Any decode failure means "no usable image", so the backfill records null instead of retrying forever.
+  const thumbnail = await (async () => {
+    const image = sharp(object.body, { limitInputPixels: 32_000_000 });
+    const { width = 0, height = 0 } = await image.metadata();
+    // Badges and thin rules make poor covers; the text cover reads better.
+    if (Math.min(width, height) < ARTICLE_MIN_SIDE) return null;
+    return image
+      .autoOrient()
+      .resize(ARTICLE_SIDE, ARTICLE_SIDE, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+  })().catch(() => null);
   if (!thumbnail) return null;
   const { data, info } = thumbnail;
   const hash = await putBlob(deps, orgId, data, "image/webp");

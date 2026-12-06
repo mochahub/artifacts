@@ -133,6 +133,29 @@ test("Home selects the first article image from the first page with a cover, inc
   expect((await t.api(url, { redirect: "manual" })).status).toBe(401);
 });
 
+test("tiny or unreadable first images fall back to the text cover and backfill records null", async () => {
+  for (const [slug, body] of [
+    ["badge", await image(24, 24, "#223344")],
+    ["empty", Buffer.alloc(0)],
+  ] as const) {
+    const picture = file(`${slug}.webp`, body, "image/webp");
+    const html = file(`${slug}.html`, `<img src="artifacts:blob/${picture.sha256}"><p>Text</p>`);
+    const committed = await publish(slug, [page("article", { htmlHash: html.sha256 })], [html, picture]);
+    expect(committed.status, await committed.text()).toBe(200);
+    expect((await detail(slug)).cover).toEqual({ title: slug, summary: "The short description." });
+
+    // Model a version written before covers existed, then check the backfill settles it.
+    const byHtml = sql`${pages.meta}->>'htmlHash' = ${html.sha256}`;
+    await t.server.db
+      .update(pages)
+      .set({ meta: sql`${pages.meta} - 'cover'` })
+      .where(byHtml);
+    await backfillArticleCovers(t.server.deps);
+    const [row] = await t.server.db.select({ meta: pages.meta }).from(pages).where(byHtml);
+    expect(row?.meta).toHaveProperty("cover", null);
+  }
+});
+
 test("prototype covers are additive and replaceable in place by a publisher", async () => {
   const { width, height } = PROTOTYPE_COVER;
   const live = file("index.html", "<p>Hello</p>");
