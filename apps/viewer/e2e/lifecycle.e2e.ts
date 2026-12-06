@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { box, chooseMore, openMore, shot, token } from "./helpers.ts";
+import { box, chooseMore, moreItem, openMore, shot, token } from "./helpers.ts";
 import { publishCopy, publishPreparedCopy } from "./seed.ts";
 import { BASE_URL } from "./stack.ts";
 
@@ -17,7 +17,7 @@ test("archive shows the banner and stops comments; unarchive undoes it", async (
   await page.goto(`/camerabuddy/${slug}/plan`);
   const archived = await openMore(page);
   await expect(archived.getByText(/^Archived on .*Read-only\.$/)).toBeVisible();
-  await expect(archived.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
+  await expect(moreItem(archived, "Comment")).toHaveCount(0);
   await page.goto("/camerabuddy");
   await page.getByRole("button", { name: "Archived" }).click();
   // The iPhone and desktop runs share a project, so this looks for its own.
@@ -89,7 +89,7 @@ test("version history: preview, name, restore and compare", async ({ page }, inf
   await expect(sheet).toHaveCount(0);
   await page.reload();
   const menu = await openMore(page);
-  await expect(menu.getByRole("button", { name: "Version history, viewing v3" })).toHaveText("v3");
+  await expect(menu.locator(".vchip, .desktop-menu-version")).toHaveText("v3");
 });
 
 test("move an item to a folder from its page", async ({ page }, info) => {

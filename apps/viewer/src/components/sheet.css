@@ -121,3 +121,59 @@
     opacity: 0;
   }
 }
+
+.sheet.desktop-dialog {
+  inset: 0;
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 16px;
+  gap: 12px;
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  background: var(--bg);
+  backdrop-filter: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  animation: none;
+}
+.sheet.desktop-dialog:not([open]) {
+  display: none;
+}
+.desktop-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.42);
+}
+.desktop-dialog .shead .t {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.desktop-dialog .shead .x {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-radius: 6px;
+}
+.desktop-dialog .shead .x svg {
+  width: 16px;
+  height: 16px;
+}
+.desktop-dialog :is(.li, .vrow) {
+  min-height: 40px;
+  padding: 8px 12px;
+  gap: 8px;
+}
+.desktop-dialog :is(.tt, .ss, .sub) {
+  font-size: 14px;
+}
+.desktop-dialog .li > svg {
+  width: 16px;
+  height: 16px;
+}
+.desktop-dialog .group {
+  border-radius: 8px;
+}
+.desktop-dialog :is(.btn, .field) {
+  min-height: 34px;
+  border-radius: 6px;
+  font-size: 14px;
+}

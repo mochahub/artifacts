@@ -5,6 +5,7 @@ import { useEffect } from "preact/hooks";
 import { api, message, post } from "../api.ts";
 import { usePoll } from "../poll.ts";
 import { me } from "../session.ts";
+import { useDesktop } from "./desktop.ts";
 import { Sheet } from "./sheet.tsx";
 import "./deliveries.css";
 
@@ -29,7 +30,9 @@ function ThreadPicker({
   choose(choice: T3Ref | { threadId: string }): void;
 }) {
   const remote = usePoll<Candidate[]>(picker === "change" ? `${base}/home/candidates` : null, 60_000);
+  const desktop = useDesktop();
   useEffect(() => {
+    if (desktop) return;
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.stopImmediatePropagation();
@@ -37,7 +40,7 @@ function ThreadPicker({
     }
     window.addEventListener("keydown", closeOnEscape, true);
     return () => window.removeEventListener("keydown", closeOnEscape, true);
-  }, [close]);
+  }, [close, desktop]);
   const candidates =
     picker === "change"
       ? (remote.data.value ?? []).map(({ environmentId, threadId, title, machine, home }) => ({
@@ -98,7 +101,8 @@ function ThreadPicker({
   );
 }
 
-export function DeliveryRows({ artifact }: { artifact: Artifact }) {
+export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: boolean }) {
+  const item = menu ? { role: "menuitem" as const, tabIndex: -1 } : undefined;
   const base = `/api/artifacts/${artifact.id}`;
   const remote = usePoll<DeliveryState>(me.value ? `${base}/deliveries` : null, 10_000);
   const picker = useSignal<Picker | null>(null);
@@ -137,13 +141,18 @@ export function DeliveryRows({ artifact }: { artifact: Artifact }) {
       : "Ready to send";
 
   return (
-    <div class="group delivery-rows">
-      <div class="li">
-        <div class="grow">
+    <div class="group delivery-rows" role={menu ? "group" : undefined}>
+      <div class="li delivery-destination">
+        <div
+          class="grow"
+          title={
+            menu && home ? `Comments go to ${thread}${home.machine ? ` on ${home.machine}` : ""}` : undefined
+          }
+        >
           <div class="tt">Comments go to</div>
           <div class="ss">
             {home?.link ? (
-              <a href={home.link} target="_blank" rel="noreferrer">
+              <a {...item} href={home.link} target="_blank" rel="noreferrer">
                 {thread}
               </a>
             ) : home ? (
@@ -158,6 +167,7 @@ export function DeliveryRows({ artifact }: { artifact: Artifact }) {
           <button
             type="button"
             class="btn soft"
+            {...item}
             disabled={busy.value}
             onClick={() => {
               picker.value = "change";
@@ -181,6 +191,7 @@ export function DeliveryRows({ artifact }: { artifact: Artifact }) {
             <button
               type="button"
               class="btn soft"
+              {...item}
               disabled={busy.value}
               onClick={() => run(() => post(`${base}/deliveries/send`))}
             >
@@ -198,6 +209,7 @@ export function DeliveryRows({ artifact }: { artifact: Artifact }) {
             <button
               type="button"
               class="btn soft"
+              {...item}
               disabled={busy.value}
               onClick={() => run(() => post(`${base}/deliveries/${held.id}/release`))}
             >
@@ -213,6 +225,7 @@ export function DeliveryRows({ artifact }: { artifact: Artifact }) {
             <button
               type="button"
               class="btn soft"
+              {...item}
               disabled={busy.value}
               onClick={() => {
                 picker.value = "asking";

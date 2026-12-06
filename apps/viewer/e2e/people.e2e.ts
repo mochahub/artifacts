@@ -34,8 +34,7 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   const slug = `shared-${info.project.name}${info.repeatEachIndex}`;
   publishCopy(slug, token());
   await page.goto(`/camerabuddy/${slug}`);
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Share" }).click();
+  await chooseMore(page, "Share");
   await shot(page, "05-1-share");
   await page.getByRole("button", { name: "Change general access" }).click();
   await page.getByRole("button", { name: /^Anyone with the link/ }).click();

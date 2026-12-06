@@ -25,7 +25,7 @@ type Props = {
 /** A free-form page fills the window, with review controls behind its corner button. */
 export function PrototypeView({ artifact, page, version, threads, onChanged }: Props) {
   const scope = useSignal<DataScope | null>(null);
-  const pages = useSignal(false);
+  const pages = useSignal<HTMLButtonElement | null>(null);
   const title = page.title ?? page.key;
   const review = useReview<Draft & { pin?: Point }>({
     artifact,
@@ -84,24 +84,25 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         <CornerButton
           open={open}
           title={`${artifact.title}, v${version}: pages, share and versions`}
-          onClick={() => {
-            pages.value = true;
+          onClick={(anchor) => {
+            pages.value = anchor;
           }}
         />
       )}
       {pages.value && (
         <ArtifactSheet
+          anchor={pages.value}
           artifact={artifact}
           current={page.key}
           version={version}
           onChanged={onChanged}
           onClose={() => {
-            pages.value = false;
+            pages.value = null;
           }}
           onComment={
             canComment
               ? () => {
-                  pages.value = false;
+                  pages.value = null;
                   pins.start();
                 }
               : undefined
@@ -109,7 +110,7 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
           onComments={
             review.all.length
               ? () => {
-                  pages.value = false;
+                  pages.value = null;
                   review.listOpen.value = true;
                 }
               : undefined

@@ -1,6 +1,7 @@
 import type { Artifact } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import {
+  Check,
   Ellipsis,
   FileText,
   Folder,
@@ -18,6 +19,8 @@ import { me } from "../session.ts";
 import { StatusWord } from "./cards.tsx";
 import type { PageTool } from "./corner.tsx";
 import { DeliveryRows } from "./deliveries.tsx";
+import { useDesktop } from "./desktop.ts";
+import { DesktopMenu } from "./desktop-menu.tsx";
 import { DetailsRows } from "./details.tsx";
 import { ArchivedBanner, ArtifactMenu } from "./manage.tsx";
 import { ShareSheet } from "./share.tsx";
@@ -26,11 +29,9 @@ import { VersionSheet } from "./version-sheet.tsx";
 
 type Open = "menu" | "share" | "decide" | "versions" | "more" | "details";
 
-/**
- * Everything around an artifact, in one sheet opened from its page: the other pages, share, decide,
- * versions and the project. An artifact opens straight onto its work, so this replaces the overview screen.
- */
+/** The artifact's page switcher, actions and routing, opened from the viewer corner. */
 export function ArtifactSheet({
+  anchor,
   artifact,
   current,
   version,
@@ -40,6 +41,7 @@ export function ArtifactSheet({
   onComments,
   tools,
 }: {
+  anchor: HTMLButtonElement;
   artifact: Artifact;
   current: string;
   version: number;
@@ -50,7 +52,9 @@ export function ArtifactSheet({
   /** The page's own tools, listed first. */
   tools?: PageTool[];
 }) {
+  const desktop = useDesktop();
   const open = useSignal<Open>("menu");
+  const item = desktop ? { role: "menuitem" as const, tabIndex: -1 } : undefined;
   const canDecide =
     artifact.permissions.comment && artifact.permissions.decide !== false && !artifact.archivedAt && me.value;
   const back = () => {
@@ -82,44 +86,37 @@ export function ArtifactSheet({
 
   const groups = new Map<string | null, Artifact["pages"]>();
   for (const page of artifact.pages) groups.set(page.group, [...(groups.get(page.group) ?? []), page]);
-  return (
-    <Sheet
-      title={artifact.title}
-      className="artifact-sheet"
-      onClose={onClose}
-      extra={
-        <button
-          type="button"
-          class="vchip"
-          aria-label={`Version history, viewing v${version}`}
-          onClick={() => {
-            open.value = "versions";
-          }}
-        >
-          v{version}
-        </button>
-      }
-    >
-      <ArchivedBanner artifact={artifact} onChanged={onChanged} />
+  const content = (
+    <>
+      <ArchivedBanner menu={desktop} artifact={artifact} onChanged={onChanged} />
       {artifact.pages.length > 1 &&
         [...groups.entries()].map(([group, pages]) => (
           <>
             {group && (
               <span class="gh split">
                 <span>{group}</span>
-                <span>{pages.length}</span>
+                {!desktop && <span>{pages.length}</span>}
               </span>
             )}
-            <div class="group" key={group}>
+            <div
+              class="group"
+              {...(desktop ? { role: "group" as const, "aria-label": group ?? "Pages" } : undefined)}
+              key={group}
+            >
               {pages.map((page, index) => (
                 <a
                   class="li"
                   href={artifactHref(artifact, page.key)}
+                  {...(desktop
+                    ? { role: "menuitemradio" as const, tabIndex: -1, "aria-checked": page.key === current }
+                    : undefined)}
                   aria-current={page.key === current ? "page" : undefined}
                   onClick={onClose}
                   key={page.key}
                 >
-                  {group ? (
+                  {desktop && page.key === current ? (
+                    <Check />
+                  ) : group && !desktop ? (
                     <span class="fn num">{String(index + 1).padStart(2, "0")}</span>
                   ) : (
                     <span class="kind">{page.kind === "article" ? <FileText /> : <Images />}</span>
@@ -134,17 +131,18 @@ export function ArtifactSheet({
             </div>
           </>
         ))}
-      <DeliveryRows artifact={artifact} />
+      <DeliveryRows menu={desktop} artifact={artifact} />
       {artifact.decision && (
         <div class="status-note">
           <StatusWord card={artifact} />
           {artifact.decision.note && <p>{artifact.decision.note}</p>}
         </div>
       )}
-      <div class="group">
+      <div class="group" role={desktop ? "group" : undefined}>
         {artifact.permissions.guest && (
           <a
             class="li"
+            {...item}
             href={`/settings/profile?next=${encodeURIComponent(artifactHref(artifact, current))}`}
           >
             <User />
@@ -156,7 +154,10 @@ export function ArtifactSheet({
             type="button"
             class="li btn-li"
             key={tool.label}
-            aria-pressed={tool.pressed}
+            {...(desktop && tool.pressed !== undefined
+              ? { role: "menuitemcheckbox" as const, tabIndex: -1, "aria-checked": tool.pressed }
+              : item)}
+            aria-pressed={desktop ? undefined : tool.pressed}
             onClick={() => {
               onClose();
               tool.onClick();
@@ -175,7 +176,7 @@ export function ArtifactSheet({
           </button>
         ))}
         {onComment && (
-          <button type="button" class="li btn-li" onClick={onComment}>
+          <button type="button" class="li btn-li" {...item} onClick={onComment}>
             <MessageCircle />
             <div class="grow">
               <div class="tt">Comment</div>
@@ -183,7 +184,7 @@ export function ArtifactSheet({
           </button>
         )}
         {onComments && (
-          <button type="button" class="li btn-li" onClick={onComments}>
+          <button type="button" class="li btn-li" {...item} onClick={onComments}>
             <MessageCircle />
             <div class="grow">
               <div class="tt">View comments</div>
@@ -194,6 +195,7 @@ export function ArtifactSheet({
           <button
             type="button"
             class="li btn-li"
+            {...item}
             onClick={() => {
               open.value = "share";
             }}
@@ -208,6 +210,7 @@ export function ArtifactSheet({
           <button
             type="button"
             class="li btn-li"
+            {...item}
             onClick={() => {
               open.value = "decide";
             }}
@@ -221,6 +224,7 @@ export function ArtifactSheet({
         <button
           type="button"
           class="li btn-li"
+          {...item}
           onClick={() => {
             open.value = "versions";
           }}
@@ -233,6 +237,7 @@ export function ArtifactSheet({
         <button
           type="button"
           class="li btn-li"
+          {...item}
           onClick={() => {
             open.value = "details";
           }}
@@ -242,7 +247,7 @@ export function ArtifactSheet({
             <div class="tt">Details</div>
           </div>
         </button>
-        <a class="li" href={projectHref(artifact.project)} onClick={onClose}>
+        <a class="li" {...item} href={projectHref(artifact.project)} onClick={onClose}>
           <Folder />
           <div class="grow">
             <div class="tt">{artifact.projectName ?? artifact.project}</div>
@@ -252,6 +257,8 @@ export function ArtifactSheet({
           <button
             type="button"
             class="li btn-li"
+            {...item}
+            data-destructive={desktop || undefined}
             onClick={() => {
               open.value = "more";
             }}
@@ -263,6 +270,36 @@ export function ArtifactSheet({
           </button>
         )}
       </div>
+    </>
+  );
+
+  if (desktop) {
+    return (
+      <DesktopMenu anchor={anchor} title={artifact.title} version={version} onClose={onClose}>
+        {content}
+      </DesktopMenu>
+    );
+  }
+
+  return (
+    <Sheet
+      title={artifact.title}
+      className="artifact-sheet"
+      onClose={onClose}
+      extra={
+        <button
+          type="button"
+          class="vchip"
+          aria-label={`Version history, viewing v${version}`}
+          onClick={() => {
+            open.value = "versions";
+          }}
+        >
+          v{version}
+        </button>
+      }
+    >
+      {content}
     </Sheet>
   );
 }

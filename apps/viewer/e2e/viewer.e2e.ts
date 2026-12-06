@@ -3,6 +3,8 @@ import {
   box,
   chooseMore,
   here,
+  moreItem,
+  moreSurface,
   openMore,
   overflowsSideways,
   pointer,
@@ -121,22 +123,19 @@ test("the artifact shows what changed, with the page switcher and version histor
   await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");
 
   const menu = await openMore(page);
-  await expect(menu.getByRole("link", { name: "Camera Buddy", exact: true })).toHaveAttribute(
-    "href",
-    "/camerabuddy",
-  );
-  const plan = menu.getByRole("link", { name: "Plan Changed", exact: true });
+  await expect(moreItem(menu, "Camera Buddy")).toHaveAttribute("href", "/camerabuddy");
+  const plan = moreItem(menu, "Plan Changed");
   await expect(plan).toBeVisible();
   await expect(plan).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("button", { name: "Approve or request changes" })).toBeVisible();
+  await expect(moreItem(menu, "Approve or request changes")).toBeVisible();
   await expect(menu.getByText("Research")).toBeVisible();
   await shot(page, "01-5-switcher", desktop);
-  await menu.getByRole("button", { name: "Version history", exact: true }).click();
+  await moreItem(menu, "Version history").click();
   await expect(page.getByRole("dialog", { name: "Version history" }).getByText("v1")).toBeVisible();
   await shot(page, "01-6-versions", desktop);
   await page.keyboard.press("Escape");
 
-  await page.getByRole("dialog").getByRole("link", { name: /Mocks/ }).click();
+  await moreItem(moreSurface(page), /Mocks/).click();
   await expect(page).toHaveURL(/\/roadmap\/mocks$/);
   await expect(page.getByRole("img")).toHaveCount(26);
   await expect
@@ -289,9 +288,12 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
     .first()
     .evaluate((img: HTMLImageElement) => img.decode());
   await chooseMore(page, "Contents");
-  // Focus moves into the sheet, so a keyboard or screen reader user isn't left behind the dim.
-  await expect(page.getByRole("dialog", { name: "Contents" })).toBeFocused();
-  await page.getByRole("dialog").getByRole("button", { name: "Phase 2" }).click();
+  // Focus moves into the dialog as soon as it opens.
+  const contents = page.getByRole("dialog", { name: "Contents" });
+  await expect
+    .poll(() => contents.evaluate((element) => element.contains(document.activeElement)))
+    .toBe(true);
+  await contents.getByRole("button", { name: "Phase 2" }).click();
   await expect(page.locator('[data-block="phase-2"]')).toBeInViewport();
   expect(errors).toEqual([]);
 });
@@ -305,19 +307,15 @@ test("the reader's corner stays in reach while scrolling", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
   await expect(corner).toBeInViewport();
   expect(await box(page, ".corner")).toEqual(before);
-  await expect((await openMore(page)).getByRole("button", { name: "Contents" })).toBeVisible();
+  await expect(moreItem(await openMore(page), "Contents")).toBeVisible();
 });
 
 test("a pinned version shows that version", async ({ page }) => {
   await page.goto("/camerabuddy/roadmap/v/1/plan");
-  await expect(
-    (await openMore(page)).getByRole("button", { name: "Version history, viewing v1" }),
-  ).toHaveText("v1");
+  await expect((await openMore(page)).locator(".vchip, .desktop-menu-version")).toHaveText("v1");
   await expect(page.getByText("Ship pairing, live view")).toBeVisible();
   await page.goto("/camerabuddy/roadmap/plan?v=1");
-  await expect(
-    (await openMore(page)).getByRole("button", { name: "Version history, viewing v1" }),
-  ).toHaveText("v1");
+  await expect((await openMore(page)).locator(".vchip, .desktop-menu-version")).toHaveText("v1");
   await page.goto("/camerabuddy/roadmap/v/9/plan");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
 });

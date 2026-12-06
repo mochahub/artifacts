@@ -1,0 +1,64 @@
+.artifact-nav {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: calc(env(safe-area-inset-left) + 10px);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: min(38vw, 440px);
+  border: 1px solid var(--sep);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--tx2);
+  box-shadow: var(--lift);
+  font: 500 13px / 1.25 var(--ui);
+}
+
+.artifact-nav a {
+  display: block;
+  min-width: 0;
+  padding: 7px 3px;
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+.artifact-nav .artifact-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--tx);
+}
+.artifact-nav.breadcrumbs {
+  padding-right: 5px;
+}
+.artifact-nav.breadcrumbs .artifact-back {
+  width: 28px;
+  height: 30px;
+}
+.artifact-nav svg {
+  width: 16px;
+  height: 16px;
+}
+.artifact-nav a:hover,
+.artifact-nav a:focus-visible {
+  background: var(--soft);
+  color: var(--tx);
+}
+.artifact-nav a:focus-visible {
+  outline: 1px solid var(--tx);
+  outline-offset: -1px;
+}
+
+/* Keep the start of a narrow article clear of the back button. */
+@media (max-width: 899px) {
+  .artifact-nav ~ * .article {
+    padding-top: calc(env(safe-area-inset-top) + 56px);
+  }
+}
