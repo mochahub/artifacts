@@ -143,15 +143,13 @@ test("Home opens the guide and keeps the prompt ready to copy", async ({ page },
   if (!iphone) await showMachine(page);
   await page.goto("/");
   const dialog = page.getByRole("dialog", { name: "New item" });
+  await page.getByRole("button", { name: "New item", exact: true }).click();
   if (iphone) {
-    await page.getByRole("button", { name: "New item", exact: true }).click();
     await dialog.getByRole("button", { name: "Any other agent" }).click();
     await expect(dialog.getByRole("heading", { name: "Connect an agent" })).toBeVisible();
     await dialog.getByRole("button", { name: "Back to new item" }).click();
-    await dialog.getByRole("button", { name: "Docs", exact: true }).click();
-  } else {
-    await page.getByRole("button", { name: "Docs", exact: true }).click();
   }
+  await dialog.getByRole("button", { name: "Docs", exact: true }).click();
 
   const prompt = dialog.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("Write a short release note.");

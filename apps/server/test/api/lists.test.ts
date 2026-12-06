@@ -39,6 +39,8 @@ describe("lists and artifacts", () => {
   test("home lists what's waiting, and a seen version stops waiting", async () => {
     const home = Home.parse(await (await get("/api/home")).json());
     expect(home.waiting.map((card) => card.slug).sort()).toEqual(["roadmap", "secret"]);
+    expect(home.recent).toEqual([]);
+    expect(home.frontPage?.map((card) => card.slug).sort()).toEqual(["roadmap", "secret"]);
     const card = home.waiting.find((c) => c.slug === "roadmap") as ArtifactCard;
     expect(card).toMatchObject({
       latestVersion: 2,
@@ -63,6 +65,7 @@ describe("lists and artifacts", () => {
   test("a member doesn't see someone else's private artifact anywhere", async () => {
     const home = Home.parse(await (await get("/api/home", member)).json());
     expect(home.waiting.map((c) => c.slug)).toEqual(["roadmap"]);
+    expect(home.frontPage?.map((c) => c.slug)).toEqual(["roadmap"]);
     const list = ProjectArtifacts.parse(
       await (await get("/api/projects/camerabuddy/artifacts", member)).json(),
     );

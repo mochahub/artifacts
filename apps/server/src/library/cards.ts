@@ -399,6 +399,7 @@ export async function buildCards(
         properties: row.properties,
         folderId: row.folderId,
         cover: cover ?? { title: row.title, ...(latest.summary ? { summary: latest.summary } : {}) },
+        ...(cover && latest.summary ? { summary: latest.summary } : {}),
         pageCount: ownPages.length,
         latestVersion: latest.n,
         status,
