@@ -6,7 +6,7 @@ export const agent = "Ibis";
 export const owner = { name: "Neri Valefern", email: "neri@example.com", password: "A local owner password" };
 export const reviewer = { name: "Ossa Reedmere", email: "ossa@example.com" };
 export const camera = "/kestrelglass/field-camera";
-export const pinned = "The stop labels are too faint. Can we make them readable in daylight?";
+export const pinned = "Can we brighten the stop labels for daylight?";
 export const quote = "four of six testers lost the subject";
 export const fixed = "Raised the contrast on both groups of stop labels.";
 export const research = `${camera}/research`;
@@ -51,11 +51,11 @@ const cameraStyles = `
 .panel { position:absolute; bottom:0; left:0; right:0; padding:24px; background:#1b1d1e; border-top:1px solid #53514a; }
 .panel h2 { margin:0; font-size:23px; }
 .readout { display:block; margin:12px 0 20px; text-align:center; color:#ffc76f; font:700 50px/1 system-ui,sans-serif; }
-.stops { display:flex; justify-content:space-between; align-items:flex-start; margin:0 0 20px; text-align:center; font-size:15px; font-weight:650; }
-.stops div { display:flex; gap:13px; }
+.stops { display:flex; justify-content:space-between; align-items:flex-start; width:225px; margin:0 auto 20px; text-align:center; font-size:14px; font-weight:650; }
+.stops div { display:flex; gap:8px; }
 .group span::before { content:""; display:block; width:1px; height:10px; margin:0 auto 6px; background:#8d8d83; }
 .group { color:#f4f1e9; }
-.draft .group { color:#5b5a54; }
+.draft .group { color:#888479; }
 .stops strong { color:#ffc76f; }
 .stops strong::before { content:""; display:block; width:2px; height:10px; margin:0 auto 6px; background:#ffc76f; }
 .setting { display:flex; justify-content:space-between; padding:13px 0; border-top:1px solid #434542; font-size:15px; }
@@ -144,7 +144,7 @@ Locking focus before review kept the preview steady. The delay mattered less whe
 
 ## Open questions
 
-How quickly can we detect when the connection falls back to the field hub?
+When does the preview fall back to the field hub?
 `,
     ),
   ]);
@@ -169,6 +169,6 @@ export async function writeFieldNotes(dir: string) {
       join(dir, "notes.md"),
       "# Dusk field study\n\n![A sunset over the marsh](marsh.png)\n\nThe reed bank is a good place to test focus peaking. The signal weakens behind the ridge.\n",
     ),
-    Bun.write(join(dir, "marsh.svg"), landscape),
+    Bun.write(join(dir, "marsh.svg"), landscape.replace('viewBox="0 0 393 580"', 'viewBox="0 98 393 217"')),
   ]);
 }

@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { ActivityPage, Home } from "@artifacts/schema";
+import { ActivityPage, Home, Me, Thread } from "@artifacts/schema";
 import { type Browser, expect, type Locator, type Page, webkit } from "@playwright/test";
 import { chooseMore, join as inviteReviewer, settle, signIn, tap } from "../helpers.ts";
 import { fixtureCliEnv } from "../seed.ts";
@@ -72,8 +72,14 @@ async function picture(page: Page, path: string, kind: "logo" | "owner" | "revie
 async function post(page: Page, body: string) {
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await sheet.getByLabel("Comment").fill(body);
+  const saved = page.waitForResponse(
+    (response) => response.url().endsWith("/threads") && response.request().method() === "POST",
+  );
   await sheet.getByRole("button", { name: "Post" }).click();
+  const response = await saved;
+  expect(response.ok()).toBe(true);
   await expect(sheet).toHaveCount(0);
+  return String(Thread.parse(await response.json()).n);
 }
 
 async function openExposure(page: Page) {
@@ -89,13 +95,8 @@ async function seedReview(page: Page) {
   const bounds = await frame.boundingBox();
   if (!bounds) throw new Error("Exposure frame is off screen");
   await chooseMore(page, "Comment");
-  await tap(page, bounds.x + bounds.width * 0.43, bounds.y + bounds.height * 0.8);
-  await post(page, pinned);
-  const thread = page.getByRole("dialog").filter({ hasText: pinned });
-  await expect(thread).toBeVisible();
-  const label = await thread.getAttribute("aria-label");
-  const threadNumber = label?.match(/\d+/)?.[0];
-  if (!threadNumber) throw new Error("Cannot identify the published exposure comment");
+  await tap(page, bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.795);
+  const pinNumber = await post(page, pinned);
 
   await page.goto(research);
   const paragraph = page.locator("[data-block]").filter({ hasText: quote }).last();
@@ -112,12 +113,12 @@ async function seedReview(page: Page) {
     selection?.addRange(range);
   }, quote);
   await page.locator(".selbtn").click();
-  await post(page, "Can we check this again after the next firmware build?");
+  const quoteNumber = await post(page, "Can we check this again after the next firmware build?");
   await expect(page.locator("mark.hl")).toHaveText(quote);
-  return threadNumber;
+  return { pinNumber, quoteNumber };
 }
 
-async function screenshot(page: Page) {
+async function screenshot(page: Page, style?: string) {
   // WebKit only loads above-fold lazy images. Decode the visible pieces even when the
   // surrounding screen has already finished its network requests.
   await page.evaluate(async () => {
@@ -132,7 +133,7 @@ async function screenshot(page: Page) {
     );
   });
   await page.mouse.move(0, 0);
-  return page.screenshot({ animations: "disabled", caret: "hide" });
+  return page.screenshot({ animations: "disabled", caret: "hide", style });
 }
 
 async function captureReview(
@@ -145,11 +146,27 @@ async function captureReview(
     page.request.get("/api/activity"),
   ]);
   const queue = Home.parse(await home.json()).waiting;
+  expect(queue).toHaveLength(3);
   expect(queue.find((card) => `/${card.project}/${card.slug}` === camera)?.latestVersion).toBe(2);
   expect(ActivityPage.parse(await activity.json()).items.some((item) => item.kind === "fixed")).toBe(true);
+  const morning = new Date();
+  if (morning.getHours() >= 9) morning.setDate(morning.getDate() + 1);
+  morning.setHours(9, 41, 0, 0);
+  await page.clock.setFixedTime(morning);
   await page.goto("/");
-  await expect(page.getByRole("link", { name: /Kestrelglass field camera/ }).first()).toBeVisible();
-  const inbox = await screenshot(page);
+  await expect(page.locator(".home-note")).toContainText(
+    "Since you last looked, there were 2 new versions and 1 comment, and 3 items are waiting on you.",
+  );
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeInViewport();
+  const covers = page.locator(".home-needs-list .cover img");
+  await expect(covers).toHaveCount(3);
+  for (const cover of await covers.all()) await decode(cover);
+  await decode(page.locator(".home-lead .cover img"));
+  // Keep the next story's text below the handset crop, where the floating tab bar would obscure it.
+  const homeImage = await screenshot(
+    page,
+    ".home-lead .cover { aspect-ratio: 1.7 } .home-lead .cover img { object-fit: cover }",
+  );
 
   await page.emulateMedia({ colorScheme: "dark" });
   await openExposure(page);
@@ -175,7 +192,14 @@ async function captureReview(
   const comments = desktopPage.getByRole("complementary", { name: "Comments" });
   await comments.getByRole("button", { name: "Fixed 1", exact: true }).click();
   await expect(comments.getByText(pinned)).toBeVisible();
+  await expect(
+    desktopPage.getByRole("navigation", { name: "Artifact navigation" }).getByRole("link", { name: "Home" }),
+  ).toBeVisible();
+  await desktopPage.keyboard.press("0");
   await settle(desktopPage);
+  for (const frame of await desktopPage.locator(".fr img").all()) {
+    await expect(frame).toBeInViewport({ ratio: 1 });
+  }
   const desktop = await screenshot(desktopPage);
   await wide.close();
 
@@ -191,7 +215,7 @@ async function captureReview(
   await expect(regions.first()).toBeInViewport();
   await expect(regions.last()).toBeInViewport();
   const compare = await screenshot(page);
-  return { inbox, pin, thread: threadImage, desktop, quote: quoteImage, compare };
+  return { home: homeImage, pin, thread: threadImage, desktop, quote: quoteImage, compare };
 }
 
 export async function capture(repo: string, temp: string, setupToken: string) {
@@ -258,12 +282,25 @@ export async function capture(repo: string, temp: string, setupToken: string) {
     const cameraDir = join(temp, "camera");
     await writeCamera(cameraDir, 1);
     await cli(cameraDir, "publish", "-m", "Exposure picker ready for review");
-    const threadNumber = await seedReview(phone);
+    const { pinNumber, quoteNumber } = await seedReview(phone);
 
     const fieldwork = join(temp, "fieldwork");
     await writeFieldNotes(fieldwork);
-    await magick(join(fieldwork, "marsh.svg"), "-strip", join(fieldwork, "marsh.png"));
+    const illustration = await browser.newPage({ viewport: { width: 760, height: 420 } });
+    const marsh = await Bun.file(join(fieldwork, "marsh.svg")).text();
+    await illustration.setContent(
+      `<style>body{margin:0}svg{display:block;width:100vw;height:100vh}</style>${marsh}`,
+    );
+    await illustration.screenshot({ path: join(fieldwork, "marsh.png") });
+    await illustration.close();
     await cli(fieldwork, "publish", "-m", "Added the dusk walkthrough");
+    const duskSeen = phone.waitForResponse(
+      (response) =>
+        response.url().endsWith("/seen") && response.request().method() === "POST" && response.ok(),
+    );
+    await phone.goto("/fieldwork/dusk-study");
+    await duskSeen;
+    let lastVisit = 0;
     for (const [template, project, title, type] of [
       ["design-review", "wayfinding", "Trail marker exploration", "design"],
       ["presentation", "fieldwork", "Marsh survey readout", "slides"],
@@ -306,6 +343,7 @@ export async function capture(repo: string, temp: string, setupToken: string) {
                 "Which marker is easier to spot at dusk?",
               ),
       );
+      if (template === "presentation") lastVisit = Date.now();
       await cli(dir, "publish", "-m", "Ready for a first pass");
     }
 
@@ -318,9 +356,17 @@ export async function capture(repo: string, temp: string, setupToken: string) {
       "--note",
       "mocks/exposure-picker=Stop labels now read in daylight",
     );
-    await cli(cameraDir, "reply", threadNumber, fixed, "--fixed");
+    await cli(cameraDir, "reply", quoteNumber, "I’ll run another latency check after the firmware update.");
+    await cli(cameraDir, "reply", pinNumber, fixed, "--fixed");
 
-    const shots = await captureReview(browser, phone, threadNumber);
+    const identity = await phone.request.get("/api/me");
+    expect(identity.ok()).toBe(true);
+    const { person } = Me.parse(await identity.json());
+    await phone.addInitScript(({ key, since }) => localStorage.setItem(key, String(since)), {
+      key: `artifacts.home.last-visit.${person.id}`,
+      since: lastVisit,
+    });
+    const shots = await captureReview(browser, phone, pinNumber);
     for (const [name, height] of [
       ["hero", 963],
       ["review-loop", 1053],

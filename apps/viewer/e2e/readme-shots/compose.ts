@@ -31,7 +31,7 @@ export async function magick(...args: string[]) {
   if ((await result.exited) !== 0) throw new Error("ImageMagick could not compose a capture");
 }
 
-export type Shot = "desktop" | "thread" | "inbox" | "pin" | "quote" | "compare";
+export type Shot = "desktop" | "thread" | "home" | "pin" | "quote" | "compare";
 
 const captions = [
   ["A new version waits", "The agent publishes. Reviewers see what changed."],
@@ -45,7 +45,7 @@ export function stage(shots: Record<Shot, Buffer>, hero: boolean) {
   const phone = (name: Shot) => `<div class="phone">${img(name)}</div>`;
   const body = hero
     ? `<div class="desktop"><div class="chrome"><i></i><i></i><i></i><span>artifacts.example.com</span></div>${img("desktop")}</div>${phone("thread")}`
-    : (["inbox", "pin", "quote", "compare"] as const)
+    : (["home", "pin", "quote", "compare"] as const)
         .map((name, i) => {
           const [title, text] = captions[i] ?? [];
           return `<div class="step">${phone(name)}<h2><b>${i + 1}</b> ${title}</h2><p>${text}</p></div>`;
@@ -71,44 +71,57 @@ export function stage(shots: Record<Shot, Buffer>, hero: boolean) {
 }
 
 export async function composeTemplates(temp: string, titles: ReadonlyMap<string, string>) {
+  const width = 2368;
+  const gutter = 15;
+  const background = "#1b1c1f";
   const rows: string[] = [];
   for (const [i, row] of templateRows.entries()) {
-    const args: string[] = [];
-    for (const [template, frame] of row) {
+    const files = row.map(([template, frame]) => {
       const dir = titles.get(template);
       if (!dir) throw new Error(`Missing rendered template: ${template}`);
-      if (args.length) args.push("(", "-size", "15x1", "xc:#1b1c1f", ")");
-      args.push("(", join(dir, ".artifacts/render", `${frame}.1x.png`), "-resize", "x300", ")");
-    }
+      return join(dir, ".artifacts/render", `${frame}.1x.png`);
+    });
+    const identify = Bun.spawn(["magick", "identify", "-format", "%w %h\n", ...files]);
+    const geometry = await new Response(identify.stdout).text();
+    if ((await identify.exited) !== 0) throw new Error("Could not measure template frames");
+    const ratios = geometry
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [w, h] = line.split(" ").map(Number);
+        if (!w || !h) throw new Error("Invalid template frame dimensions");
+        return w / h;
+      });
+    const contentWidth = width - gutter * (files.length - 1);
+    const scale = contentWidth / ratios.reduce((sum, ratio) => sum + ratio, 0);
+    const height = Math.round(scale);
+    let right = 0;
+    const args = files.flatMap((file, index) => {
+      const ratio = ratios[index];
+      if (!ratio) throw new Error(`Missing dimensions for ${file}`);
+      const left = right;
+      right += ratio * scale;
+      const frameWidth = Math.round(right) - Math.round(left);
+      return [
+        ...(index ? ["(", "-size", `${gutter}x${height}`, `xc:${background}`, ")"] : []),
+        "(",
+        file,
+        "-resize",
+        `${frameWidth}x${height}!`,
+        ")",
+      ];
+    });
     const output = join(temp, `template-row-${i}.png`);
-    await magick(...args, "-background", "#1b1c1f", "+append", output);
+    await magick(...args, "+append", output);
     rows.push(output);
   }
-  const [first, second, third] = rows;
-  if (!first || !second || !third) throw new Error("Missing template row");
   await magick(
-    "-background",
-    "#1b1c1f",
-    first,
-    "(",
-    "-size",
-    "1x15",
-    "xc:#1b1c1f",
-    ")",
-    second,
-    "(",
-    "-size",
-    "1x15",
-    "xc:#1b1c1f",
-    ")",
-    third,
+    ...rows.flatMap((row, index) =>
+      index ? ["(", "-size", `${width}x${gutter}`, `xc:${background}`, ")", row] : [row],
+    ),
     "-append",
-    "-gravity",
-    "northwest",
-    "-extent",
-    "2368x932",
     "-bordercolor",
-    "#1b1c1f",
+    background,
     "-border",
     "16",
     "-strip",
