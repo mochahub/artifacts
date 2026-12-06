@@ -27,6 +27,8 @@ const BRIEFS = 4;
 const LOG = 6;
 const PAGE_SIZE = 20;
 
+const VISIT_GAP_MS = 30 * 60 * 1000;
+
 function previousVisit(key: string, now: number) {
   const saved = Number(readStored(key));
   return saved > 0 && saved <= now ? saved : undefined;
@@ -49,7 +51,7 @@ function changes(activity: ActivityPage | null, since: number) {
   let agentVersions = 0;
   let comments = 0;
   for (const item of items) {
-    if (Date.parse(item.createdAt) <= since) continue;
+    if (item.you || Date.parse(item.createdAt) <= since) continue;
     if (item.kind === "published" || item.kind === "checkpointed") {
       versions += 1;
       if (item.agent) agentVersions += 1;
@@ -75,7 +77,8 @@ function MorningNote({
   waiting?: number;
 }) {
   const hour = new Date(now).getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting =
+    hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = me.value?.name.trim().split(/\s+/, 1)[0];
   let news: ComponentChildren;
   if (update) {
@@ -150,7 +153,7 @@ function NeedsYou({
                   <strong>{card.title}</strong>
                   <p class="home-card-meta">
                     {card.counts.repliesToYou > 0 ? (
-                      <span class="home-agent">
+                      <span class={card.agent ? "home-agent" : "home-person"}>
                         {plural(card.counts.repliesToYou, "reply", "replies")} to you
                       </span>
                     ) : card.counts.open > 0 ? (
@@ -230,10 +233,12 @@ function FrontPage({
                 {lead.agent && <AgentMark />}
                 <Byline card={lead} />
                 {!!lead.counts.changedFrames && (
-                  <span class="home-agent">{plural(lead.counts.changedFrames, "frame")} changed</span>
+                  <span class={lead.agent ? "home-agent" : undefined}>
+                    {plural(lead.counts.changedFrames, "frame")} changed
+                  </span>
                 )}
                 {!!lead.counts.repliesToYou && (
-                  <span class="home-agent">
+                  <span class={lead.agent ? "home-agent" : "home-person"}>
                     {plural(lead.counts.repliesToYou, "reply", "replies")} to you
                   </span>
                 )}
@@ -282,12 +287,12 @@ function FrontPage({
 function OvernightLog({ poll, now, since }: { poll: Remote<ActivityPage>; now: number; since?: number }) {
   const lines = poll.data.value?.items.slice(0, LOG);
   const oldest = lines?.at(-1);
-  const away = since === undefined || (oldest && Date.parse(oldest.createdAt) > since);
+  const away = since !== undefined && !!oldest && Date.parse(oldest.createdAt) > since;
   return (
     <section aria-labelledby="home-log-title">
       <div class="home-section-head">
         <h2 id="home-log-title">{away ? "While you were away" : "Recent activity"}</h2>
-        {away && since !== undefined && <span>Since {activityTime(since, now)}</span>}
+        {away && <span>Since {activityTime(since, now)}</span>}
       </div>
       <Loaded from={[poll]} value={lines} placeholder={<PlaceholderRows rows={3} />}>
         {(items) =>
@@ -298,9 +303,7 @@ function OvernightLog({ poll, now, since }: { poll: Remote<ActivityPage>; now: n
                 const { actor, action } = activityCopy(item);
                 const copy = (
                   <>
-                    <b class={item.agent ? "home-agent" : item.you ? "home-person" : undefined}>
-                      {item.you ? "You" : actor}
-                    </b>{" "}
+                    <b class={item.agent ? "home-agent" : "home-person"}>{item.you ? "You" : actor}</b>{" "}
                     {action}
                   </>
                 );
@@ -406,10 +409,19 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
   const creating = useSignal(false);
   const search = useSignal("");
   const key = `artifacts.home.last-visit.${me.value?.id}`;
+  const wake = useSignal(0);
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === "visible") wake.value += 1;
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [wake]);
+  // wake.value re-reads the clock when the tab returns.
   const [now, seenAt] = useMemo(() => {
     const now = Date.now();
     return [now, previousVisit(key, now)] as const;
-  }, [key]);
+  }, [key, wake.value]);
   const loaded =
     !!home.data.value &&
     !!activity.data.value &&
@@ -419,7 +431,10 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
     !activity.error.value;
   useEffect(() => {
     if (view || !loaded) return;
-    writeStored(key, String(Math.max(now, previousVisit(key, Date.now()) ?? 0)));
+    // Coming back from an artifact a minute later shouldn't wipe what was new.
+    const previous = previousVisit(key, Date.now());
+    if (previous !== undefined && now - previous < VISIT_GAP_MS) return;
+    writeStored(key, String(now));
   }, [key, loaded, now, view]);
   const href = (view: string, page = 1) =>
     `/?${new URLSearchParams({ ...params, view, ...(page > 1 ? { page: String(page) } : {}) })}`;
@@ -435,7 +450,9 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
         <div class="home-brand">
           <OrgLogo /> {meta.value?.orgName}
         </div>
-        <time class="home-date">{dateLabel(new Date(now))}</time>
+        <time class="home-date" dateTime={new Date(now).toISOString().slice(0, 10)}>
+          {dateLabel(new Date(now))}
+        </time>
         <div class="home-tools">
           <form
             class="search home-search"
@@ -494,6 +511,10 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
           const cards = data.frontPage ?? data.recent;
           const frontIds = new Set(cards.map(({ id }) => id));
           const recent = [...cards, ...data.recent.filter(({ id }) => !frontIds.has(id))];
+          // Items already in Needs you don't repeat on the front page, unless nothing else is new.
+          const needed = new Set(waiting.slice(0, WAITING).map(({ id }) => id));
+          const fresh = cards.filter(({ id }) => !needed.has(id));
+          const frontCards = fresh.length ? fresh : cards;
           if (view) {
             return (
               <HomeList
@@ -509,7 +530,7 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
             <>
               <NeedsYou cards={waiting} spaceName={spaceName} href={href("waiting")} />
               <FrontPage
-                cards={cards}
+                cards={frontCards}
                 recentCount={recent.length}
                 newCount={
                   update.versions > 0 ? `${update.truncated ? "At least " : ""}${update.versions}` : null
