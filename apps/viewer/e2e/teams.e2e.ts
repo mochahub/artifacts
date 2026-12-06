@@ -21,7 +21,11 @@ test("make a team, add someone, and share with it from a phone", async ({ page, 
   await sam.page.goto(`/camerabuddy/${slug}`);
   await expect(sam.page.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
 
-  await page.goto("/settings/teams");
+  await page.goto("/settings");
+  await page
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("link", { name: /^Teams/ })
+    .click();
   await page.getByRole("button", { name: "New team" }).click();
   await page.getByLabel("Name").fill(`Design ${run}`);
   await page.getByLabel("What it's for").fill("The people who review the mocks");

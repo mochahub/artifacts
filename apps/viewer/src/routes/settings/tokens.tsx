@@ -1,7 +1,9 @@
-import type { OrgTokenCreated, OrgTokenList, ProjectRow, TokenScope } from "@artifacts/schema";
+import type { OrgTokenCreated, OrgTokenList, ProjectRow, SessionList, TokenScope } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { Check } from "lucide-preact";
 import { del, post } from "../../api.ts";
+import { Loaded } from "../../components/loaded.tsx";
+import { PlaceholderRows } from "../../components/placeholder.tsx";
 import { useAction } from "../../components/reauth.tsx";
 import { ago } from "../../format.ts";
 import { usePoll } from "../../poll.ts";
@@ -10,6 +12,43 @@ import { Frame } from "./frame.tsx";
 const SCOPES = ["publish", "read", "org"] as const satisfies readonly TokenScope[];
 
 export function Tokens() {
+  const list = usePoll<SessionList>("/api/me/sessions", 60_000);
+  const action = useAction({ after: list.refresh });
+  return (
+    <Frame title="Tokens">
+      <p class="sub">Signing in with the command line creates a token for that machine.</p>
+      <Loaded from={[list]} value={list.data.value} placeholder={<PlaceholderRows rows={2} />}>
+        {(sessions) => {
+          const tokens = sessions.filter((row) => row.kind === "cli");
+          if (tokens.length === 0) return <p class="fn">You have no command-line tokens.</p>;
+          return (
+            <div class="group">
+              {tokens.map((row) => (
+                <div class="li" key={row.id}>
+                  <div class="grow">
+                    <div class="tt">{row.name}</div>
+                    <div class="ss">{row.lastSeenAt ? `Used ${ago(row.lastSeenAt)}` : "Not used yet"}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn soft fit"
+                    onClick={() => action.run(() => del(`/api/me/sessions/${row.id}`))}
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        }}
+      </Loaded>
+      {action.error.value && <p class="err">{action.error.value}</p>}
+      {action.sheet}
+    </Frame>
+  );
+}
+
+export function OrgTokens() {
   const list = usePoll<OrgTokenList>("/api/tokens", 60_000);
   const action = useAction();
   const name = useSignal("");
@@ -17,7 +56,7 @@ export function Tokens() {
   const projects = usePoll<ProjectRow[]>("/api/projects", 60_000);
   const chosen = useSignal<string[]>([]);
   return (
-    <Frame title="Tokens">
+    <Frame title="Organization tokens">
       <p class="sub">
         For CI and headless agents. A token can publish and read, but never resolve, approve or purge.
       </p>

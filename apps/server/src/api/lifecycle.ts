@@ -10,7 +10,7 @@ import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MA
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
-import { type CallerFor, seesArtifact } from "../auth/can.ts";
+import { type CallerFor, runsTheOrg, seesArtifact } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -156,10 +156,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
     },
   );
 
-  routes.get("/api/deleted", { action: "deleted.read" }, async (c) => {
-    const orgId = c.var.org.id;
-    const mine = c.var.caller.person;
-    const admin = mine.role === "owner" || mine.role === "admin";
+  async function deletedList(orgId: string, personId: string | null): Promise<DeletedList> {
     const [gone, removed] = await Promise.all([
       db
         .select({ row: artifacts, project: projects.slug, by: people.name })
@@ -170,7 +167,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           and(
             eq(artifacts.orgId, orgId),
             isNotNull(artifacts.deletedAt),
-            admin ? undefined : eq(artifacts.deletedBy, mine.id),
+            personId ? eq(artifacts.deletedBy, personId) : undefined,
           ),
         )
         .orderBy(desc(artifacts.deletedAt)),
@@ -185,7 +182,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
             eq(versions.orgId, orgId),
             isNotNull(versions.deletedAt),
             isNull(artifacts.deletedAt),
-            admin ? undefined : eq(versions.deletedBy, mine.id),
+            personId ? eq(versions.deletedBy, personId) : undefined,
           ),
         )
         .orderBy(desc(versions.deletedAt)),
@@ -196,7 +193,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       slug: row.slug,
       title: row.title,
     });
-    return c.json([
+    return [
       ...gone.map(({ row, project, by }) => ({
         kind: "artifact" as const,
         artifact: view(row, project),
@@ -212,8 +209,17 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
         deletedAt: version.deletedAt?.toISOString(),
         purgeAfter: version.purgeAfter?.toISOString(),
       })),
-    ] satisfies DeletedList);
+    ];
+  }
+
+  routes.get("/api/deleted", { action: "deleted.read" }, async (c) => {
+    const person = c.var.caller.person;
+    return c.json(await deletedList(c.var.org.id, runsTheOrg(person) ? null : person.id));
   });
+
+  routes.get("/api/org/deleted", { action: "org.manage" }, async (c) =>
+    c.json(await deletedList(c.var.org.id, null)),
+  );
 
   /** Version :n, after the guard: who can't act on the artifact never learns which versions it has. */
   async function versionParam(c: RouteRequest<Caller, LoadedArtifact>) {

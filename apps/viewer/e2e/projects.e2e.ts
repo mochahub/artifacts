@@ -58,10 +58,10 @@ test("restrict a project: it says what happens, and it's gone for everyone else"
 // Not changed here: the restrict test above counts on new projects being visible to everyone meanwhile.
 test("organization settings show who new projects are visible to", async ({ page }) => {
   await page.goto("/settings/org");
-  await expect(page.getByText("New projects are visible to")).toBeVisible();
-  const restricted = page.getByRole("button", { name: "Only people added" });
-  // Its own pair of choices: another setting on the page offers Organization too.
-  const org = restricted.locator("..").getByRole("button", { name: "Organization" });
-  await expect(org).toHaveAttribute("aria-pressed", "true");
-  await expect(restricted).toHaveAttribute("aria-pressed", "false");
+  const setting = page.getByRole("button", { name: /^New project access/ });
+  await expect(setting).toContainText("Organization");
+  await setting.click();
+  const sheet = page.getByRole("dialog", { name: "New project access" });
+  await expect(sheet.getByRole("radio", { name: "Organization" })).toBeChecked();
+  await expect(sheet.getByRole("radio", { name: "Only people added" })).not.toBeChecked();
 });

@@ -1,11 +1,45 @@
 import type { OrgInfo } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
+import { ChevronRight } from "lucide-preact";
 import { api } from "../../api.ts";
 import { Loaded } from "../../components/loaded.tsx";
 import { PlaceholderRows } from "../../components/placeholder.tsx";
 import { useAction } from "../../components/reauth.tsx";
+import { Sheet } from "../../components/sheet.tsx";
 import { usePoll } from "../../poll.ts";
 import { Frame } from "./frame.tsx";
+
+const CHOICES = [
+  {
+    key: "defaultVisibility",
+    label: "New artifact visibility",
+    description: "Who can see newly published artifacts.",
+    options: [
+      ["org", "Organization"],
+      ["me", "Only me"],
+    ],
+  },
+  {
+    key: "defaultProjectAccess",
+    label: "New project access",
+    description: "Who can open newly created projects.",
+    options: [
+      ["org", "Organization"],
+      ["restricted", "Only people added"],
+    ],
+  },
+  {
+    key: "linkSharing",
+    label: "Share links",
+    description: "Let people share with anyone who has the link.",
+    options: [
+      [true, "On"],
+      [false, "Off"],
+    ],
+  },
+] as const;
+
+type Choice = (typeof CHOICES)[number];
 
 export function OrgSettings() {
   const org = usePoll<OrgInfo>("/api/org", 60_000);
@@ -20,6 +54,11 @@ export function OrgSettings() {
 
 function Form({ body, refresh }: { body: OrgInfo; refresh(): Promise<void> }) {
   const name = useSignal<string | null>(null);
+  const active = useSignal<Choice | null>(null);
+  const setting = active.value;
+  const close = () => {
+    active.value = null;
+  };
   const action = useAction({ after: refresh });
   const save = (json: unknown) => action.run(() => api("/api/org", { method: "PATCH", json }));
   return (
@@ -43,45 +82,46 @@ function Form({ body, refresh }: { body: OrgInfo; refresh(): Promise<void> }) {
           if (name.value && name.value !== body.name) save({ name: name.value });
         }}
       />
-      <span class="gh">New artifacts are visible to</span>
-      <div class="seg">
-        {(["org", "me"] as const).map((value) => (
+      <div class="group">
+        {CHOICES.map((choice) => (
           <button
             type="button"
-            key={value}
-            aria-pressed={body.settings.defaultVisibility === value}
-            onClick={() => save({ settings: { defaultVisibility: value } })}
+            key={choice.key}
+            class="li btn-li settings-choice"
+            aria-haspopup="dialog"
+            onClick={() => {
+              active.value = choice;
+            }}
           >
-            {value === "org" ? "Organization" : "Only me"}
+            <span class="tt">{choice.label}</span>
+            <span class="settings-value">
+              {choice.options.find(([value]) => value === body.settings[choice.key])?.[1]}
+            </span>
+            <ChevronRight class="chev" />
+            <span class="ss">{choice.description}</span>
           </button>
         ))}
       </div>
-      <span class="gh">New projects are visible to</span>
-      <div class="seg">
-        {(["org", "restricted"] as const).map((value) => (
-          <button
-            type="button"
-            key={value}
-            aria-pressed={body.settings.defaultProjectAccess === value}
-            onClick={() => save({ settings: { defaultProjectAccess: value } })}
-          >
-            {value === "org" ? "Organization" : "Only people added"}
-          </button>
-        ))}
-      </div>
-      <span class="gh">Share links</span>
-      <div class="seg">
-        {[true, false].map((value) => (
-          <button
-            type="button"
-            key={String(value)}
-            aria-pressed={body.settings.linkSharing === value}
-            onClick={() => save({ settings: { linkSharing: value } })}
-          >
-            {value ? "On" : "Off"}
-          </button>
-        ))}
-      </div>
+      {setting && (
+        <Sheet title={setting.label} onClose={close}>
+          <div class="group settings-options" role="radiogroup" aria-label={setting.label}>
+            {setting.options.map(([value, label]) => (
+              <label class="li" key={label}>
+                <input
+                  type="radio"
+                  name={setting.key}
+                  checked={body.settings[setting.key] === value}
+                  onChange={() => {
+                    close();
+                    save({ settings: { [setting.key]: value } });
+                  }}
+                />
+                <span class="tt">{label}</span>
+              </label>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {action.error.value && <p class="err">{action.error.value}</p>}
       {action.sheet}
     </>

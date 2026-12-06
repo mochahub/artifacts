@@ -2,7 +2,6 @@ import type { DeletedList, DeletedRow } from "@artifacts/schema";
 import { DAY_MS, PURGE_DAYS } from "@artifacts/schema/constants";
 import { useSignal } from "@preact/signals";
 import { del, post } from "../../api.ts";
-import { SignedIn } from "../../components/guard.tsx";
 import { useAction } from "../../components/reauth.tsx";
 import { Sheet } from "../../components/sheet.tsx";
 import { plural } from "../../format.ts";
@@ -15,8 +14,8 @@ const path = (row: DeletedRow) =>
     ? `/api/artifacts/${row.artifact.id}`
     : `/api/artifacts/${row.artifact.id}/versions/${row.version}`;
 
-function List() {
-  const list = usePoll<DeletedList>("/api/deleted", 60_000);
+export function DeletedItems() {
+  const list = usePoll<DeletedList>("/api/org/deleted", 60_000);
   const action = useAction({ after: list.refresh });
   const confirming = useSignal(false);
   const eraseAll = () =>
@@ -26,7 +25,7 @@ function List() {
 
   const rows = list.data.value ?? [];
   return (
-    <Frame title="Recently deleted">
+    <Frame title="Deleted items">
       {list.data.value && rows.length === 0 && <div class="empty">Nothing here.</div>}
       {rows.length > 0 && (
         <div class="group">
@@ -105,9 +104,3 @@ function List() {
     </Frame>
   );
 }
-
-export const RecentlyDeleted = () => (
-  <SignedIn>
-    <List />
-  </SignedIn>
-);
