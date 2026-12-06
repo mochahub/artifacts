@@ -1,9 +1,12 @@
 import type { ArtifactType, Connector, ProjectRow, StartRequest } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
+import { lazy } from "preact-iso";
 import { message, post } from "../api.ts";
 import { usePoll } from "../poll.ts";
 import { Sheet } from "./sheet.tsx";
 import { TYPES, TypeIcon, TypeTiles } from "./type-icon.tsx";
+
+const InstallGuide = lazy(() => import("./install-guide.tsx").then((module) => module.InstallGuide));
 
 export function NewSheet({
   initial,
@@ -20,6 +23,7 @@ export function NewSheet({
   const maker = useSignal("");
   const busy = useSignal(false);
   const feedback = useSignal("");
+  const showGuide = useSignal(false);
   const spaces = usePoll<(ProjectRow & { canPublish?: boolean })[]>("/api/projects", 60_000);
   const remote = usePoll<{ connectors: Connector[] } | Connector[]>("/api/connectors", 60_000);
   const data = remote.data.value;
@@ -34,7 +38,8 @@ export function NewSheet({
       })),
     );
   const selected = places.find(({ slug }) => slug === space.value) ?? places[0];
-  const by = makers.find(({ key }) => maker.value === key) ?? makers[0];
+  const by =
+    maker.value === "other" ? undefined : (makers.find(({ key }) => maker.value === key) ?? makers[0]);
   const chosen = type.value;
   const request = prompt.value.trim();
   const instructions =
@@ -69,12 +74,36 @@ export function NewSheet({
 
   return (
     <Sheet title="New item" onClose={onClose}>
-      {!chosen ? (
-        <TypeTiles
-          choose={(value) => {
-            type.value = value;
-          }}
-        />
+      {showGuide.value ? (
+        <>
+          <button
+            type="button"
+            class="btn soft"
+            onClick={() => {
+              showGuide.value = false;
+            }}
+          >
+            Back to new item
+          </button>
+          <InstallGuide />
+        </>
+      ) : !chosen ? (
+        <>
+          <TypeTiles
+            choose={(value) => {
+              type.value = value;
+            }}
+          />
+          <button
+            type="button"
+            class="btn soft"
+            onClick={() => {
+              showGuide.value = true;
+            }}
+          >
+            Any other agent
+          </button>
+        </>
       ) : (
         <form
           class="library-form"
@@ -126,13 +155,14 @@ export function NewSheet({
               ))}
             </select>
           </label>
-          {by && (
+          {makers.length > 0 && (
             <label>
               Made by
               <select
-                value={by.key}
+                value={by?.key ?? "other"}
                 onChange={(event) => {
                   maker.value = event.currentTarget.value;
+                  if (maker.value === "other") showGuide.value = true;
                 }}
               >
                 {makers.map(({ key, connector, project }) => (
@@ -140,6 +170,7 @@ export function NewSheet({
                     {connector.label}, {project.name}
                   </option>
                 ))}
+                <option value="other">Any other agent</option>
               </select>
             </label>
           )}
@@ -153,6 +184,17 @@ export function NewSheet({
           >
             {by ? "Start in T3" : "Copy prompt for your agent"}
           </button>
+          {!by && (
+            <button
+              type="button"
+              class="btn soft"
+              onClick={() => {
+                showGuide.value = true;
+              }}
+            >
+              {makers.length ? "Connect an agent" : "Any other agent"}
+            </button>
+          )}
           {feedback.value && <p role="status">{feedback.value}</p>}
           {!by && feedback.value && feedback.value !== "Prompt copied." && (
             <textarea readOnly rows={5} aria-label="Prompt to copy" value={instructions} />
