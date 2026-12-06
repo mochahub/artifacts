@@ -22,7 +22,7 @@
   - With no type given, a first publish stores `typeOfPages(kinds, { board })`. Later publishes keep the stored type.
   - A person can change it with `PATCH /api/artifacts/:id` (`{ type }`).
 - **Reads:** cards and artifacts carry `type` (`ArtifactCard.type`).
-  - Library list, home and search accept `?type=<t>` and filter on it.
+  - Library list, home and search accept `?type=<t>` and filter on it. Viewer search also filters by tag, space, owner and status. See [03, HTTP API](03-api.md).
   - `untyped` filters to plain pages.
 - **The one-time migration:** `0026` backfills `type` for every existing artifact from its latest version's pages. No versions are made and nobody is notified. Old page kinds keep rendering as they are, and old CLIs and skills that send old kinds keep working.
 - **Design guides:**

@@ -1,7 +1,7 @@
 import { type ArtifactType, ArtifactTypeSchema } from "@artifacts/schema";
 import { ApiError } from "../http/errors.ts";
 
-function typeFilter(value: string | undefined): ArtifactType | null | undefined {
+export function typeFilter(value: string | undefined): ArtifactType | null | undefined {
   if (value === undefined) return undefined;
   if (value === "untyped") return null;
   const type = ArtifactTypeSchema.safeParse(value);
