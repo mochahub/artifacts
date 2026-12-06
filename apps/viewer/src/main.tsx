@@ -4,8 +4,6 @@ import { useEffect } from "preact/hooks";
 import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { InstallSheet } from "./components/install.tsx";
 import { NotFound } from "./components/loaded.tsx";
-import { SearchBox } from "./components/search-box.tsx";
-import { Sheet } from "./components/sheet.tsx";
 import { askInstall, followTapped } from "./notify.ts";
 import { Activity } from "./routes/activity.tsx";
 import { AlmostReady } from "./routes/almost-ready.tsx";
@@ -16,14 +14,15 @@ import { Device } from "./routes/device.tsx";
 import { GuestLanding } from "./routes/guest.tsx";
 import { Home } from "./routes/home.tsx";
 import { Join } from "./routes/join.tsx";
-import { PageRoute } from "./routes/page.tsx";
 import { Reset } from "./routes/reset.tsx";
-import { SearchPage } from "./routes/search.tsx";
 import { SignIn } from "./routes/sign-in.tsx";
 import { boot, bootFailed, me, meta, ready } from "./session.ts";
 import "./styles/index.css";
 
 const ProfileSettings = lazy(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
+const SearchBox = lazy(() => import("./components/search-box.tsx").then((m) => m.SearchBox));
+const SearchPage = lazy(() => import("./routes/search.tsx").then((m) => m.SearchPage));
+const PageRoute = lazy(() => import("./routes/page.tsx").then((m) => m.PageRoute));
 const ProjectPage = lazy(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
 const Projects = lazy(() => import("./routes/projects.tsx").then((m) => m.Projects));
 const Inbox = lazy(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
@@ -49,11 +48,7 @@ function QuickSearch() {
   const close = () => {
     open.value = false;
   };
-  return (
-    <Sheet title="Search" onClose={close}>
-      <SearchBox onPick={close} />
-    </Sheet>
-  );
+  return <SearchBox onPick={close} />;
 }
 
 // iOS can show the app before the worker hears of the tap, and a window still waking can miss its message.

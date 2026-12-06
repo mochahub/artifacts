@@ -237,14 +237,30 @@
 }
 .type-tiles button {
   display: grid;
-  justify-items: start;
+  justify-items: center;
   align-content: start;
-  gap: 6px;
-  padding: 10px 8px;
-  border: 1px solid var(--sep);
+  gap: 5px;
+  padding: 8px 0;
   border-radius: 8px;
-  text-align: start;
-  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.type-tile-square {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 3px;
+  border-radius: 12px;
+  color: white;
+}
+.type-tile-square svg {
+  width: 26px;
+  height: 26px;
+}
+.type-tile-beta {
+  font-size: 12px;
+  color: var(--tx2);
 }
 .type-tiles button:hover,
 .type-filters button:hover,
@@ -327,6 +343,7 @@
   }
   .home-types .type-tiles {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+    max-width: 640px;
   }
   .home-review-rows,
   .home-tools {

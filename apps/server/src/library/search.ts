@@ -1,9 +1,10 @@
 import { MINUTE_MS, SNIPPET_MAX } from "@artifacts/schema";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Caller } from "../auth/caller.ts";
 import { limiterKey } from "../auth/caller.ts";
 import { containing } from "../db/index.ts";
 import type { Deps } from "../deps.ts";
+import { searchIds } from "./search-filters.ts";
 
 export const SEARCHES_PER_MINUTE = 60;
 const MAX_TOKENS = 12;
@@ -61,7 +62,29 @@ export async function searchHits(
         unnest(q.terms, q.patterns) as t(term, pattern)
       where v.vector @@ term ${substring ? sql`or ${text} ilike pattern` : sql``})`;
   const titleText = sql`concat_ws(' ', title, slug)`;
-  const tagText = sql`array_to_string(tags, ', ')`;
+  const tagText = sql`artifact_search_tags(tags)`;
+  const uses = (source: Source) => !sources || sources.includes(source);
+  // Substring candidates come from the base tables, where GIN can find them. The other
+  // arm tests stemming only on the allowed latest versions, with no older text to parse.
+  const candidates = (table: SQL, joins: SQL, match: SQL) =>
+    sql`(select candidate.id from ${table} candidate join latest ${joins} where ${match})`;
+  const artifactKey = sql`on latest.artifact_id = candidate.id`;
+  const versionKey = sql`on latest.version_id = candidate.id`;
+  const matchingTitles = candidates(
+    sql`artifacts`,
+    artifactKey,
+    sql`candidate.title ilike ${like} or candidate.slug ilike ${like}`,
+  );
+  const matchingTags = candidates(
+    sql`versions`,
+    versionKey,
+    sql`artifact_search_tags(candidate.tags) ilike ${like}
+      and exists (select 1 from unnest(candidate.tags) tag where tag ilike ${like})`,
+  );
+  const matchingSummaries = candidates(sql`versions`, versionKey, sql`candidate.summary ilike ${like}`);
+  const matchingHeadings = (table: SQL) =>
+    candidates(table, sql`using (version_id)`, sql`candidate.title ilike ${like}`);
+  const includes = (source: Source, condition: SQL) => (uses(source) ? condition : sql`false`);
   const noteText = sql.raw(
     `concat_ws(' ', latest.message, latest.name, (select string_agg(value, ' ') from jsonb_each_text(latest.notes)))`,
   );
@@ -73,66 +96,64 @@ export async function searchHits(
         v.summary, v.tags, v.message, v.name, v.notes
       from artifacts a
       join versions v on v.artifact_id = a.id and v.n = a.latest_version
-      where a.id = any(string_to_array(${ids.join(",")}, ',')::uuid[])
+      where a.id = any(${searchIds(ids)})
     ),
     -- Keep vectors for long matching text: rank and coverage must not parse it again.
     body_matches as materialized (
       select latest.artifact_id, 'block' as source, b.page_key as page, b.block_key as ref,
         left(b.text, ${MAX_TEXT}) as text, ${vector(sql`b.text`)} as vector, 1 as weight
       from latest join blocks b on b.version_id = latest.version_id, q
-      where ${matches(sql`b.text`)}
+      where ${includes("block", matches(sql`b.text`))}
       union all
       select t.artifact_id, 'comment', t.page_key, t.n::text, c.body, ${vector(sql`c.body`)}, 0
       from comments c
       join threads t on t.id = c.thread_id
       join latest on latest.artifact_id = t.artifact_id, q
-      where ${matches(sql`c.body`)}
+      where ${includes("comment", matches(sql`c.body`))}
     ),
     hits as (
       select artifact_id, 'title' as source, null as page, null as ref, title as text,
         5 + ${rank(sql`title`)} as score, ${matched(titleText, true)} as terms
-      from latest, q where title ilike ${like} or slug ilike ${like}
-        or ${matches(sql`title`)} or ${matches(sql`slug`)}
+      from latest, q where ${includes(
+        "title",
+        sql`artifact_id in ${matchingTitles}
+        or ${matches(sql`title`)} or ${matches(sql`slug`)}`,
+      )}
       union all
       select artifact_id, 'tag', null, null, ${tagText}, 4, ${matched(tagText, true)}
-      from latest, q where exists (select 1 from unnest(tags) tag where tag ilike ${like})
-        or ${matches(tagText)}
+      from latest, q where ${includes("tag", sql`version_id in ${matchingTags} or ${matches(tagText)}`)}
       union all
       select artifact_id, 'summary', null, null, summary, 3 + ${rank(sql`summary`)}, ${matched(sql`summary`, true)}
-      from latest, q where summary ilike ${like} or ${matches(sql`summary`)}
+      from latest, q where ${includes("summary", sql`version_id in ${matchingSummaries} or ${matches(sql`summary`)}`)}
       union all
       select latest.artifact_id, 'page', p.page_key, null, p.title,
         2 + ${rank(sql`p.title`)}, ${matched(sql`p.title`, true)}
       from latest join pages p on p.version_id = latest.version_id, q
-      where p.title ilike ${like} or ${matches(sql`p.title`)}
+      where ${includes("page", sql`p.id in ${matchingHeadings(sql`pages`)} or ${matches(sql`p.title`)}`)}
       union all
       select latest.artifact_id, 'frame', f.page_key, f.frame_key, f.title,
         2 + ${rank(sql`f.title`)}, ${matched(sql`f.title`, true)}
       from latest join frames f on f.version_id = latest.version_id, q
-      where f.title ilike ${like} or ${matches(sql`f.title`)}
+      where ${includes("frame", sql`f.id in ${matchingHeadings(sql`frames`)} or ${matches(sql`f.title`)}`)}
       union all
       select artifact_id, source, page, ref, text, weight + ts_rank(vector, q.query),
         ${matchedVector(sql`vector`)}
       from body_matches, q
       union all
       select latest.artifact_id, 'note', null, null, ${noteText}, 1 + ${rank(noteText)}, ${matched(noteText)}
-      from latest, q where ${matches(noteText)}
-    ),
-    allowed as (
-      select * from hits
-      where ${sources ? sql`source = any(string_to_array(${sources.join(",")}, ','))` : sql`true`}
+      from latest, q where ${includes("note", matches(noteText))}
     ),
     -- A term counts once per artifact, even across fields or repeated mentions.
     coverage as (
       select artifact_id, count(distinct term) as matched
-      from allowed cross join lateral unnest(terms) term
+      from hits cross join lateral unnest(terms) term
       group by artifact_id
     ),
     best as (
       select *, row_number() over (
         partition by artifact_id order by cardinality(terms) desc, score desc, source, page, ref, text
       ) as r
-      from allowed
+      from hits
     )
     select best.artifact_id, best.source, best.page, best.ref, best.text, best.score
     from best join latest on latest.artifact_id = best.artifact_id

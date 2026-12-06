@@ -99,7 +99,7 @@ function HomeScreen() {
                 </div>
                 <div class="home-review-rows group">
                   {home.waiting.map((card) => (
-                    <ArtifactRow card={card} key={card.id} />
+                    <ArtifactRow card={card} key={card.id} showStatus={false} />
                   ))}
                 </div>
               </>

@@ -433,6 +433,8 @@ export const artifacts = pgTable(
   },
   (t) => [
     unique("artifacts_project_slug_unique").on(t.projectId, t.slug),
+    index("artifacts_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("artifacts_slug_trgm_idx").using("gin", t.slug.op("gin_trgm_ops")),
     index("artifacts_org_updated_idx").on(t.orgId, t.updatedAt.desc()).where(sql`${t.deletedAt} is null`),
     index("artifacts_purge_after_idx").on(t.purgeAfter).where(sql`${t.deletedAt} is not null`),
   ],
@@ -765,6 +767,8 @@ export const versions = pgTable(
   (t) => [
     unique("versions_artifact_n_unique").on(t.artifactId, t.n),
     index("versions_links_idx").using("gin", t.links),
+    index("versions_summary_trgm_idx").using("gin", t.summary.op("gin_trgm_ops")),
+    index("versions_tags_trgm_idx").using("gin", sql`artifact_search_tags(${t.tags}) gin_trgm_ops`),
   ],
 );
 
@@ -785,7 +789,10 @@ export const pages = pgTable(
     position: integer("position").notNull(),
     meta: jsonb("meta").$type<PageMeta>().notNull().default({}),
   },
-  (t) => [unique("pages_version_key_unique").on(t.versionId, t.pageKey)],
+  (t) => [
+    unique("pages_version_key_unique").on(t.versionId, t.pageKey),
+    index("pages_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+  ],
 );
 
 export const frames = pgTable(
@@ -811,7 +818,10 @@ export const frames = pgTable(
     renders: jsonb("renders").$type<Renders>().notNull(),
     livePath: text("live_path"),
   },
-  (t) => [unique("frames_version_page_frame_unique").on(t.versionId, t.pageKey, t.frameKey)],
+  (t) => [
+    unique("frames_version_page_frame_unique").on(t.versionId, t.pageKey, t.frameKey),
+    index("frames_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+  ],
 );
 
 export const blocks = pgTable(

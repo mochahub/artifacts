@@ -25,7 +25,7 @@ import {
   startTestServer,
   type TestServer,
 } from "../helpers.ts";
-import { file, makePerson, publish } from "../publish-helper.ts";
+import { file, makePerson, publish, published } from "../publish-helper.ts";
 
 describe("the library", () => {
   let t: TestServer;
@@ -257,6 +257,27 @@ describe("the library", () => {
     expect(big.size).toBe("2x");
     expect((await get("/api/library/projects/game/art-styles/view?frame=none")).status).toBe(404);
     expect((await get("/api/library/projects/game/art-styles/view?size=huge")).status).toBe(400);
+  });
+
+  test("metadata substrings match independently and exclude superseded tags", async () => {
+    const fixture = { project: "substring-fields", slug: "starbridge", title: "Moonwatch" };
+    await published(t, owner, { ...fixture, tags: ["outdated"] });
+    await published(t, owner, {
+      ...fixture,
+      tags: ["prepart", "ialpost", "evening"],
+      summary: "Planets in orbit",
+    });
+    const within = (q: string) => search(q, owner, "&project=substring-fields");
+    for (const [q, source] of [
+      ["onwat", "title"],
+      ["arbrid", "title"],
+      ["venin", "tag"],
+      ["anets", "summary"],
+    ] as const) {
+      expect((await within(q)).cards[0]?.match?.source).toBe(source);
+    }
+    expect((await within("tdated")).cards).toEqual([]);
+    expect((await within('"part, ial"')).cards).toEqual([]);
   });
 
   test("a substring title hit ranks before a weak body hit", async () => {

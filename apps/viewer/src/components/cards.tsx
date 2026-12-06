@@ -135,7 +135,7 @@ export function ArtifactTile({ card }: { card: ArtifactCard }) {
   );
 }
 
-export function ArtifactRow({ card }: { card: ArtifactCard }) {
+export function ArtifactRow({ card, showStatus = true }: { card: ArtifactCard; showStatus?: boolean }) {
   return (
     <a class="li" href={artifactHref(card)}>
       <TypeIcon type={card.type} />
@@ -143,7 +143,7 @@ export function ArtifactRow({ card }: { card: ArtifactCard }) {
         <div class="tt">{card.title}</div>
         <div class="ss">{card.project}</div>
       </div>
-      <StatusWord card={card} />
+      {showStatus && <StatusWord card={card} />}
     </a>
   );
 }

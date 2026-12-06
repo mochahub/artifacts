@@ -164,7 +164,10 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `GET /api/artifacts/:id` | `artifact.read` | Same. |
 | `PATCH /api/artifacts/:id` | `artifact.manage` | `{ visibility? }` |
 | `GET /api/search?q=` | `home.read` | ⌘K and the Search tab: `{ artifacts, pages, comments, content }`, 20 each, only what the caller can see, leaving out archived artifacts (SPEC §5.5). `content` is words in the work itself, on the latest version: `{ id, project, slug, title, source, pageKey, ref, snippet }`, with `source` one of `block`, `frame`, `summary`, `tag`, `note`. 60 a minute per caller, shared with `/api/library/search`. |
+| `GET /api/search/options` | `home.read` | Filter choices as `{ tag, space, owner, status }`, each a list of `{ value, label }`. Options come from readable live artifacts and their latest versions, plus the built-in review statuses and Me where applicable. |
 | `GET /api/activity?filter=all\|agents\|people&before=` | `home.read` | Activity rows the caller can see. |
+
+Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
 
 `ArtifactCard` = `{ id, project, slug, title, cover: { renderHash } | { title }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
 
