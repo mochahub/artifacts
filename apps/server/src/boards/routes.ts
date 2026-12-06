@@ -154,7 +154,8 @@ export async function boardState(deps: Deps, caller: Caller, artifact: LoadedArt
       kind: "person" as const,
       name: profiles.get(entry.personId)?.name ?? "Someone",
       // CLIs before 0.2.28 parse presence strictly and would reject an unknown key; they don't draw pictures anyway.
-      pictureUrl: caller.kind === "cliToken" ? undefined : identityImageUrl(profiles.get(entry.personId)?.picture),
+      pictureUrl:
+        caller.kind === "cliToken" ? undefined : identityImageUrl(profiles.get(entry.personId)?.picture),
       for: null,
       mode: entry.mode,
       objects: entry.objects.slice(0, 50),
