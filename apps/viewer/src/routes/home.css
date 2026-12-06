@@ -85,8 +85,8 @@
 }
 
 .home-tools .home-new {
-  width: 38px;
-  min-height: 38px;
+  width: 44px;
+  min-height: 44px;
   padding: 0;
 }
 
@@ -352,7 +352,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 44px;
 }
 
 .home-spaces span {
@@ -377,6 +377,9 @@
 }
 
 .home-list-pages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   text-decoration: underline;
 }
 
