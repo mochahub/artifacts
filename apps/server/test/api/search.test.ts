@@ -136,7 +136,9 @@ describe("viewer search filters", () => {
   test("type filters before the 20-result limit", async () => {
     expect(await slugs({ q: "filter test" })).not.toContain("brief");
     expect((await slugs({ q: "filter test", type: "docs" })).sort()).toEqual(["brief", "private"]);
-    expect((await t.api("/api/search?q=brief&type=unknown", { bearer: token })).status).toBe(400);
+    // A half-typed or unknown type matches nothing instead of failing the search.
+    expect(await slugs({ q: "filter test", type: "do" })).toEqual([]);
+    expect(await slugs({ q: "brief", type: "unknown" })).toEqual([]);
   });
 
   test("tag matches one whole tag on the latest version only", async () => {

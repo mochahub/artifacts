@@ -124,7 +124,8 @@ export function Frame({
 }) {
   const { path } = useRoute();
   const index = path === "/settings";
-  const insideSettings = index || path.startsWith("/settings/");
+  // A guest has only their profile here: no sidebar of account pages they can't open.
+  const insideSettings = (index || path.startsWith("/settings/")) && !!me.value;
   const section = path.split("/")[2];
   const page = (
     <main class="main settings-page">

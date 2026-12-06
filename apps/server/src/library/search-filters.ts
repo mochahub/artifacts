@@ -57,7 +57,13 @@ function reviewStatus(caller: Caller) {
 
 /** Narrow the permission-checked IDs before any of the result queries can page them. */
 export async function filteredSearchIds(deps: Deps, caller: Caller, ids: string[], filters: SearchFilters) {
-  const type = typeFilter(filters.type?.toLowerCase());
+  let type: ReturnType<typeof typeFilter>;
+  try {
+    type = typeFilter(filters.type?.toLowerCase());
+  } catch {
+    // A half-typed or unknown `type:` matches nothing rather than failing the whole search.
+    return [];
+  }
   if (!ids.length || !Object.keys(filters).length) return ids;
   const { tag, owner } = filters;
   const space = filters.space?.toLowerCase();
