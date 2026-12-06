@@ -169,7 +169,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 
 Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. Space picker values use `slug:<slug>` to match the exact slug, even when another space has that name. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
 
-`ArtifactCard` = `{ id, project, slug, title, cover: { renderHash } | { title }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
+`ArtifactCard` = `{ id, project, slug, title, cover: { renderHash, w?, h? } | { title, summary? }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
 
 `Artifact` = the card plus `{ visibility, publisherId, hasBackend, pages: [{ key, kind, title, group, changed: bool, open: int }], decision: { kind, note, version, by, at } | null, permissions: { comment, decide, manage, share, delete, purge } }`. `decide` is whether the caller may approve, request changes or resolve threads (`artifact.decide`); a viewer can hide those buttons with it. Older servers omit it.
 
@@ -258,6 +258,7 @@ Every write route below checks `archived_at` and answers 403 `read_only` for arc
 | Method, path | Action | Notes |
 |---|---|---|
 | `GET /api/artifacts/:id/r/:hash` | `artifact.read` | A render or embed image. Checks the hash belongs to one of the artifact's live versions, then 302 to a presigned GET URL. With `?via=app` (the service worker, 06) an `image/*` file up to 64 MB comes through the app instead, as an `attachment` with `nosniff`, never as a page; anything else still gets the 302. |
+| `PUT /api/artifacts/:id/v/:n/cover/:pageKey` | `artifact.cover` | A 1280 × 800 WebP (up to 2 MiB) replaces the cover of an existing prototype page. Returns `{ hash, width, height }`. The version number, content and review state stay as they were. |
 | `GET /api/artifacts/:id/v/:n/article/:pageKey` | `artifact.read` | The article's HTML as re-sanitized by the server at commit ([05](05-publish-and-storage.md#building-articles-cli)), fetched as text and never navigated to. Served as `Content-Type: text/plain; charset=utf-8` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`, so a browser opening the URL directly can never render it on the viewer's origin. |
 | `GET /api/threads/:id/crop` | `artifact.read` | 302 to the crop. |
 
@@ -293,6 +294,8 @@ Every write route below checks `archived_at` and answers 403 `read_only` for arc
 ```
 
 `commit` also takes `summary` (a string up to 280 characters) and `tags` (up to 8 strings up to 32 characters), both optional, so an older CLI still publishes; `manifest/summary` is what asks for one (07). `prepare` normalizes `repo` to `owner/name` and drops anything else, credentials included.
+
+A prototype page in `commit.pages` can carry `meta.cover: { hash, width, height }`. Its WebP is declared in `prepare.files` under `__renders/<hash>.webp` and uses the same upload and verification as frame renders. A client can omit the field. Older servers ignore it.
 
 Commit checks: every path in `files` passes `isBundlePath` (400 `invalid`), every hash in `files` and every render hash is proved, either by a `blobs` row or by downloading the object, hashing it and comparing it with the declared hash and size (05, "Presigned URLs"; a mismatch deletes the object and answers 400 `invalid`), the artifact isn't archived or deleted (409 `slug_deleted` with details, or `conflict` for a caller who couldn't see it), and the caller may publish. It then creates the version, re-anchors threads, sets `latest_version`, writes activity, and returns. One commit at a time per artifact (Postgres advisory lock on the artifact id).
 

@@ -1,15 +1,19 @@
 import type { ContentToken } from "@artifacts/schema";
-import { ContentTokenRequest, HOUR_MS, SHA256_HEX } from "@artifacts/schema";
+import { ContentTokenRequest, HOUR_MS, KEY_PATTERN, PROTOTYPE_COVER, SHA256_HEX } from "@artifacts/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { toResource } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
 import { signContentToken } from "../content/token.ts";
-import { boardVersions, frames, pages, versions } from "../db/schema.ts";
+import { lockArtifact } from "../db/locks.ts";
+import { artifacts, boardVersions, frames, pages, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
-import { parseBody } from "../http/body.ts";
+import { parseBody, readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { artifactParam } from "../http/resources.ts";
-import type { Routes } from "../http/routes.ts";
+import { type Routes, requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
+import { checkPrototypeCover } from "../library/covers.ts";
+import { putBlob } from "../publish/blobs.ts";
 
 const CONTENT_TOKEN_MS = 2 * HOUR_MS;
 const IMAGE = /^image\//;
@@ -35,6 +39,11 @@ export function fileRoutes(routes: Routes, deps: Deps) {
           isNull(versions.deletedAt),
           sql`(
             jsonb_path_exists(${versions.files}, '$.*.hash ? (@ == $h)', ${hashJson}::jsonb)
+            or exists (
+              select 1 from ${pages}
+              where ${pages.versionId} = ${versions.id}
+                and ${pages.meta}->'cover'->>'hash' = ${hash}
+            )
             or exists (
               select 1 from ${frames}
               where ${frames.versionId} = ${versions.id}
@@ -73,6 +82,43 @@ export function fileRoutes(routes: Routes, deps: Deps) {
     }
     return c.redirect(await bucket.presignGet(blobKey(hash)), 302);
   });
+
+  routes.put(
+    "/api/artifacts/:id/v/:n/cover/:pageKey",
+    { action: "artifact.cover", resource: artifact },
+    async (c) => {
+      const { id, orgId } = c.var.resource.row;
+      const n = Number(c.req.param("n"));
+      const pageKey = c.req.param("pageKey") ?? "";
+      const notFound = () => new ApiError("not_found", "No published prototype at that version and page.");
+      if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647 || !KEY_PATTERN.test(pageKey)) throw notFound();
+      const bytes = await readLimited(c.req.raw, PROTOTYPE_COVER.maxBytes);
+      await checkPrototypeCover(bytes);
+      const hash = await putBlob(deps, orgId, bytes, "image/webp");
+      const { width, height } = PROTOTYPE_COVER;
+      const cover = { hash, width, height };
+      await db.transaction(async (tx) => {
+        await lockArtifact(tx, id, "content");
+        const [row] = await tx.select().from(artifacts).where(eq(artifacts.id, id));
+        if (!row) throw notFound();
+        requireCan(c.var.caller, "artifact.cover", await toResource({ db: tx }, row));
+        const [version] = await tx
+          .select({ id: versions.id })
+          .from(versions)
+          .where(and(eq(versions.artifactId, id), eq(versions.n, n), isNull(versions.deletedAt)));
+        if (!version) throw notFound();
+        const [changed] = await tx
+          .update(pages)
+          .set({ meta: sql`${pages.meta} || ${JSON.stringify({ cover })}::jsonb` })
+          .where(
+            and(eq(pages.versionId, version.id), eq(pages.pageKey, pageKey), eq(pages.kind, "prototype")),
+          )
+          .returning({ id: pages.id });
+        if (!changed) throw notFound();
+      });
+      return c.json(cover);
+    },
+  );
 
   routes.get(
     "/api/artifacts/:id/v/:n/article/:pageKey",

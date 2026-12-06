@@ -12,11 +12,26 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
-import { visit } from "unist-util-visit";
+import { EXIT, visit } from "unist-util-visit";
 import { chartSvg } from "./chart.ts";
-import { BLOCK_ID_PATTERN } from "./constants.ts";
+import { BLOCK_ID_PATTERN, SHA256_HEX } from "./constants.ts";
 import { ARTICLE_SCHEMA } from "./sanitize.ts";
 import { remarkWikilinks } from "./wiki.ts";
+
+/** The first image backed by a bundle or render blob, in article order. */
+export function firstArticleImage(html: string): string | undefined {
+  const tree = unified().use(rehypeParse, { fragment: true }).parse(html);
+  let first: string | undefined;
+  visit(tree, "element", (node) => {
+    const src = node.properties.src;
+    if (node.tagName !== "img" || typeof src !== "string" || !src.startsWith("artifacts:blob/")) return;
+    const hash = src.slice("artifacts:blob/".length);
+    if (!SHA256_HEX.test(hash)) return;
+    first = hash;
+    return EXIT;
+  });
+  return first;
+}
 
 /** A stray `%` ("100%.png") isn't valid percent-encoding; it stays as written and fails as a missing file. */
 export const cleanUrl = (url: string) => {

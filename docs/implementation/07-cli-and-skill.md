@@ -167,6 +167,7 @@ These work anywhere: none reads an `artifact.json`. `--json` output carries an `
 | `artifacts view <project>/<slug> [--page <key>] [--frame <key>] [--size thumb\|1x\|2x] [--version <n>] [--out <file>] [--json]` | Saves a picture and prints its path. A thumbnail unless asked for more. |
 | `artifacts pull <project>/<slug> [--version <n>] [--dir <path>] [--force] [--json]` | Restores a working folder, to `.artifacts/work/<slug>/` unless `--dir` says otherwise. Refuses a folder that isn't empty unless `--force`. Every file's hash is checked, generated files are left out, and so is anything whose path could leave the folder, plus `lint.rules.js`, which the CLI would run. A version from before manifests were stored gets a rebuilt `artifact.json`, and pull says so. |
 | `artifacts export <project> [--dir <path>] [--json]` | Writes every artifact you can see in a project: `card.json`, `versions.json`, `comments.json`, `decisions.json`, and each version's files in `v<n>/`, to `<project>-export/` unless `--dir` says otherwise. Frame renders aren't included; `artifacts render` makes them again. |
+| `artifacts cover refresh <project>/<slug> [--version <n>]` | Downloads the published bundle and captures its prototype pages in WebKit. Attaches the covers to the selected version, or the latest by default. Requires publish or edit rights and a server with the cover route. |
 
 ### Review loop
 

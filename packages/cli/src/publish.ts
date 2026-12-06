@@ -20,7 +20,7 @@ const MAX_FRAME_BYTES = 3 * 1024 * 1024;
 export async function collect(
   root: string,
   out: Output,
-  options: { lint: boolean; brand?: LocalBrand | null },
+  options: { lint: boolean; brand?: LocalBrand | null; covers?: boolean },
 ) {
   const { manifest, problems } = loadManifest(root);
   if (!manifest) return { manifest: null, problems, rendered: null };
@@ -54,7 +54,7 @@ export async function collect(
 
 /** The gate everything published goes through, with a sign-in or (for artifacts pack) without. */
 export async function collectForPublish(root: string, out: Output, brand?: LocalBrand, client?: Client) {
-  const { manifest, problems, rendered } = await collect(root, out, { lint: true, brand });
+  const { manifest, problems, rendered } = await collect(root, out, { lint: true, brand, covers: true });
   if (!manifest || !rendered || hasErrors(problems)) {
     printProblems(problems, out);
     throw new CliError("Lint found errors, so nothing was published.");

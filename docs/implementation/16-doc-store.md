@@ -43,7 +43,7 @@
 - `files` holds at most 20 entries `{ path, base64, contentType }`, at most 5 MB in total, and paths are relative.
 - The server makes a version with one `prototype` page whose live path is `index.html`, and no frames or renders.
 - This tool refuses to replace a version with a backend or more than one file besides its generated HTML and manifest.
-- Cards without a render show the type's tile as their cover.
+- The CLI captures a prototype cover at publish. You can also use `artifacts cover refresh <project>/<slug>` to capture a hosted page from its published bundle. Until it has a picture, its card shows the title and summary using the launcher's colours for its type.
 - It goes through the same permission checks as `artifacts_publish_article`, and uses the same `content-security` rules as the content host.
 
 ## Anchors on free-form pages

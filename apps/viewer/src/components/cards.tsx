@@ -1,9 +1,10 @@
 import type { ArtifactCard } from "@artifacts/schema";
 import { Check, Pencil } from "lucide-preact";
+import { useState } from "preact/hooks";
 import { agentShort, ago, plural } from "../format.ts";
 import { artifactHref, renderUrl } from "../paths.ts";
 import { IdentityPhoto } from "./identity-image.tsx";
-import { TypeIcon } from "./type-icon.tsx";
+import { TYPES, TypeIcon } from "./type-icon.tsx";
 
 /** An agent edits in blue pencil. It isn't a person, so it gets no initial, and no sparkle. */
 export const AgentMark = () => (
@@ -77,27 +78,36 @@ export function StatusWord({ card }: { card: ArtifactCard }) {
  * ever sliced through a line of text. A wide card keeps to landscape, or one card would fill the page.
  */
 export function Cover({ card, wide }: { card: ArtifactCard; wide?: boolean }) {
+  const [failed, setFailed] = useState<string>();
   const [min, max] = wide ? [1.5, 1.8] : [0.85, 1.6];
   const cover = card.cover;
   const ratio = "renderHash" in cover && cover.w && cover.h ? cover.w / cover.h : max;
   const style = { "--cover-ar": String(Math.min(max, Math.max(min, ratio))) };
-  if ("renderHash" in cover) {
+  if ("renderHash" in cover && cover.renderHash !== failed) {
     return (
       <span class="th cover" style={style}>
-        <img src={renderUrl(card.id, cover.renderHash)} alt="" loading="lazy" />
+        <img
+          src={renderUrl(card.id, cover.renderHash)}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed(cover.renderHash)}
+        />
       </span>
     );
   }
-  if (card.type)
-    return (
-      <div class="type-cover" style={style}>
-        <TypeIcon type={card.type} />
-      </div>
-    );
+  const palette = card.type ? TYPES[card.type] : undefined;
   return (
-    <div class="paper" style={style}>
-      {card.title}
-    </div>
+    <span
+      class="cover cover-text"
+      style={{ ...style, "--cover-base": palette?.square, "--cover-ink": palette?.ink }}
+    >
+      <span class="cover-title" aria-hidden="true">
+        {card.title}
+      </span>
+      {"summary" in cover && cover.summary && (
+        <span class="cover-summary">{cover.summary.split(/\r?\n/, 1)[0]}</span>
+      )}
+    </span>
   );
 }
 

@@ -5,7 +5,9 @@ import {
   DEFAULT_ORG_SETTINGS,
   type FrameRecord,
   type Manifest,
+  type PageCover,
   type PageRecord,
+  PROTOTYPE_COVER,
   type Theme,
 } from "@artifacts/schema";
 import { articleRecords, buildArticle, mermaidSources } from "@artifacts/schema/article";
@@ -76,6 +78,7 @@ type HelperResult = {
   mermaid: Record<string, string>;
   images: Record<string, string>;
   og: string;
+  covers: Record<string, PageCover>;
 };
 
 const isWebp = (body: Uint8Array) =>
@@ -147,7 +150,7 @@ function backendProblems(source: string): Problem[] {
   return problems;
 }
 
-function runHelper(root: string, job: Record<string, unknown>, out: Output): HelperResult {
+function runHelper<T = HelperResult>(root: string, job: Record<string, unknown>, out: Output): T {
   const dir = ensureHelper(out);
   const jobPath = join(job.out as string, "job.json");
   writeFileSync(jobPath, JSON.stringify(job));
@@ -156,12 +159,42 @@ function runHelper(root: string, job: Record<string, unknown>, out: Output): Hel
   return JSON.parse(readFileSync(join(job.out as string, "result.json"), "utf8"));
 }
 
+type Prototype = { key: string; src: string };
+
+/** Capture published files without running lint, rebuilding them, or making any other renders. */
+export function captureCovers(
+  root: string,
+  outDir: string,
+  prototypes: Prototype[],
+  files: Record<string, string>,
+  out: Output,
+  backend?: string,
+) {
+  return runHelper<Pick<HelperResult, "covers" | "problems">>(
+    root,
+    {
+      root,
+      out: outDir,
+      coverOnly: true,
+      coverViewport: PROTOTYPE_COVER,
+      coverFiles: files,
+      prototypes,
+      fixtures: fixtures(root),
+      types: TYPES,
+      backend: backend
+        ? { path: join(root, backend), caller: PREVIEW_CALLER, limits: DEFAULT_ORG_SETTINGS.limits }
+        : null,
+    },
+    out,
+  );
+}
+
 /** Renders everything (05): frames, articles, images, the contact sheet and the OG image. */
 export function render(
   root: string,
   manifest: Manifest,
   bundle: Map<string, string>,
-  options: { lint: boolean; brand?: LocalBrand | null },
+  options: { lint: boolean; brand?: LocalBrand | null; covers?: boolean },
   out: Output,
 ): RenderResult {
   const outDir = join(root, RENDER_DIR);
@@ -201,6 +234,9 @@ export function render(
   const themeWith = (up: string) => `${fontFaceCss(fonts, up)}\n${themeCss(merged)}`.trim();
   const theme = themeWith("{{up}}");
   const backendPath = manifest.backend ? bundleBackend(root, manifest.backend.src, outDir) : null;
+  const prototypes = options.covers
+    ? manifest.pages.flatMap((page) => (page.kind === "prototype" ? [{ key: page.id, src: page.src }] : []))
+    : [];
 
   const helper = runHelper(
     root,
@@ -210,6 +246,9 @@ export function render(
         ? { path: backendPath, caller: PREVIEW_CALLER, limits: DEFAULT_ORG_SETTINGS.limits }
         : null,
       boards,
+      prototypes,
+      coverViewport: PROTOTYPE_COVER,
+      coverFiles: Object.fromEntries([...bundle.keys()].map((path) => [path, typeOf(path)])),
       mermaid,
       images: heavy,
       out: outDir,
@@ -384,13 +423,15 @@ ${definition.scripts.map((path) => `<script src="${up}${path}"></script>`).join(
         meta: { boards: boardRecords.get(page.id) ?? [] },
       });
     } else if (page.kind === "prototype") {
+      const cover = helper.covers[page.id];
+      if (cover) renders.set(cover.hash, join(outDir, `${cover.hash}.webp`));
       pages.push({
         key: page.id,
         kind: "prototype",
         title: title ?? page.id,
         group: null,
         position,
-        meta: { device: page.device, livePath: page.src },
+        meta: { device: page.device, livePath: page.src, ...(cover ? { cover } : {}) },
       });
     } else {
       pages.push({

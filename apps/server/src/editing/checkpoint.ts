@@ -288,6 +288,7 @@ export async function checkpointLocked(
     meta: {
       ...basePage.meta,
       htmlHash,
+      cover: undefined, // The article changed. The cover backfill will read the new HTML.
       outline: built.outline,
       readingMinutes: built.readingMinutes,
       blockIds,

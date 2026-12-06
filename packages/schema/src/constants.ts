@@ -170,6 +170,7 @@ export const EDITING_FEATURE = "editing";
 
 // Patterns
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
+export const PROTOTYPE_COVER = { width: 1280, height: 800, maxBytes: 2 * 1024 * 1024 } as const;
 /** Project and artifact slugs. */
 export const SLUG_PATTERN = /^[a-z0-9-]{1,40}$/;
 /** Page and board ids. */

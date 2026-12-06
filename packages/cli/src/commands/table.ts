@@ -340,6 +340,13 @@ const COMMANDS: Command[] = [
     run: async (input, out) => (await import("./library.ts")).pullCommand(input, out),
   }),
   command({
+    name: "cover",
+    usage: "cover refresh <project>/<slug> [--version <n>]",
+    args: ["sub", "target"],
+    options: { ...version, ...server },
+    run: async (input, out) => (await import("./cover.ts")).coverCommand(input, out),
+  }),
+  command({
     name: "export",
     usage: "export <project> [--dir <path>]",
     args: ["project"],

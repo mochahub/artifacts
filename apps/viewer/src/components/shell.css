@@ -324,8 +324,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.home-types,
-.home-review.grid {
+.home-types {
   display: none;
 }
 .home-new.round {
@@ -334,20 +333,27 @@
   color: white;
 }
 @media (min-width: 900px) {
-  .home-types,
-  .home-review.grid {
+  .home-types {
     display: block;
-  }
-  .home-review.grid {
-    display: grid;
   }
   .home-types .type-tiles {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     max-width: 640px;
   }
-  .home-review-rows,
   .home-tools {
     display: none;
+  }
+}
+@media (max-width: 899px) {
+  .home-review .card.pad {
+    gap: 8px;
+    padding: 8px;
+  }
+  .home-review .t3 {
+    font-size: 16px;
+  }
+  .home-review .who {
+    font-size: 13px;
   }
 }
 

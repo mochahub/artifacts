@@ -23,7 +23,7 @@
   display: flex;
   flex-direction: column;
 }
-.tile .cover {
+.tile .cover:not(.cover-text) {
   background: #0e0f12;
 }
 .tile .body {
@@ -36,13 +36,34 @@
   font-size: 17px;
   font-weight: 600;
 }
-.paper {
-  aspect-ratio: var(--cover-ar, 1.6);
-  background: var(--card);
+.cover-text {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
   padding: 12px 14px;
-  border-bottom: 0.5px solid var(--sep);
-  font: 700 16px / 1.15 var(--serif);
+  border-radius: 10px;
+  background: var(--no-light, color-mix(in srgb, var(--cover-base, #35414c) 11%, white))
+    var(--no-dark, color-mix(in srgb, var(--cover-base, #35414c) 72%, var(--card)));
+  color: var(--no-light, var(--cover-base, #35414c)) var(--no-dark, var(--cover-ink, #d5dfe8));
   overflow: hidden;
+}
+
+.cover-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 700 clamp(18px, 10cqi, 30px) / 1.1 var(--serif);
+}
+
+.cover-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 :where(.card.pad, .tile) {
@@ -73,20 +94,6 @@
   outline-offset: 2px;
 }
 
-.type-cover {
-  display: grid;
-  place-items: center;
-  aspect-ratio: var(--cover-ar);
-  background: var(--soft);
-}
-.type-cover .type-icon {
-  width: 56px;
-  height: 56px;
-}
-.type-cover svg {
-  width: 28px;
-  height: 28px;
-}
 .library-item {
   display: grid;
   gap: 4px;
