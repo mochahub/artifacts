@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DAY_MS, PURGE_DAYS, Thread, VersionDetail, VersionRow } from "@artifacts/schema";
+import { ActivityPage, DAY_MS, PURGE_DAYS, Thread, VersionDetail, VersionRow } from "@artifacts/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { RECENT_AUTH_MS } from "../../src/auth/sessions.ts";
@@ -424,13 +424,11 @@ describe("lifecycle", () => {
 
   test("activity: filters, and never shows a private artifact to someone else", async () => {
     const secret = await fresh("me");
-    await post(`/api/artifacts/${secret.id}/archive`, { bearer: token });
-    const mine = (await (await t.api("/api/activity", { bearer: token })).json()) as {
-      items: { kind: string; artifact: { slug: string } | null }[];
-    };
-    expect(mine.items.some((item) => item.kind === "archived" && item.artifact?.slug === secret.slug)).toBe(
-      true,
-    );
+    await post(`/api/artifacts/${secret.id}/archive`, { cookie });
+    const mine = ActivityPage.parse(await (await t.api("/api/activity", { cookie })).json());
+    expect(
+      mine.items.find((item) => item.kind === "archived" && item.artifact?.slug === secret.slug),
+    ).toMatchObject({ agent: null, you: true });
     const theirs = (await (await t.api("/api/activity", { bearer: member })).json()) as {
       items: { artifact: { slug: string } | null }[];
     };

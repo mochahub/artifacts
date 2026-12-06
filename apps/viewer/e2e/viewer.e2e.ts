@@ -20,15 +20,26 @@ const roadmapTile = (page: Page) =>
 
 test("home, Library and a space list the fixture", async ({ page }) => {
   const errors = watchErrors(page);
-  // Reading the fixture puts it in Recent even if another test has already reviewed it.
+  // Reading the fixture puts it in the recent list even if other publishes lead the front page.
   const seen = page.waitForResponse((response) => response.url().endsWith("/seen") && response.ok());
   await page.goto("/camerabuddy/roadmap/plan");
   await seen;
   await page.goto("/");
   const home = page.getByRole("main");
-  await expect(home.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
-  await expect(home.getByRole("heading", { name: "Recent" })).toBeVisible();
-  await expect(home.getByRole("link", { name: /Camera Buddy roadmap/ }).last()).toBeVisible();
+  await expect(home.getByRole("heading", { name: "Needs you" })).toBeVisible();
+  await expect(home.locator("#home-front-title")).toBeVisible();
+  const frontPage = home.locator(".home-stories");
+  const roadmap = frontPage.getByRole("link", { name: /Camera Buddy roadmap/ }).filter({ visible: true });
+  if (!(await roadmap.count())) {
+    await frontPage.getByRole("link", { name: /See all \d+ recent items/ }).click();
+    await expect(home.getByRole("heading", { name: "Recent items" })).toBeVisible();
+    if (!(await roadmapTile(page).count())) {
+      await home.getByRole("link", { name: "Next", exact: true }).click();
+    }
+    await expect(roadmapTile(page)).toBeVisible();
+  } else {
+    await expect(roadmap).toBeVisible();
+  }
 
   await page.goto("/projects");
   const library = page.getByRole("main");

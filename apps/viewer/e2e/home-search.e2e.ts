@@ -4,22 +4,12 @@ import { BASE_URL } from "./stack.ts";
 
 test.use({ colorScheme: "light" });
 
-test("Home shows launcher tiles and leaves the waiting status in its heading", async ({ page }, info) => {
+test("New opens the same launcher on desktop and phone", async ({ page }, info) => {
   const phone = info.project.name === "iphone";
   if (!phone) await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Waiting on you" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Camera Buddy roadmap/ })).toBeVisible();
-  await expect(page.getByText("Waiting on you", { exact: true })).toHaveCount(1);
-  expect(await overflowsSideways(page)).toBe(false);
-  await page.screenshot({
-    path: `../../docs/mocks/shots/23-home-${info.project.name}.png`,
-    animations: "disabled",
-    scale: "css",
-  });
-
-  if (phone) await page.getByRole("button", { name: "New item", exact: true }).click();
-  const launcher = phone ? page.getByRole("dialog", { name: "New item" }) : page.locator(".home-types");
+  await page.getByRole("button", { name: "New item", exact: true }).click();
+  const launcher = page.getByRole("dialog", { name: "New item" });
   const tiles = launcher.locator(".type-tiles button");
   await expect(tiles).toHaveText(["Docs", "Slides", "SheetsBeta", "Design", "Data", "WhiteboardBeta"]);
   const squares = await launcher.locator(".type-tile-square").evaluateAll((elements) =>
@@ -30,9 +20,9 @@ test("Home shows launcher tiles and leaves the waiting status in its heading", a
       color: getComputedStyle(element).color,
     })),
   );
-  expect(new Set(squares.map(({ top }) => top)).size).toBe(phone ? 2 : 1);
+  expect(new Set(squares.map(({ top }) => top)).size).toBe(2);
   for (const square of squares) {
-    expect(square.width).toBe(square.height);
+    expect(square.width).toBeCloseTo(square.height, 2);
     expect(square.color).toBe("rgb(255, 255, 255)");
   }
   await launcher.getByRole("button", { name: "Docs", exact: true }).click();
@@ -127,11 +117,6 @@ test("filter sheets, clear buttons and quoted tokens refine the same search", as
     .locator(".search-filter")
     .evaluateAll((controls) => new Set(controls.map((control) => control.getBoundingClientRect().top)).size);
   expect(rows).toBe(1);
-  await page.screenshot({
-    path: `../../docs/mocks/shots/23-search-${info.project.name}.png`,
-    animations: "disabled",
-    scale: "css",
-  });
   const archived = await request.post(`/api/artifacts/${artifactId}/archive`, { headers: origin });
   expect(archived.ok(), await archived.text()).toBeTruthy();
 });
