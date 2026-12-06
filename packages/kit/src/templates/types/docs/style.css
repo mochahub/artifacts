@@ -2,13 +2,17 @@ body {
   background: var(--art-card);
 }
 main {
-  padding: clamp(32px, 7vw, 96px) 20px 88px;
+  padding: clamp(32px, 6vw, 80px) 20px 88px;
 }
 article {
-  max-width: 68ch;
+  max-width: 1120px;
   margin-inline: auto;
   font-size: 17px;
   line-height: 1.6;
+}
+header,
+section > :not(.wide):not(table):not(figure) {
+  max-width: 70ch;
 }
 h1 {
   margin: 0;
@@ -20,11 +24,11 @@ h1 {
   font-size: 20px;
 }
 section {
-  margin-block: 32px;
+  margin-block: 36px;
 }
 h2 {
   font-size: 22px;
-  margin-block: 0 8px;
+  margin-block: 0 10px;
 }
 p, ul {
   margin-block: 0 12px;
@@ -34,4 +38,26 @@ header p {
 }
 ul {
   padding-inline-start: 22px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.45;
+  margin-block: 16px;
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--art-sep);
+  overflow-wrap: break-word;
+}
+th {
+  color: var(--art-tx2);
+  font-weight: 600;
+}
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
 }

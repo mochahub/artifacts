@@ -2,6 +2,8 @@
 
 Use design for product screens and flows that need visual review.
 
+Start with `artifacts init --type design --slug <slug>` and keep its free-form HTML page (`"kind": "prototype"`, `"device": "none"`). Do not swap it to a Markdown `"kind": "article"` page.
+
 ## Put the work in device frames
 
 Name the flow, then arrange device-framed screens in the order people encounter

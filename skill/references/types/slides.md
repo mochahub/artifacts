@@ -2,6 +2,8 @@
 
 Use slides for a story someone can present or read one frame at a time.
 
+Start with `artifacts init --type slides --slug <slug>` and keep its free-form HTML page (`"kind": "prototype"`, `"device": "none"`). Do not swap it to a Markdown `"kind": "article"` page.
+
 ## Set one claim per slide
 
 Open with the result. Give each following slide one claim and one piece of evidence,

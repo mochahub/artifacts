@@ -105,9 +105,10 @@ function ignoreArtifacts(root: string) {
  */
 export function initCommand(
   {
+    args: { slug: positionalSlug },
     flags: { "in-repo": inRepo, ...flags },
   }: Input<
-    never,
+    "slug",
     { project?: string; slug?: string; kind?: string; template?: string; type?: string; "in-repo"?: boolean }
   >,
   out: Output,
@@ -139,7 +140,7 @@ export function initCommand(
       .slice(0, 40);
   const base = inRepo ? process.cwd() : repoRoot();
   const project = flags.project ?? (slugify(basename(base)) || "project");
-  const slug = flags.slug ?? flags.template ?? type.data ?? "overview";
+  const slug = flags.slug ?? positionalSlug ?? flags.template ?? type.data ?? "overview";
   // It becomes a folder name, and only the server's own check looks at it otherwise.
   if (!SLUG_PATTERN.test(slug)) throw new UsageError("--slug uses a-z, 0-9 and -, up to 40 characters.");
   const root = inRepo ? base : join(base, WORK, slug);

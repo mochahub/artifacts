@@ -1,8 +1,10 @@
 # Docs
 
-Use docs for decisions, plans and updates that someone needs to read and act on.
+Use docs for decisions, plans, audits, case studies and updates that someone needs to read and act on.
 
-## Use one reading column
+**Build as a free-form HTML page.** Start with `artifacts init --type docs --slug <slug>` and edit its `index.html` and `style.css` (`"kind": "prototype"`, `"device": "none"`). **Do not replace `index.html` with a Markdown `"kind": "article"` page.** Free-form HTML pages fill the desktop window cleanly, support pinned comments on every `data-anchor`, and let wide tables, before/after comparisons and screenshots use desktop space properly.
+
+## Keep prose readable and let rich content use desktop width
 
 Open with a serif title and a short lead that states the outcome or the decision needed.
 Follow with context, evidence and the decision. End with named owners and dates for
@@ -13,13 +15,20 @@ Use `--art-serif` for the 36–56 px title and `--art-ui` for 22 px section head
 17 px body copy at 1.6 line height and 14 px notes. Set text in `--art-tx` on
 `--art-card`. Use `--art-tx2` for dates and captions and underline links.
 
-Set the column to about 68 characters on desktop. At 393 px use 20 px side
-padding, keep the body size and let headings wrap. Keep wide tables inside
-their own scroll region. Use normal page scrolling and linked section headings
-for long docs. Leave source links visible and give keyboard focus a clear outline.
+Keep running prose to a comfortable reading measure (about 68–74 characters) on
+desktop, **but let wide tables, before/after comparisons, screenshot galleries,
+charts and multi-column grids expand to a wide desktop container (1040–1200 px)**
+with wrapped cell text (`white-space: normal`) so nothing is clipped mid-word or
+trapped behind a narrow horizontal scrollbar. For long reports and audits, add a
+clean section jump bar or desktop side table of contents so reviewers can move
+straight to any section. At 393 px use 20 px side padding, stack grids into one
+column, keep the body size, let headings wrap, and scroll only genuinely wide
+data tables horizontally inside their own container. Leave source links visible
+and give keyboard focus a clear outline.
 
-Give each reviewable section a stable `data-anchor` such as `decision` or
-`rollout-risk`. Keep that id when you revise its heading or move the section.
+Give each reviewable section, table, finding group or figure a stable `data-anchor`
+such as `decision`, `rollout-risk` or `w-002`. Keep that id when you revise its
+heading or move the section.
 
 ## Gather the reader's context
 

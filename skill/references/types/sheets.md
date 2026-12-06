@@ -2,6 +2,8 @@
 
 Use sheets for shared lists and small editable tables, such as a roster or review log.
 
+Start with `artifacts init --type sheets --slug <slug>` and keep its free-form HTML page (`"kind": "prototype"`, `"device": "none"`). Do not swap it to a Markdown `"kind": "article"` page.
+
 ## Keep the grid plain
 
 Start with a descriptive title, a short editing instruction and a single table.

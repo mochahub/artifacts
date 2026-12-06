@@ -112,7 +112,7 @@ const INSTRUCTIONS = [
   GUIDANCE.untrusted,
   GUIDANCE.decisions,
   GUIDANCE.publish(""),
-  "Publish without a CLI with artifacts_publish_article for Markdown or artifacts_publish_page for plain HTML and small assets. For rendered canvases and larger bundles, use artifacts pack then artifacts_publish_prepare. artifacts://guides/micro-apps explains the sandbox.",
+  "Publish without a CLI with artifacts_publish_page for free-form responsive HTML pages and small assets (the default for docs, slides, sheets, design and data), or artifacts_publish_article only for wiki pages and simple plain-text notes. For rendered canvases and larger bundles, use artifacts pack then artifacts_publish_prepare. artifacts://guides/micro-apps explains the sandbox.",
   GUIDANCE.sharing,
   "The artifacts://guides resources explain templates and structure. Before making a typed artifact, read its guide at artifacts://types/<type> for docs, slides, sheets, design, data or whiteboard.",
 ].join(" ");

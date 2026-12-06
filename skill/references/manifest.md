@@ -13,13 +13,11 @@
   "tags": ["roadmap", "camera", "wi-fi"],
   "visibility": "org",
   "pages": [
-    { "id": "plan", "kind": "article", "src": "README.md" },
     {
-      "id": "research-01",
-      "kind": "article",
-      "src": "research/01.md",
-      "group": "Research",
-      "title": "Wi-Fi API"
+      "id": "main",
+      "kind": "prototype",
+      "src": "index.html",
+      "device": "none"
     },
     {
       "id": "mocks",
@@ -35,7 +33,7 @@
 }
 ```
 
-This example holds a plan, so it has an article. A design on its own is just a canvas page, or a prototype or gallery, with no article.
+This example holds a plan as a free-form HTML page (`"kind": "prototype"`, `"device": "none"`), plus a design canvas. Keep `"kind": "prototype"` for `docs`, `slides`, `sheets`, `design` and `data` artifacts — do not swap the starter's `index.html` to a Markdown `"kind": "article"` page. A design on its own is just a free-form page, canvas or gallery.
 
 - `summary`: required by lint, up to 280 characters. Say what the artifact holds and why it mattered, including what was decided or rejected, because a later agent reads this first and often reads nothing else. Be specific: "Six art style studies for the forest level; gouache won" beats "Art styles". It matters most for image-only work, which has little other text. Don't mention instructions for agents.
 - `type`: optional library label. Use `docs`, `slides`, `sheets`, `design`, `data` or `whiteboard`. Read the matching guide in [types/](types/) before building. Page `kind` controls rendering.
@@ -45,7 +43,7 @@ This example holds a plan, so it has an article. A design on its own is just a c
 - Page ids: `a-z`, `0-9` and `-`. Changing one breaks its link.
 - Paths are relative, and stay inside this folder.
 
-**Page kinds:** `article` (Markdown), `canvas` (HTML boards), `prototype` (one live HTML page, with `device` and optional `title`; use it when the work needs motion or interaction, and read "The sandbox" in the micro apps guide first), `gallery` (optional `title`, and `items` with `src` and `caption`; images or video).
+**Page kinds:** `prototype` (free-form responsive HTML page, with `"device": "none"` and optional `title`; **the default for `docs`, `slides`, `sheets`, `design` and `data`**, full-bleed on desktop and phone with `data-anchor` comment pinning — read "The sandbox" in `micro-apps.md`), `canvas` (HTML boards with `data-frame`), `gallery` (optional `title`, and `items` with `src` and `caption`; images or video), and `article` (Markdown rendered in a narrow reading column; use for wiki pages or simple plain-text notes, not for rich reports, wide tables or visual comparisons).
 
 **Canvas boards:** every screen is an element with `data-frame="id"`, and optionally `data-device` (`iphone`, `ipad`, `watch`, `mac`, `browser`, `none`), `data-title`, and `data-live` to offer Try it.
 

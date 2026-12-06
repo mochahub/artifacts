@@ -2,6 +2,8 @@
 
 Use data to explain a measurement and the decision it informs.
 
+Start with `artifacts init --type data --slug <slug>` and keep its free-form HTML page (`"kind": "prototype"`, `"device": "none"`). Do not swap it to a Markdown `"kind": "article"` page.
+
 ## Lead with the result
 
 State the finding and reporting window. Put the headline numbers in a compact

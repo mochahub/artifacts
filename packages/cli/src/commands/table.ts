@@ -247,12 +247,13 @@ const COMMANDS: Command[] = [
   command({
     name: "init",
     usage:
-      "init [--project <slug>] [--slug <slug>] [--kind canvas|article|prototype | --template <name> | --type <type>] [--in-repo]",
+      "init [<slug>] [--project <slug>] [--slug <slug>] [--kind canvas|article|prototype | --template <name> | --type <type>] [--in-repo]",
     help: [
-      "artifacts init [--project <slug>] [--slug <slug>] [--in-repo]",
+      "artifacts init [<slug>] [--project <slug>] [--slug <slug>] [--in-repo]",
       "               [--kind canvas|article|prototype | --template <name> | --type <type>]",
       "Types: docs, slides, sheets, design, data, whiteboard",
     ],
+    args: ["slug"],
     options: {
       project: { type: "string" },
       slug: { type: "string" },
@@ -396,9 +397,14 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "skill",
-    usage: "skill install [--claude] [--codex] [--stageshow]",
+    usage: "skill install [--claude] [--codex] [--agents] [--stageshow]",
     args: ["sub"],
-    options: { claude: { type: "boolean" }, codex: { type: "boolean" }, stageshow: { type: "boolean" } },
+    options: {
+      claude: { type: "boolean" },
+      codex: { type: "boolean" },
+      agents: { type: "boolean" },
+      stageshow: { type: "boolean" },
+    },
     run: async (input, out) => (await import("./skill.ts")).skillCommand(input, out),
   }),
   command({

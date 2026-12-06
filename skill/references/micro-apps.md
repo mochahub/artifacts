@@ -16,9 +16,9 @@ Lint reads the source, and `artifacts render` doesn't run a prototype, so most o
 - **Files:** only files named by a page, a stylesheet, an import or a `fetch("literal")` get published. A path built in JavaScript isn't found, so name those files in the HTML too.
 - **Code:** `eval`, `new Function`, WebAssembly, workers and service workers fail. Compile before you publish; a compiler running in the browser won't work.
 - **Dialogs and forms:** `alert` does nothing and `confirm` returns `false`. `window.open` returns `null`. A form never submits, so handle `submit` in JavaScript and call `preventDefault()`.
-- **Layout:** the viewer's capsule sits above the frame, not over it. On a phone the frame starts 74 px down, plus the top safe area, and runs to the bottom edge, so a 390 × 844 screen gives 390 × 770. It's at most 480 px wide, and `100vh` means the frame's height. The viewer draws no device around a prototype.
+- **Layout:** free-form pages (`"kind": "prototype"`, `"device": "none"`) fill the entire viewport (`inset: 0`) on both desktop and phone, with no forced top bar, capsule or 480 px width cap. The viewer places only a small 44 × 44 px corner button in the bottom-right, so keep the bottom-right 72 × 72 px clear of content and controls. `100vh` means the frame's height. Use the full desktop width cleanly (wide tables, comparison grids, side-by-side visuals, charts) and stack cleanly at 393 px phone width.
 - **Time:** the frame's files stop loading 2 hours after it opens, until the viewer reloads it. Load what you need up front.
-- **Comments:** a prototype page has no comments. Add an article, or a canvas of its key screens, so reviewers have somewhere to pin them.
+- **Comments:** free-form (`prototype`) pages **do** support pinned comments directly on the page via the viewer's corner button (Comment mode). Give every reviewable section, table, row, figure, card or slide a stable `data-anchor="id"` attribute so comments stay attached across versions. Never fall back to or add a Markdown `article` page just to enable comments.
 
 ## The data store
 

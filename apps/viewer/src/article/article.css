@@ -15,6 +15,26 @@
 @media (min-width: 900px) {
   .article {
     --gutter: 56px;
+    max-width: calc(58rem + 2 * var(--gutter));
+  }
+  .article :is(h1, h2, h3, p, ul, ol, blockquote, .meta, .wiki-footer, .wiki-trust) {
+    max-width: 44rem;
+  }
+  .article [data-component] :is(p, ul, ol) {
+    max-width: none;
+  }
+  .article table {
+    display: table;
+    width: 100%;
+    white-space: normal;
+  }
+  .article th,
+  .article td {
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+  .article td code {
+    overflow-wrap: anywhere;
   }
 }
 .article h1 {

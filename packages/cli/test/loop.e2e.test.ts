@@ -171,15 +171,17 @@ describe("the review loop", () => {
     expect((await cli(["undelete", "nothing/here"], agent())).code).toBe(1);
   }, 120_000);
 
-  test("skill install writes both folders, and never outside this home", async () => {
+  test("skill install writes all standard folders and detected harnesses, never outside this home", async () => {
     const result = await cli(["skill", "install", "--json"], box.env);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout).installed).toEqual([
       join(box.home, ".claude/skills/artifacts"),
       join(box.home, ".codex/skills/artifacts"),
+      join(box.home, ".agents/skills/artifacts"),
     ]);
     expect(existsSync(join(box.home, ".claude/skills/artifacts/SKILL.md"))).toBe(true);
     expect(existsSync(join(box.home, ".codex/skills/artifacts/references/lint.md"))).toBe(true);
+    expect(existsSync(join(box.home, ".agents/skills/artifacts/references/types/docs.md"))).toBe(true);
     const codex = await cli(["skill", "install", "--codex", "--json"], {
       ...box.env,
       CODEX_HOME: join(box.home, "cx"),

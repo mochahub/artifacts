@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { meta as serverMeta } from "../admin.ts";
 import { Client } from "../client.ts";
 import type { Input } from "../command.ts";
@@ -5,7 +6,7 @@ import { pickServer } from "../config.ts";
 import { getToken } from "../credentials/index.ts";
 import { CliError, type Output } from "../output.ts";
 import { helperInstalled } from "../render/install.ts";
-import { skillCurrent, skillDirs } from "../skill/install.ts";
+import { detectedExtraSkillDirs, skillCurrent, skillDirs } from "../skill/install.ts";
 import { olderThan, VERSION } from "../version.ts";
 
 type Check = { name: string; ok: boolean; detail: string };
@@ -44,13 +45,19 @@ export async function doctor({ flags }: Input<never, { server?: string }>, out: 
       }
     }
   }
-  const { claude, codex } = skillDirs();
-  const skills = [claude, codex].filter(skillCurrent);
+  const { claude, codex, agents } = skillDirs();
+  const allTargets = [claude, codex, agents, ...detectedExtraSkillDirs()];
+  const current = allTargets.filter(skillCurrent);
+  const stale = allTargets.filter((dir) => existsSync(dir) && !skillCurrent(dir));
   checks.push({
     name: "skill",
-    ok: skills.length > 0,
+    ok: current.length > 0 && stale.length === 0,
     detail:
-      skills.length > 0 ? `Current in ${skills.join(", ")}` : "Not installed. Run artifacts skill install.",
+      stale.length > 0
+        ? `Out of date in ${stale.join(", ")}. Run artifacts skill install.`
+        : current.length > 0
+          ? `Current in ${current.join(", ")}`
+          : "Not installed. Run artifacts skill install.",
   });
   const webkit = helperInstalled();
   checks.push({

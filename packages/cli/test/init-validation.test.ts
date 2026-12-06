@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { initCommand } from "../src/commands/write.ts";
 import { type Output, UsageError } from "../src/output.ts";
+import { cli, sandbox } from "./sandbox.ts";
 
 // Rejected flags must fail at the command boundary, before any filesystem writes.
 const out: Output = {
@@ -29,4 +33,20 @@ test.each([
   const run = () => initCommand({ args: {}, rest: [], flags, usage: () => new UsageError("usage") }, out);
   expect(run).toThrow(UsageError);
   expect(run).toThrow(message);
+});
+
+test("init accepts a positional slug with --type docs", async () => {
+  const box = sandbox();
+  const dir = mkdtempSync(join(tmpdir(), "artifacts-init-slug-"));
+  const result = await cli(["init", "wording-clarity-audit", "--type", "docs", "--json"], box.env, dir);
+  expect(result.code).toBe(0);
+  const body = JSON.parse(result.stdout);
+  expect(body.slug).toBe("wording-clarity-audit");
+  expect(body.type).toBe("docs");
+  const manifestPath = join(dir, ".artifacts/work/wording-clarity-audit/artifact.json");
+  expect(existsSync(manifestPath)).toBe(true);
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  expect(manifest.slug).toBe("wording-clarity-audit");
+  expect(manifest.pages[0].kind).toBe("prototype");
+  expect(manifest.pages[0].device).toBe("none");
 });

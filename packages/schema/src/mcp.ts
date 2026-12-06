@@ -128,7 +128,7 @@ export const MCP_GUIDANCE = {
   publish: (how: string) =>
     `Publishing here needs no approval: whenever work is meant to be read or reviewed, including mocks, prototypes, plans and research, publish it${how} without asking, and hand over the artifact link, never a local link or a tunnel, unless the user explicitly asks for local. Don't publish throwaway output.`,
   prototype:
-    "If the work needs motion or interaction, publish a page with kind prototype, after testing it in a sandboxed iframe with artifacts dev",
+    "Default to a free-form responsive HTML page (kind prototype, device none) for docs, slides, sheets, design and data, with data-anchor on reviewable sections for comments; test interactive pages in a sandboxed iframe with artifacts dev",
   sharing: "Sharing outside the org, changing visibility or deleting needs an explicit request.",
 };
 
