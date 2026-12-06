@@ -45,19 +45,21 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
 
   const context = await stranger(browser);
   const guest = await context.newPage();
+  if (info.project.use.viewport) await guest.setViewportSize(info.project.use.viewport);
   await guest.goto(url as string);
   await expect(guest).toHaveURL(new RegExp(`/camerabuddy/${slug}$`));
-  await guest.getByRole("link", { name: /Start reviewing|Review changes/ }).click();
-  await guest.locator(".vbar").getByRole("button", { name: "Comment", exact: true }).click();
+  await guest.getByRole("button", { name: "More" }).click();
+  await guest.getByRole("dialog").getByRole("button", { name: "Comment", exact: true }).click();
   await guest.locator("[data-block]").first().click();
   const sheet = guest.getByRole("dialog", { name: "New comment" });
   await shot(guest, "05-2-guest");
   await sheet.getByLabel("Your name").fill("Riley");
   await sheet.getByLabel("Comment").fill(`From a guest ${info.project.name}`);
   await sheet.getByRole("button", { name: "Post" }).click();
-  await expect(guest.getByRole("button", { name: /^Comment \d+$/ })).toBeVisible();
-  if (info.project.name === "iphone") await guest.getByRole("button", { name: "Comments" }).click();
-  await expect(guest.getByText(`From a guest ${info.project.name}`).last()).toBeVisible();
+  await guest.getByRole("button", { name: /^Comment \d+$/ }).click();
+  await expect(guest.getByRole("dialog", { name: /^Comment \d+$/ })).toContainText(
+    `From a guest ${info.project.name}`,
+  );
   await expect(guest.getByRole("button", { name: "Copy prompt for your agent" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Change general access" }).click();
@@ -75,11 +77,11 @@ test("settings: sign-in, domains, organization and tokens render for an owner", 
   await expect(page.getByRole("button", { name: "Add a passkey" })).toBeVisible();
   await shot(page, "06-3-sign-in-settings");
   await page.goto("/settings/domains");
-  await expect(page.getByText("Home of your passkeys. Keep it attached")).toBeVisible();
+  await expect(page.getByText("Home of your passkeys. Keep it attached.")).toBeVisible();
   await shot(page, "06-9-domains");
   await page.goto("/settings/org");
   await expect(page.getByLabel("Name")).toHaveValue("Mochahub");
-  await page.goto("/settings/tokens");
+  await page.goto("/settings/org-tokens");
   await page.getByLabel("Name").fill(`CI ${info.project.name}`);
   await page.getByRole("button", { name: "Create token" }).click();
   await expect(page.getByText("Copy it now. It's only shown once.")).toBeVisible();

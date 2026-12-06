@@ -15,7 +15,7 @@ import { Frame } from "./frame.tsx";
 export function GoogleSetup() {
   const settings = usePoll<GoogleSettings>("/api/org/google", 60_000);
   return (
-    <Frame title="Google sign-in" back="/settings/sign-in" backLabel="Sign-in">
+    <Frame title="Google sign-in">
       <Loaded from={[settings]} value={settings.data.value} placeholder={<PlaceholderRows rows={2} />}>
         {(body) => <Setup body={body} refresh={settings.refresh} />}
       </Loaded>

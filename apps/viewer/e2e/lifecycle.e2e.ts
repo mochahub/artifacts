@@ -25,12 +25,13 @@ test("archive shows the banner and stops comments; unarchive undoes it", async (
   await expect(page.getByText(/^Archived on/)).toHaveCount(0);
 });
 
-test("delete, the deleted link, Recently deleted and restore", async ({ page }, info) => {
+test("delete, the deleted link, Deleted items and restore", async ({ page }, info) => {
   const slug = `del-${info.project.name}`;
   publishCopy(slug, token());
   await page.goto(`/camerabuddy/${slug}`);
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: /^Delete/ }).click();
+  await page.getByRole("button", { name: "Archive or delete" }).click();
+  await page.getByRole("button", { name: /^Delete Goes to/ }).click();
   await expect(page.getByText("Share links stop now")).toBeVisible();
   await shot(page, "07-2-delete");
   await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -44,7 +45,9 @@ test("delete, the deleted link, Recently deleted and restore", async ({ page }, 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This artifact was deleted");
 
   await page.goto("/settings/deleted");
-  const row = page.locator(".li").filter({ hasText: `Roadmap ${slug}` });
+  const deleted = page.getByRole("main");
+  await expect(deleted.getByRole("heading", { name: "Deleted items" })).toBeVisible();
+  const row = deleted.locator(".li").filter({ hasText: `Roadmap ${slug}` });
   await expect(row.getByText("30 days left")).toBeVisible();
   await shot(page, "07-3-recently-deleted");
   await page.getByRole("button", { name: "Delete all now" }).click();
@@ -54,7 +57,7 @@ test("delete, the deleted link, Recently deleted and restore", async ({ page }, 
   await row.getByRole("button", { name: "Restore" }).click();
   await expect(row).toHaveCount(0);
   await page.goto(`/camerabuddy/${slug}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Roadmap ${slug}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
 });
 
 test("version history: preview, name, restore and compare", async ({ page }, info) => {

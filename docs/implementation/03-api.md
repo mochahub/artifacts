@@ -207,6 +207,7 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 | `POST /api/artifacts/:id/undelete` | `artifact.delete` | |
 | `DELETE /api/artifacts/:id` | `artifact.purge` (a person, recent auth) | Purge now. Only from Recently deleted. |
 | `GET /api/deleted` | `deleted.read` | Recently deleted artifacts and versions the caller deleted (admins: all). `[{ kind, artifact, version?, deletedBy, deletedAt, purgeAfter }]` |
+| `GET /api/org/deleted` | `org.manage` | The organization’s recently deleted artifacts and versions, with the same list shape as `GET /api/deleted`. Requires an admin or owner session. |
 | `POST /api/artifacts/:id/versions/:n/delete` / `undelete` | `artifact.delete` | Refused (409) for the latest or only version. |
 | `DELETE /api/artifacts/:id/versions/:n` | `artifact.purge` | Purge one version now. |
 

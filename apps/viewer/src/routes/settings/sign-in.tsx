@@ -11,7 +11,7 @@ import { googleAnswer } from "../../google.ts";
 import { addPasskey, passkeyName } from "../../passkey.ts";
 import { usePoll } from "../../poll.ts";
 import { meta } from "../../session.ts";
-import { Frame, isAdmin } from "./frame.tsx";
+import { Frame } from "./frame.tsx";
 
 export function SignInSettings() {
   const keys = usePoll<PasskeyList>("/api/me/passkeys", 60_000);
@@ -62,17 +62,6 @@ export function SignInSettings() {
         Add a passkey
       </button>
       <p class="fn">Works on {others}.</p>
-      {isAdmin() && (
-        <div class="group">
-          <a class="li" href="/settings/google">
-            <div class="grow">
-              <div class="tt">Google sign-in</div>
-              <div class="ss">For everyone in {meta.value?.orgName}</div>
-            </div>
-            <ChevronRight class="chev" />
-          </a>
-        </div>
-      )}
       {action.error.value && <p class="err">{action.error.value}</p>}
       {google.data.value?.google && (
         <>

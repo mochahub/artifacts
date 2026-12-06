@@ -1,5 +1,4 @@
 import type { OrgInfo } from "@artifacts/schema";
-import { Globe, KeyRound, Lock } from "lucide-preact";
 import { Loaded } from "../../components/loaded.tsx";
 import { PlaceholderRows } from "../../components/placeholder.tsx";
 import { usePoll } from "../../poll.ts";
@@ -10,58 +9,59 @@ export function Domains() {
   return (
     <Frame title="Domains">
       <Loaded from={[org]} value={org.data.value?.domains} placeholder={<PlaceholderRows rows={3} />}>
-        {(d) => <List domains={d} />}
+        {(domains) => <List domains={domains} />}
       </Loaded>
     </Frame>
   );
 }
 
-function List({ domains: d }: { domains: OrgInfo["domains"] }) {
-  const primary = new URL(d.publicUrl).hostname;
-  const others = d.moreUrls.map((url) => new URL(url).hostname).filter((host) => host !== d.home);
+function List({ domains }: { domains: OrgInfo["domains"] }) {
+  const primary = new URL(domains.publicUrl).host;
   return (
     <>
-      <span class="gh">Viewer</span>
-      <div class="group">
+      <h2 class="gh">Primary domain</h2>
+      <div class="group settings-domains">
         <div class="li">
-          <Globe />
           <div class="grow">
-            <div class="tt" style="overflow-wrap:anywhere">
-              {primary}
+            <div class="tt">{primary}</div>
+            <div class="ss">
+              Set by the server's PUBLIC_URL setting. Sign-in links, Google sign-in and share links use it.
             </div>
-            <div class="ss">Used in links you copy</div>
-          </div>
-          <span class="word ok">Primary</span>
-        </div>
-        {others.map((host) => (
-          <div class="li" key={host}>
-            <Globe />
-            <div class="grow">
-              <div class="tt" style="overflow-wrap:anywhere">
-                {host}
-              </div>
-            </div>
-          </div>
-        ))}
-        <div class="li">
-          <KeyRound />
-          <div class="grow">
-            <div class="tt" style="overflow-wrap:anywhere">
-              {d.home}
-            </div>
-            <div class="ss">Home of your passkeys. Keep it attached</div>
           </div>
         </div>
       </div>
-      <span class="gh">Live previews</span>
-      <div class="group">
+      {domains.moreUrls.length > 0 && (
+        <>
+          <h2 class="gh">Also answers at</h2>
+          <p class="fn settings-domain-note">
+            These addresses open the same viewer. Sign in separately on each domain.
+          </p>
+          <div class="group settings-domains">
+            {domains.moreUrls.map((url) => (
+              <div class="li" key={url}>
+                <div class="grow">
+                  <div class="tt">{new URL(url).host}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <h2 class="gh">Passkeys</h2>
+      <div class="group settings-domains">
         <div class="li">
-          <Lock />
           <div class="grow">
-            <div class="tt" style="overflow-wrap:anywhere">
-              {d.contentUrl ? new URL(d.contentUrl).hostname : "Not set up"}
-            </div>
-            <div class="ss">Where interactive frames run, walled off from your account</div>
+            <div class="tt">{domains.home}</div>
+            <div class="ss">Home of your passkeys. Keep it attached.</div>
+          </div>
+        </div>
+      </div>
+      <h2 class="gh">Live previews</h2>
+      <div class="group settings-domains">
+        <div class="li">
+          <div class="grow">
+            <div class="tt">{domains.contentUrl ? new URL(domains.contentUrl).host : "Not set up"}</div>
+            <div class="ss">Where interactive frames run, walled off from your account.</div>
           </div>
         </div>
       </div>
