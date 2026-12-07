@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EditResult } from "@artifacts/schema";
 import { toolCommand, toolStdin } from "../src/commands/mcp.ts";
 import { cli, sandbox } from "./run.ts";
 
@@ -275,6 +276,19 @@ describe("page edit and suggest", () => {
     });
   });
 
+  test("--insert-after start puts the block first, and --delete needs the base", async () => {
+    const md = file("intro.md", "Intro.\n");
+    await page("edit", "brain/pricing", "--insert-after", "start", "--file", md);
+    expect(sent("POST", /doc\/ops$/)[0]?.body).toEqual({
+      ops: [{ op: "insert", after: null, markdown: "Intro.\n" }],
+    });
+    seen = [];
+    await page("edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab");
+    expect(sent("POST", /doc\/ops$/)[0]?.body).toEqual({
+      ops: [{ op: "delete", block: "~k3j9x0a1b2", base: "0123456789ab" }],
+    });
+  });
+
   test("--ops takes an array or a request, and suggest sets suggest", async () => {
     const ops = [{ op: "meta", title: "Prices" }];
     await page("suggest", "brain/pricing", "--ops", file("ops.json", JSON.stringify(ops)));
@@ -288,6 +302,31 @@ describe("page edit and suggest", () => {
       file("req.json", JSON.stringify({ ops, note: "from file" })),
     );
     expect(sent("POST", /doc\/ops$/)[0]?.body).toEqual({ ops, note: "from file", suggest: true });
+  });
+
+  test("a refused op exits 1 and still prints the answer; a suggestion exits 0", async () => {
+    answers[`POST /api/artifacts/${ID}/doc/ops`] = () => Response.json(editResult("refused"));
+    const refused = await page("edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab");
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toContain("✗ op 0 refused ~k3j9x0a1b2 (stale): Current: We charge per seat.");
+    expect(refused.stdout).toContain("agents: Edits arrive as suggestions.");
+    const json = await cli(
+      ["page", "edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab", "--json"],
+      env,
+    );
+    expect(json.code).toBe(1);
+    expect(EditResult.safeParse(JSON.parse(json.stdout)).success).toBe(true);
+    answers[`POST /api/artifacts/${ID}/doc/ops`] = () => Response.json(editResult("suggested"));
+    const suggested = await page(
+      "edit",
+      "brain/pricing",
+      "--delete",
+      "~k3j9x0a1b2",
+      "--base",
+      "0123456789ab",
+    );
+    expect(suggested.code).toBe(0);
+    expect(suggested.stdout).toContain("~ op 0 suggested");
   });
 
   test("bad arguments exit 2 before anything is sent", async () => {
