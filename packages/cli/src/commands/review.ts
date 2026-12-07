@@ -25,6 +25,14 @@ function threadJson(thread: Thread) {
     id: thread.n,
     page: thread.pageKey,
     ...(anchor?.type === "frame" ? { frame: anchor.frameKey, x: anchor.x, y: anchor.y } : {}),
+    ...(anchor?.type === "dom"
+      ? {
+          anchor: anchor.path,
+          x: anchor.x,
+          y: anchor.y,
+          ...(anchor.quote ? { quote: anchor.quote.exact } : {}),
+        }
+      : {}),
     ...(anchor && "blockKey" in anchor ? { block: anchor.blockKey } : {}),
     // A pin on a drawn board's object (14): the object's id, and where on it the pin sits.
     ...(pin ? { object: pin.object, x: pin.u, y: pin.v } : {}),
@@ -107,7 +115,7 @@ export async function commentsCommand(
     if (threads.length === 0) out.say("No comments.");
     for (const thread of threads) {
       const json = threadJson(thread);
-      const where = json.frame ?? json.block ?? "page";
+      const where = json.frame ?? json.block ?? json.anchor ?? "page";
       out.say(`#${json.id} ${json.page} / ${where} (${json.author}, v${json.version}, ${json.status})`);
       if (json.quote) out.say(`  "${json.quote}"`);
       out.say(`  ${json.text}`);
