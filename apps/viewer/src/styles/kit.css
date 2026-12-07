@@ -770,6 +770,19 @@ a.av:active {
   cursor: pointer;
   white-space: nowrap;
 }
+.theme-seg {
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.theme-seg button {
+  flex: 1 0 auto;
+}
+.seg.compact button {
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+}
 .seg button[aria-pressed="true"] {
   background: var(--card);
   color: var(--tx);

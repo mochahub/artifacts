@@ -266,16 +266,17 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   await expect(page.locator(".article")).toHaveAttribute("style", /--ui/);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("artifacts.read.font"))).toBe("sans");
 
-  // Dark is the reader's choice whatever the system is (these browsers run light), and only on this page.
+  // Dark is the user's choice across the site, whatever the system is (these browsers run light).
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await background();
   await page.getByRole("button", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(background).not.toBe(light);
   await page.getByRole("button", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect.poll(background).toBe(light);
   await page.getByRole("button", { name: "Dark" }).click();
-  await page.getByRole("button", { name: "Auto" }).click();
+  await page.getByRole("button", { name: "Automatic" }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
   await page.reload();
   await expect(page.locator(".article")).toHaveAttribute("style", /21px/);
@@ -326,4 +327,46 @@ test("signed-out visitors are sent to sign in and back", async ({ browser }) => 
   await page.goto("/camerabuddy/roadmap/plan");
   await expect(page).toHaveURL(/\/sign-in\?next=/);
   await context.close();
+});
+
+test("site theme switcher applies Light, Dark and Automatic across every screen", async ({ page }, info) => {
+  const desktop = info.project.name === "desktop";
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(desktop ? "/" : "/settings");
+  const switcher = page.getByRole("group", { name: "Theme" });
+  await expect(switcher).toBeVisible();
+  expect(await overflowsSideways(page)).toBe(false);
+
+  const light = await background();
+  await switcher.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(background).not.toBe(light);
+  const dark = await background();
+
+  // Persists across reload and across navigation between articles and Home.
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(background).toBe(dark);
+
+  await page.goto("/camerabuddy/roadmap/plan");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(background).toBe(dark);
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(background).toBe(dark);
+
+  // Light overrides a dark OS preference.
+  await page.emulateMedia({ colorScheme: "dark" });
+  if (!desktop) await page.goto("/settings");
+  await switcher.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(background).toBe(light);
+
+  // Automatic follows the OS preference dynamically.
+  await switcher.getByRole("button", { name: "Automatic", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
+  await expect.poll(background).toBe(dark);
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(background).toBe(light);
 });

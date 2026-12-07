@@ -52,9 +52,13 @@
     --no-dark: initial;
   }
 }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
 :root[data-theme="dark"] {
   --no-light: ;
   --no-dark: initial;
+  color-scheme: dark;
 }
 
 /* The canvas is dark whatever the theme, and so is what floats on it. */

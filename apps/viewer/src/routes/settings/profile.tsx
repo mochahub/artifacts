@@ -3,6 +3,7 @@ import { useLocation } from "preact-iso";
 import { Avatar } from "../../components/cards.tsx";
 import { useSignInOn401 } from "../../components/guard.tsx";
 import { ImageSetting } from "../../components/image-setting.tsx";
+import { ThemeSwitcher } from "../../components/theme-switcher.tsx";
 import { safeNext } from "../../paths.ts";
 import { usePoll } from "../../poll.ts";
 import { me } from "../../session.ts";
@@ -44,6 +45,12 @@ export function ProfileSettings() {
                 Email
               </label>
               <input class="field" id="profile-email" type="email" value={profile.email} readOnly />
+            </>
+          )}
+          {guest && (
+            <>
+              <span class="gh">Appearance</span>
+              <ThemeSwitcher />
             </>
           )}
         </>

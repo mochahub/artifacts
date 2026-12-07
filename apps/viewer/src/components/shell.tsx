@@ -10,6 +10,7 @@ import { OrgLogo } from "./identity-image.tsx";
 
 import { SpaceTree } from "./space-tree.tsx";
 import { starred } from "./starred.ts";
+import { ThemeSwitcher } from "./theme-switcher.tsx";
 
 const TABS = [
   { href: "/", label: "Home", Icon: House },
@@ -33,48 +34,53 @@ export function Shell({
   const waiting = home.data.value?.waiting.length ?? 0;
   return (
     <div class="app">
-      <nav class="rail" aria-label="Main">
-        <div class="brand">
-          <OrgLogo />
-          {meta.value?.orgName}
-        </div>
-        {TABS.filter(({ href }) => href !== "/projects").map(({ href, label, Icon }) => (
-          <a href={href} key={href} aria-current={path === href ? "page" : undefined}>
-            <Icon />
-            {label}
-          </a>
-        ))}
-        {starred.value.length > 0 && (
-          <>
-            <div class="rh">Starred</div>
-            {starred.value.map((item) => (
-              <a key={item.id} href={artifactHref(item)}>
-                {item.title}
-              </a>
-            ))}
-          </>
-        )}
-        <a href="/projects" class="rh" aria-current={path === "/projects" ? "page" : undefined}>
-          Spaces
-        </a>
-        {spaces
-          .filter((project) => project.kind !== "wiki")
-          .map((project) => (
-            <SpaceTree project={project} path={path} key={project.id} />
-          ))}
-        {spaces.some((project) => project.kind === "wiki") && <div class="rh">Wikis</div>}
-        {spaces
-          .filter((project) => project.kind === "wiki")
-          .map((project) => (
-            <a
-              href={projectHref(project.slug)}
-              key={project.id}
-              aria-current={path === projectHref(project.slug) ? "page" : undefined}
-            >
-              <BookOpen /> {project.name}
+      <aside class="rail">
+        <nav class="rail-scroll" aria-label="Main">
+          <div class="brand">
+            <OrgLogo />
+            {meta.value?.orgName}
+          </div>
+          {TABS.filter(({ href }) => href !== "/projects").map(({ href, label, Icon }) => (
+            <a href={href} key={href} aria-current={path === href ? "page" : undefined}>
+              <Icon />
+              {label}
             </a>
           ))}
-      </nav>
+          {starred.value.length > 0 && (
+            <>
+              <div class="rh">Starred</div>
+              {starred.value.map((item) => (
+                <a key={item.id} href={artifactHref(item)}>
+                  {item.title}
+                </a>
+              ))}
+            </>
+          )}
+          <a href="/projects" class="rh" aria-current={path === "/projects" ? "page" : undefined}>
+            Spaces
+          </a>
+          {spaces
+            .filter((project) => project.kind !== "wiki")
+            .map((project) => (
+              <SpaceTree project={project} path={path} key={project.id} />
+            ))}
+          {spaces.some((project) => project.kind === "wiki") && <div class="rh">Wikis</div>}
+          {spaces
+            .filter((project) => project.kind === "wiki")
+            .map((project) => (
+              <a
+                href={projectHref(project.slug)}
+                key={project.id}
+                aria-current={path === projectHref(project.slug) ? "page" : undefined}
+              >
+                <BookOpen /> {project.name}
+              </a>
+            ))}
+        </nav>
+        <div class="rail-foot">
+          <ThemeSwitcher compact />
+        </div>
+      </aside>
       <main class={`main${wide ? " wide" : ""}`}>
         {typeof children === "function" ? children(home, spaces) : children}
       </main>
