@@ -1,8 +1,11 @@
 name: CI
 
-# Every push runs `check`, which needs no browser. Main also runs `render`, so a release (release.yml waits for
-# this workflow) never ships without the tests that render in WebKit.
-on: [push]
+# `check` is the fast answer, with no browser. `render` runs the tests that need WebKit and the @smoke flows, so
+# nothing reaches main, or a release, without the full suite. Until main has a merge queue it runs on every push;
+# with one, only in the queue and on main.
+on:
+  push:
+  merge_group:
 
 permissions:
   contents: read
@@ -14,25 +17,30 @@ concurrency:
 jobs:
   check:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 10
+    # The budget: a run takes about 45 s. Slower is a regression to find, not to wait out.
+    timeout-minutes: 2
     steps:
       - uses: actions/checkout@v7
       # Boots while the rest installs; `bun run test` waits for it.
       - run: docker compose -f deploy/compose/docker-compose.test.yml up -d
       - uses: ./.github/actions/setup-ci
       - run: bun run lint
+        if: ${{ !cancelled() }}
       - name: Migrations match the schema
+        if: ${{ !cancelled() }}
         run: |
           bun run db:generate
           test -z "$(git status --porcelain apps/server/drizzle)"
       - run: bun run build
+        if: ${{ !cancelled() }}
       - run: bun run size
+        if: ${{ !cancelled() }}
       - run: bun run test --fast
+        if: ${{ !cancelled() }}
 
   render:
-    if: github.ref == 'refs/heads/main'
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci
