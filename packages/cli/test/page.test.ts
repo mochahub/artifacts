@@ -463,6 +463,29 @@ describe("page create", () => {
     ])
       expect((await page(...args)).code).toBe(2);
   });
+
+  test("a token from before editing is told to sign in again; any other refusal keeps the server's words", async () => {
+    answers[`POST /api/artifacts/${ID}/doc/ops`] = () =>
+      Response.json(
+        { error: { code: "forbidden", message: "You can't do that.", details: { scope: "edit" } } },
+        { status: 403 },
+      );
+    const old = await page("edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab");
+    expect(old.code).toBe(1);
+    expect(old.stderr.trim()).toBe("Run artifacts login again to edit pages.");
+    answers[`POST /api/artifacts/${ID}/doc/ops`] = () =>
+      Response.json(
+        { error: { code: "forbidden", message: "You can't do that.", details: {} } },
+        { status: 403 },
+      );
+    const plain = await page("edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab");
+    expect(plain.stderr.trim()).toBe("You can't do that.");
+    const json = await cli(
+      ["page", "edit", "brain/pricing", "--delete", "~k3j9x0a1b2", "--base", "0123456789ab", "--json"],
+      env,
+    );
+    expect(JSON.parse(json.stderr).error.code).toBe("forbidden");
+  });
 });
 
 describe("the local MCP's page tools", () => {

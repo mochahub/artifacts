@@ -53,6 +53,10 @@ describe("the three ports", () => {
       expect((await viewer("/api/health", "127.0.0.1:8080")).status).toBe(200);
     });
 
+    test("MORE_URLS hosts are viewer hosts", async () => {
+      expect((await viewer("/api/meta", "art.example.org")).status).toBe(200);
+    });
+
     test("every response carries the version, a request id and the headers in 04", async () => {
       for (const response of [await viewer("/api/meta"), await viewer("/"), await viewer("/api/nope")]) {
         expect(response.headers.get("artifacts-version")).toBe(VERSION);
