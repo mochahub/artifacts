@@ -144,7 +144,7 @@ describe("doc-store publishing", () => {
     expect((await detail(withFiles.slug)).latestVersion).toBe(1);
   });
 
-  test("preserves the type and a chosen home, and refreshes homes set by start or publish", async () => {
+  test("preserves the type and delivery destination while recording each publish's origin", async () => {
     await data("artifacts_publish_page", { ...draft, slug: "home", type: "slides", origin });
     const { id } = await detail("home");
     const chosen = { threadId: "chosen", environmentId: "laptop", setAt: t.clock.now().toISOString() };
@@ -165,12 +165,12 @@ describe("doc-store publishing", () => {
         .where(and(eq(versions.artifactId, id), eq(versions.n, result.version)));
       expect(row?.type).toBe("slides");
       expect(version?.origin).toEqual(origin);
-      if (setBy === "start" || setBy === "publish") {
-        expect(row?.home).toMatchObject({ ...origin.t3, setBy: "publish" });
-      } else {
-        expect(row?.home).toEqual(home);
-      }
+      expect(row?.home).toEqual(home);
     }
+    await t.server.db.update(artifacts).set({ home: null }).where(eq(artifacts.id, id));
+    await data("artifacts_publish_page", { ...draft, slug: "home", origin });
+    const [row] = await t.server.db.select().from(artifacts).where(eq(artifacts.id, id));
+    expect(row?.home).toBeNull();
   });
 
   test("accepts CLI commit provenance and classifies an old-style first publish", async () => {

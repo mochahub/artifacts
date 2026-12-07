@@ -73,10 +73,19 @@ test("desktop More opens compact dialogs for every artifact action", async ({ pa
           online: true,
         },
         connected: true,
+        disabled: false,
+        starting: false,
         pending: null,
         held: null,
         asking: null,
-        last: null,
+        last: {
+          status: "sent",
+          at: "2026-01-01T00:00:00Z",
+          link: "https://app.t3.codes/threads/review-environment/previous-thread",
+          title: "Previous review thread",
+          machine: "Laptop",
+          delivery: "queued",
+        },
       } satisfies DeliveryState,
     }),
   );
@@ -86,6 +95,10 @@ test("desktop More opens compact dialogs for every artifact action", async ({ pa
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
   await openMore(page);
   await expect(menu.getByText("T3 thread on Laptop")).toBeVisible();
+  await expect(moreItem(menu, "Previous review thread")).toHaveAttribute(
+    "href",
+    "https://app.t3.codes/threads/review-environment/previous-thread",
+  );
   const routing = await menu.locator(".delivery-destination").boundingBox();
   const change = await moreItem(menu, "Change").boundingBox();
   assert(routing && change);

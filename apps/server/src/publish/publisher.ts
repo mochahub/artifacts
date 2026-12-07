@@ -22,7 +22,7 @@ import {
 import type { BoardSnapshot } from "@artifacts/schema/boards";
 import { sanitizeArticle } from "@artifacts/schema/sanitize";
 import { articleLinks } from "@artifacts/schema/wiki";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 import { type ArtifactRow, findArtifact, type ProjectRow, toProject, toResource } from "../auth/access.ts";
 import { type Asker, actorOf, agentOf } from "../auth/caller.ts";
@@ -41,7 +41,7 @@ import {
   projects,
   versions,
 } from "../db/schema.ts";
-import { noAgent } from "../deliveries/service.ts";
+import { noAgent, startingThread } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
 import { carryIds } from "../editing/carry.ts";
 import { outsideDraft } from "../editing/checkpoint.ts";
@@ -190,7 +190,11 @@ export async function commitVersion(
         ))
       : undefined);
   const home: ArtifactHome | undefined =
-    input.origin?.t3 && !(await noAgent(tx, input.artifactId))
+    n === 1 &&
+    !current?.home &&
+    input.origin?.t3 &&
+    !(await noAgent(tx, input.artifactId)) &&
+    !(await startingThread(tx, input.artifactId))
       ? {
           ...input.origin.t3,
           setBy: "publish",
@@ -205,10 +209,7 @@ export async function commitVersion(
     .set({
       latestVersion: n,
       type,
-      home: home
-        ? sql`case when ${artifacts.home} is null or ${artifacts.home}->>'setBy' in ('publish', 'start')
-            then ${JSON.stringify(home)}::jsonb else ${artifacts.home} end`
-        : undefined,
+      home,
       title: input.title,
       hasBackend: Boolean(input.backendHash),
       updatedAt: input.now,

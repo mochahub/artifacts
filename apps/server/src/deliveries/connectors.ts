@@ -7,6 +7,7 @@ import { connectors, deliveries } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
+import { requestOrigin } from "../http/origins.ts";
 import { isUuid } from "../http/params.ts";
 import type { Routes } from "../http/routes.ts";
 import {
@@ -49,19 +50,19 @@ export function connectorRoutes(routes: Routes, deps: Deps) {
       throw new ApiError("forbidden", "Sign in with a connector token.");
     const body = await parseBody(c, ConnectorRegister);
     const now = clock.now();
+    const serverOrigin = await requestOrigin(c, deps);
+    const heartbeat = { ...body, serverOrigin, tokenId: caller.tokenId, lastSeenAt: now };
     const [machine] = await db
       .insert(connectors)
       .values({
         id: Bun.randomUUIDv7(),
-        ...body,
+        ...heartbeat,
         orgId: org.id,
         personId: caller.person.id,
-        tokenId: caller.tokenId,
-        lastSeenAt: now,
       })
       .onConflictDoUpdate({
         target: [connectors.orgId, connectors.environmentId],
-        set: { ...body, tokenId: caller.tokenId, lastSeenAt: now },
+        set: heartbeat,
         setWhere: and(eq(connectors.personId, caller.person.id), isNull(connectors.revokedAt)),
       })
       .returning();

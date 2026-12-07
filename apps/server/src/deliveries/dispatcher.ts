@@ -1,5 +1,5 @@
 import { type DeliveryJob, MINUTE_MS } from "@artifacts/schema";
-import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
 import type { Tx } from "../db/index.ts";
@@ -8,10 +8,8 @@ import { artifacts, deliveries, pages, people, threads, versions } from "../db/s
 import type { Deps } from "../deps.ts";
 import {
   type Delivery,
-  latestOrigin,
   type Machine,
   noAgent,
-  online,
   type Person,
   readableMachines,
   threadLink,
@@ -31,12 +29,21 @@ export async function dispatch(deps: Deps, orgId?: string) {
     );
     if (!lock?.locked) return;
     const rows = await tx
-      .select()
+      .select({ id: deliveries.id, artifactId: deliveries.artifactId, status: deliveries.status })
       .from(deliveries)
+      .innerJoin(artifacts, eq(artifacts.id, deliveries.artifactId))
       .where(
         and(
           orgId ? eq(deliveries.orgId, orgId) : undefined,
           inArray(deliveries.status, ["pending", "waiting", "routing"]),
+          // Once an unlinked review is waiting, check it again when a destination is picked.
+          or(
+            ne(deliveries.status, "waiting"),
+            eq(deliveries.kind, "start"),
+            isNotNull(artifacts.home),
+            isNotNull(artifacts.archivedAt),
+            isNotNull(artifacts.deletedAt),
+          ),
           lte(deliveries.readyAt, now),
           available(now),
         ),
@@ -87,9 +94,9 @@ export async function dispatch(deps: Deps, orgId?: string) {
         });
         continue;
       }
-      const machines = await readableMachines(tx, resource, now, { live: false });
       if (row.kind === "start") {
-        const machine = machines.find((m) => m.id === row.connectorId && online(m, now));
+        const machines = await readableMachines(tx, resource, now);
+        const machine = machines.find((m) => m.id === row.connectorId);
         await update({ status: machine ? "routing" : "waiting" });
         continue;
       }
@@ -98,32 +105,22 @@ export async function dispatch(deps: Deps, orgId?: string) {
         await update({ status: "cancelled", claimedAt: null });
         continue;
       }
-      const homeMachine =
+      const machine =
         home &&
-        machines.find(
+        (await readableMachines(tx, resource, now)).find(
           (m) =>
             m.environmentId === home.environmentId && m.personId === (home.personId ?? resource.publisherId),
         );
-      const machine = homeMachine
-        ? online(homeMachine, now)
-          ? homeMachine
-          : undefined
-        : machines.find((m) => m.personId === resource.publisherId && online(m, now));
       await update({
         status: machine ? "routing" : "waiting",
-        target: home && homeMachine ? { environmentId: home.environmentId, threadId: home.threadId } : null,
+        target: home ? { environmentId: home.environmentId, threadId: home.threadId } : null,
         connectorId: machine?.id ?? null,
       });
     }
   });
 }
 
-async function jobFor(
-  deps: Deps,
-  row: Delivery,
-  resource: LoadedArtifact,
-  machine: Machine,
-): Promise<DeliveryJob> {
+async function jobFor(deps: Deps, row: Delivery, resource: LoadedArtifact): Promise<DeliveryJob> {
   const { id, title, slug, type, latestVersion } = resource.row;
   const project = resource.project.slug;
   const path = `${project}/${slug}`;
@@ -171,13 +168,7 @@ async function jobFor(
     }
     return { ...base, target: null, start, message };
   }
-  return {
-    ...base,
-    message,
-    ...(row.target
-      ? {}
-      : { route: { ...(await latestOrigin(deps.db, resource.row)), candidates: machine.threads } }),
-  };
+  return { ...base, message };
 }
 
 export async function claimJobs(deps: Deps, machine: Machine, caller: Person): Promise<DeliveryJob[]> {
@@ -207,8 +198,14 @@ export async function claimJobs(deps: Deps, machine: Machine, caller: Person): P
     // A long poll can reach a routing row before the dispatcher refreshes its assignment.
     if (row.kind === "comments") {
       const { home } = resource.row;
-      const owner = row.target ? (home?.personId ?? resource.publisherId) : resource.publisherId;
-      if (machine.personId !== owner || (row.target && home?.environmentId !== machine.environmentId)) return;
+      if (
+        !home ||
+        row.target?.environmentId !== home.environmentId ||
+        row.target.threadId !== home.threadId ||
+        machine.environmentId !== home.environmentId ||
+        machine.personId !== (home.personId ?? resource.publisherId)
+      )
+        return;
     }
     const [claimed] = await tx
       .update(deliveries)
@@ -222,7 +219,7 @@ export async function claimJobs(deps: Deps, machine: Machine, caller: Person): P
       .returning();
     if (claimed) return { claimed, resource };
   });
-  return claim ? [await jobFor(deps, claim.claimed, claim.resource, machine)] : [];
+  return claim ? [await jobFor(deps, claim.claimed, claim.resource)] : [];
 }
 
 export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {
@@ -252,7 +249,7 @@ export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {
 
 export async function recordSentHome(tx: Tx, row: Delivery, personId: string, now: Date) {
   const result = row.result;
-  if (result?.outcome !== "sent" || (result.routedBy !== "router" && result.routedBy !== "start")) return;
+  if (result?.outcome !== "sent" || result.routedBy !== "start") return;
   if (await noAgent(tx, row.artifactId)) return;
   await tx
     .update(artifacts)
@@ -269,8 +266,8 @@ export async function recordSentHome(tx: Tx, row: Delivery, personId: string, no
       and(
         eq(artifacts.id, row.artifactId),
         isNull(artifacts.deletedAt),
-        // A manual change while the delivery was running takes precedence over its result.
-        sql`(${artifacts.home} is null or ${artifacts.home}->>'setBy' <> 'person')`,
+        // A destination picked while this delivery was running takes precedence over its receipt.
+        isNull(artifacts.home),
       ),
     );
 }

@@ -110,6 +110,8 @@ export type Connector = {
   label: string;
   platform: string;
   version: string;
+  /** Artifacts origin used for the last heartbeat, if recorded. */
+  serverOrigin?: string | null;
   projects: ConnectorProject[];
   online: boolean;
   lastSeenAt: string;
@@ -127,7 +129,7 @@ export type DeliveryJob = {
     url: string;
     type: ArtifactType | null;
   };
-  /** Null: run the router first. */
+  /** Comment destination. Older servers could also send a null target for their router. */
   target: T3Ref | null;
   message: string;
   claim?: string;
@@ -170,12 +172,21 @@ export type DeliveryResult = z.infer<typeof DeliveryResult>;
 export type DeliveryState = {
   home: (ArtifactHome & { link: string | null; machine: string | null; online: boolean }) | null;
   connected: boolean;
+  disabled: boolean;
+  starting: boolean;
   /** Members' comments not sent yet, and when they go. */
   pending: { id: string; count: number; readyAt: string; status: (typeof DELIVERY_STATUSES)[number] } | null;
   /** Guests' comments, waiting for a member. */
   held: { id: string; count: number } | null;
   asking: { id: string; candidates: { threadId: string; title: string; reason: string }[] } | null;
-  last: { status: (typeof DELIVERY_STATUSES)[number]; at: string; link: string | null } | null;
+  last: {
+    status: (typeof DELIVERY_STATUSES)[number];
+    at: string;
+    link: string | null;
+    title: string | null;
+    machine: string | null;
+    delivery: "started" | "queued" | null;
+  } | null;
 };
 
 /** `POST /api/start`: a tile's "Start in T3". */

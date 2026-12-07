@@ -2,9 +2,12 @@ import type { Connector } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { del, message } from "../../api.ts";
 import { InstallGuide } from "../../components/install-guide.tsx";
-import { plural } from "../../format.ts";
+import { ago, plural } from "../../format.ts";
 import { usePoll } from "../../poll.ts";
 import { Frame } from "./frame.tsx";
+import "./agents.css";
+
+const platforms: Record<string, string> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 
 export function Agents() {
   const machines = usePoll<Connector[]>("/api/connectors", 15_000);
@@ -25,34 +28,82 @@ export function Agents() {
 
   return (
     <Frame title="Agents">
-      <h2 class="gh">T3 machines</h2>
-      <div class="group">
-        {machines.loading && <p class="li">Loading machines…</p>}
-        {machines.data.value?.length === 0 && <p class="li">No machines connected</p>}
-        {machines.data.value?.map((machine) => (
-          <div class="li" key={machine.id}>
-            <div class="grow" style="overflow-wrap:anywhere">
-              <div class="tt">{machine.label}</div>
-              <div class="ss">
-                {machine.online ? "Online" : "Asleep"}, {plural(machine.projects.length, "project")}
-              </div>
-            </div>
-            <button
-              type="button"
-              class="btn soft fit"
-              disabled={revoking.value !== null}
-              onClick={() => revoke(machine.id)}
-            >
-              {revoking.value === machine.id ? "Revoking…" : "Revoke"}
-            </button>
-          </div>
-        ))}
-      </div>
-      {(error.value || machines.error.value) && (
-        <p class="err" role="alert">
-          {error.value ?? machines.error.value?.message}
+      <section class="agent-topology" aria-labelledby="t3-machines">
+        <h2 class="gh" id="t3-machines">
+          T3 machines
+        </h2>
+        <p class="ss">
+          Connectors on your machines poll Artifacts over HTTPS and deliver jobs to local T3 threads.
         </p>
-      )}
+        <div class="agent-node">
+          <div class="tt">Artifacts server</div>
+          <div class="ss">{location.host}</div>
+        </div>
+        {machines.loading && <p class="ss">Loading machines…</p>}
+        {machines.data.value?.length === 0 && (
+          <p class="ss">
+            No machines registered. Run <code>artifacts connect t3</code> on a machine signed in to Artifacts.
+          </p>
+        )}
+        {!!machines.data.value?.length && (
+          <ul class="agent-branches">
+            {machines.data.value.map((machine) => (
+              <li class="agent-branch" key={machine.id}>
+                <details class="agent-node">
+                  <summary>
+                    <span class="tt">{machine.label}</span>
+                    <span class="ss">
+                      {machine.online ? "Online" : "Offline"},{" "}
+                      {platforms[machine.platform] ?? machine.platform}
+                      {", "}
+                      {plural(machine.projects.length, "project")}
+                    </span>
+                  </summary>
+                  <dl class="agent-facts">
+                    <dt>Last heartbeat</dt>
+                    <dd>
+                      <time
+                        dateTime={machine.lastSeenAt}
+                        title={new Date(machine.lastSeenAt).toLocaleString()}
+                      >
+                        {ago(machine.lastSeenAt)}
+                      </time>
+                    </dd>
+                    <dt>Server endpoint</dt>
+                    <dd>{machine.serverOrigin ?? "Awaiting endpoint report"}</dd>
+                    <dt>Connector version</dt>
+                    <dd>{machine.version}</dd>
+                    <dt>T3 environment</dt>
+                    <dd>
+                      <code>{machine.environmentId}</code>
+                    </dd>
+                    {machine.projects.length > 0 && (
+                      <>
+                        <dt>Projects</dt>
+                        <dd>{machine.projects.map(({ name }) => name).join(", ")}</dd>
+                      </>
+                    )}
+                  </dl>
+                  <button
+                    type="button"
+                    class="btn soft fit"
+                    disabled={revoking.value !== null}
+                    onClick={() => revoke(machine.id)}
+                    aria-label={`Revoke ${machine.label}`}
+                  >
+                    {revoking.value === machine.id ? "Revoking…" : "Revoke"}
+                  </button>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(error.value || machines.error.value) && (
+          <p class="err" role="alert">
+            {error.value ?? machines.error.value?.message}
+          </p>
+        )}
+      </section>
       <InstallGuide />
     </Frame>
   );

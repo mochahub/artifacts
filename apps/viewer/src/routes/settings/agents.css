@@ -1,0 +1,85 @@
+.agent-topology {
+  display: grid;
+  gap: 12px;
+}
+
+.agent-topology .gh,
+.agent-topology p {
+  margin: 0;
+}
+
+.agent-node {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--sep);
+  border-radius: 8px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.agent-node summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.agent-node summary .ss {
+  display: block;
+  margin-inline-start: 16px;
+}
+
+.agent-branches {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 0 7px;
+  padding: 0;
+}
+
+.agent-branch {
+  position: relative;
+  padding-inline-start: 20px;
+}
+
+.agent-branch::marker {
+  color: transparent;
+}
+
+.agent-branch::before {
+  position: absolute;
+  inset-block: -8px 0;
+  inset-inline-start: 0;
+  border-inline-start: 1px solid var(--tx3);
+  content: "";
+}
+
+.agent-branch:first-child::before {
+  inset-block-start: -12px;
+}
+
+.agent-branch:last-child::before {
+  inset-block-end: calc(100% - 24px);
+}
+
+.agent-branch::after {
+  position: absolute;
+  inset-block-start: 24px;
+  inset-inline-start: 0;
+  width: 20px;
+  border-block-start: 1px solid var(--tx3);
+  content: "";
+}
+
+.agent-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 6px 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.agent-facts dt {
+  color: var(--tx2);
+}
+
+.agent-facts dd {
+  margin: 0;
+}

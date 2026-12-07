@@ -17,11 +17,13 @@ import {
   type Delivery,
   latestOrigin,
   type Machine,
+  noAgent,
   online,
   ownMachines,
   type Person,
   readableMachines,
   setHome,
+  startingThread,
   threadLink,
 } from "./service.ts";
 import { startRoutes } from "./start.ts";
@@ -51,7 +53,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
   async function state(resource: LoadedArtifact, caller: Person): Promise<DeliveryState> {
     const { row } = resource;
     const now = clock.now();
-    const [machines, own, active, finished] = await Promise.all([
+    const [machines, own, active, finished, disabled] = await Promise.all([
       readableMachines(db, resource, now, { live: false }),
       ownMachines(db, row.orgId, caller.person.id),
       db
@@ -72,25 +74,33 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         )
         .orderBy(desc(deliveries.updatedAt))
         .limit(1),
+      noAgent(db, row.id),
     ]);
     const machine = machines.find(
       (m) =>
         m.environmentId === row.home?.environmentId && m.personId === (row.home?.personId ?? row.publisherId),
     );
     const pending = active.find(
-      (d) => d.status === "pending" || d.status === "waiting" || d.status === "routing",
+      (d) =>
+        d.kind === "comments" && (d.status === "pending" || d.status === "waiting" || d.status === "routing"),
     );
     const held = active.find((d) => d.status === "held");
     const asking = active.find((d) => d.status === "asking");
     const last = finished[0];
+    const lastMachine = machines.find((m) => m.id === last?.connectorId);
+    const receipt = last?.result?.outcome === "sent" ? last.result : null;
     return {
       home: row.home && {
         ...row.home,
+        title:
+          machine?.threads.find((thread) => thread.threadId === row.home?.threadId)?.title || row.home.title,
         link: threadLink(row.home),
         machine: machine?.label ?? null,
         online: !!machine && online(machine, now),
       },
       connected: own.length > 0 || machines.some((m) => m.personId === row.publisherId),
+      disabled,
+      starting: active.some((d) => d.kind === "start"),
       pending:
         (pending && {
           id: pending.id,
@@ -107,6 +117,12 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
             status: last.status,
             at: last.updatedAt.toISOString(),
             link: last.status === "sent" && last.target ? threadLink(last.target) : null,
+            title:
+              lastMachine?.threads.find((thread) => thread.threadId === last.target?.threadId)?.title ||
+              receipt?.title ||
+              null,
+            machine: lastMachine?.label ?? null,
+            delivery: receipt?.delivery ?? null,
           }
         : null,
     };
@@ -209,6 +225,8 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
       if (!("environmentId" in change)) {
         if (asking && !own.some((m) => m.id === asking.connectorId))
           throw new ApiError("forbidden", "Only the assigned connector's owner can start a new thread.");
+        if (await startingThread(tx, resource.id))
+          throw new ApiError("conflict", "A T3 thread is already starting for this artifact.");
         const machine =
           askMachine ??
           own.find((m) => m.environmentId === previous?.environmentId && m.projects.length) ??

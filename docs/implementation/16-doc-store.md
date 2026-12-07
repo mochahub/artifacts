@@ -108,7 +108,7 @@
   - `harness`: `claude-code`, `codex`, `cursor` or `other`, from the environment.
   - `repo` and `branch`.
 - **MCP callers** pass `origin` themselves. The skill tells them how.
-- **Home:** on publish, the server sets `artifacts.home` from `origin.t3` when home is null, or was last set by a publish or a start. A person's or the router's choice wins. **No agent** persists across publishes. Each home records the person who set it, using the connector owner for router and start receipts. Legacy homes belong to the artifact's publisher.
+- **Delivery destination:** a first publish from T3 can link an artifact to its originating thread when there is no destination, opt-out or pending **Start in T3**. Subsequent publishes record their own `origin.t3` on the version. The artifact keeps its linked thread until a person changes it or explicitly starts a replacement. **No agent** persists across publishes. Each link records the person who set it, using the connector owner for start receipts. Older links without a recorded person belong to the artifact's publisher.
 
 ### The queue
 
@@ -116,8 +116,8 @@
 - **Comments from guests, outside people, reviewers and signed-in people with link-only comment access** go to the open `held` delivery. It moves to `pending` only when a member taps **Send to the agent**.
 - **Never a trigger:** agent replies, publishes, resolves and decisions.
 - **When a `pending` delivery is ready,** the dispatcher, a job tick of 15 s or less:
-  - **With a home:** sets `target` to the home and `connectorId` to the home owner's live connector for that environment. A sleeping connector leaves the delivery `waiting` until it polls. If the environment has no eligible connector owned by that person, use the publisher's router fallback. **No agent** cancels queued comment deliveries.
-  - **Without a home:** `target` stays null and `connectorId` is a live connector of the artifact's publisher, so the router runs. With none live, the status is `waiting`.
+  - **With a destination:** sets `target` to that thread and only assigns the destination owner's connector for that environment. The delivery waits if the connector is offline or unavailable. A claim checks the environment and thread against the current link before handing out the job.
+  - **Without a destination:** the delivery waits for a person to choose one. **No agent** cancels queued comment deliveries.
 - **Send now** (`POST /api/artifacts/:id/deliveries/send`) sets `readyAt = now`.
 - **The message** is composed by the server and never carries comment text:
 
@@ -127,13 +127,13 @@
 
 Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
-- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, environmentId)`. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). That call is its heartbeat.
+- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, environmentId)`. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
 - `GET /api/connectors/:id/deliveries?wait=25` is a long poll for at most 25 s.
   - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.
 - `POST /api/connectors/:id/deliveries/:delivery` takes a `DeliveryResult`. The connector echoes the job's `claim`. The server checks it against the current claim and accepts omitted claims from older connectors.
-  - `sent`: stores the result and sets `sentAt`. When the result came from the router or a start, it also sets `artifacts.home`.
-  - `ask`: the status becomes `asking`, with candidates.
+  - `sent`: stores the result and sets `sentAt`. A start receipt also links the artifact to the new thread if there is still no destination or opt-out.
+  - `ask`: a legacy router result moves to `asking`, with candidates. Existing questions can still be answered.
   - `failed` with `retry`: the delivery goes back to `pending` after 1 minute.
 - `GET /api/connectors` lists the person's connectors for settings, and the projects for Start in T3. `DELETE /api/connectors/:id` revokes one.
 
@@ -146,20 +146,22 @@ Connector routes require the person's CLI token. A signed-in browser session can
   - **Comments go to** \<thread\> on \<machine\>, with **Change**. The picker lists the home first, then the connectors' recent threads ranked by same repo, unsettled, then most recent. It also offers *A new thread, linked to the old one* and *No agent*.
   - **N new comments**, with when they go and **Send now**.
   - Held guest comments, with **Send to the agent**.
-  - Waiting for a sleeping machine.
+  - Waiting for the linked connector, or for a person to pick a destination.
+  - Last T3 delivery, its outcome, destination and time.
 - **"+ New" with a live connector** shows **Made by**: a T3 machine and project, then **Start in T3**.
   - `POST /api/start` takes a `StartRequest`. It makes an empty draft artifact in the chosen space, with its `type` and title from the prompt and no versions yet, and a `start` delivery whose message asks the agent to make it and publish to that slug.
   - The home is set when the result comes back.
   - The draft shows as "Being made" until its first version.
 - **Settings › Agents:**
-  - T3 machines (online or asleep, with their projects), with Revoke.
-  - Other agents: install commands, and the MCP URL.
+  - A connection diagram from the Artifacts server to your registered T3 machines. Open a machine to see its last heartbeat, server endpoint, connector version, T3 environment and projects, or revoke access.
+  - Other agents connect to the hosted MCP endpoint for Artifacts tools.
 
 ### The connector: `artifacts connect t3`
 
 - **What it is:** `artifacts connect t3 [--label <name>] [--foreground]`.
   - It installs a user service: launchd on macOS, systemd `--user` on Linux. `--foreground` runs the loop in place.
   - `artifacts connect t3 --status` and `--uninstall`.
+- **Transport:** each service opens outbound authenticated HTTPS requests to the hosted Artifacts API and runs the T3 CLI locally. A direct loopback server can use HTTP. T3's linked environments are configured in T3 independently of Artifacts.
 - **Sign-in:** it uses the CLI's stored sign-in, and needs `artifacts login` first.
 - **Finding T3:** `T3CODE_CLI_PATH`, then `~/.t3/bin/t3`, then `t3` on PATH. It runs `t3` as a child process with arguments and never through a shell.
 - **The loop:**
@@ -167,14 +169,8 @@ Connector routes require the person's CLI token. A signed-in browser session can
   2. Long-poll for deliveries.
   3. For each delivery:
      - **`target` set:** `t3 thread send <threadId> - --json`, with the message on stdin, then report `sent` with T3's `delivery` field.
-     - **`target` null:** ask the router thread (below), then send or report `ask`.
      - **`start`:** `t3 thread start <t3ProjectId> - --title <title> --json`, then report `sent` with `routedBy: "start"`.
-- **The router:** one thread per machine, created on first need.
-  - It's started with `--provider claudeAgent --model claude-haiku-5-5` in the first registered project, titled "Artifacts router (read-only)". Its id is saved in the connector's state file.
-  - Each question is `t3 thread send <router> - --output-schema <file> --wait --json`.
-  - The schema: `{ action: "send"|"new_thread"|"ask", threadId: string|null, candidates: [{threadId,title,reason}], confidence: number, reason: string }`.
-  - The prompt gives the artifact, its repo and the candidate threads, and tells it to search with its T3 tools and change nothing.
-  - It sends when `confidence ≥ 0.8` and the selected thread is a supplied candidate or appears in a registered project's thread listing. Otherwise it asks.
+- **Legacy servers:** the CLI still understands null-target router jobs from older servers.
 - **State and logs:**
   - State lives in `~/.config/artifacts/connector.json`: connector id and router thread id.
   - Logs go to `~/Library/Logs/artifacts-connector.log` or the journal.
@@ -183,5 +179,5 @@ Connector routes require the person's CLI token. A signed-in browser session can
 
 - **Comment text never enters a thread message.** Page keys come from the latest version. Held comments wake an agent only after a member releases them.
 - **The connector's surface:** it can only start or message threads on its own machine, with fixed arguments. It never runs a shell string built from server data. Messages go over stdin.
-- **Deliveries are tied to people:** a delivery is only handed to connectors of the person who owns them, and a router delivery only to the artifact's publisher's connectors.
+- **Deliveries are tied to people:** a comment delivery is only handed to the connector of the person who owns the destination for that environment.
 - **Encryption and anchors:** the link token encryption uses the same key handling as `librarian_keys`. The anchor script is static and the same for every artifact.
