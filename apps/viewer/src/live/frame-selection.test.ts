@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { frameSelection } from "./comment-mode.tsx";
+import { frameSelection } from "./frame-selection.ts";
 
 const first = { left: 290, top: 300, width: 600, height: 24 };
 const last = { left: 20, top: 340, width: 200, height: 24 };
