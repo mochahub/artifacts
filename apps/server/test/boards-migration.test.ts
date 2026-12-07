@@ -9,7 +9,7 @@ import { createDatabase } from "./helpers.ts";
 
 /** Exercise the actual generated add-only migrations against a populated Phase 2 schema. */
 test("boards migration preserves a Phase 2 draft, frame pixels and anchor", async () => {
-  const database = await createDatabase();
+  const database = await createDatabase({ empty: true });
   const sql = postgres(database.url, { max: 1, onnotice: () => {} });
   const scratchRoot = join(import.meta.dir, "../../../.artifacts");
   mkdirSync(scratchRoot, { recursive: true });

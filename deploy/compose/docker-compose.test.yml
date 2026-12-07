@@ -3,6 +3,8 @@ name: artifacts-test
 services:
   postgres:
     image: postgres:17
+    # Thrown away after every run, so durability only costs time.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     environment:
       POSTGRES_USER: artifacts
       POSTGRES_PASSWORD: artifacts
