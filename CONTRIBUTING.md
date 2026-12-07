@@ -174,4 +174,6 @@ The viewer's first route must stay at or under 80 KB of gzipped JavaScript (`bun
 
 ### CI
 
-Every push runs one job: lint, the migration check, the build, the size budget and `bun scripts/test.ts --fast`, which is every test except the ones that render in WebKit (the `RENDER` list in `scripts/test.ts`). A push to `main` also runs those (`--render`) and the three `@smoke` Playwright flows before Release can publish. The whole Playwright suite runs nightly, and by hand as the **Full browser matrix** workflow.
+Every push runs one job: lint, the migration check, the build, the size budget and `bun run test --fast`, which is every test except the ones that render in WebKit (the `RENDER` list in `scripts/test.ts`). A push to `main` also runs those (`--render`) and the three `@smoke` Playwright flows before Release can publish. The whole Playwright suite runs nightly, and by hand as the **Full browser matrix** workflow.
+
+Keep it fast. Test databases are copies of a template migrated once per run, tests hash passwords cheaply (`apps/server/test/fast-passwords.ts`), and `.bun-test-timings.json` starts the slowest files first (refresh it with `bun run test --update-timings`). A test that waits should wait for an event, not a fixed time.
