@@ -1,8 +1,8 @@
 name: CI
 
 # `check` is the fast answer, with no browser. `render` runs the tests that need WebKit and the @smoke flows, so
-# nothing reaches main, or a release, without the full suite. Until main has a merge queue it runs on every push;
-# with one, only in the queue and on main.
+# nothing reaches main, or a release, without the full suite. It runs in main's merge queue and on main; on a branch
+# it reports skipped, which the queue's required checks accept.
 on:
   push:
   merge_group:
@@ -39,6 +39,7 @@ jobs:
         if: ${{ !cancelled() }}
 
   render:
+    if: github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
