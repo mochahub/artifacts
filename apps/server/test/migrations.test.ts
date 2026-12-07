@@ -8,7 +8,7 @@ describe("migrations", () => {
   let sql: postgres.Sql;
 
   beforeAll(async () => {
-    database = await createDatabase();
+    database = await createDatabase({ empty: true });
     sql = postgres(database.url, { max: 1 });
   });
   afterAll(async () => {
@@ -39,7 +39,7 @@ describe("migrations", () => {
   });
 
   test("two replicas booting together both succeed", async () => {
-    const fresh = await createDatabase();
+    const fresh = await createDatabase({ empty: true });
     try {
       await Promise.all([runMigrations(fresh.url), runMigrations(fresh.url), runMigrations(fresh.url)]);
       const check = postgres(fresh.url, { max: 1 });

@@ -96,10 +96,15 @@ test("real TLS fixture: pinning, hostname verification, redirect/compression/MIM
     );
     return r;
   }) as typeof request;
-  const fetch = sourceTransport(async () => {
-    resolutions++;
-    return [{ address: "8.8.8.8", family: 4 }];
-  }, dial);
+  // A short deadline: /timeout holds its connection open until the deadline refuses it.
+  const fetch = sourceTransport(
+    async () => {
+      resolutions++;
+      return [{ address: "8.8.8.8", family: 4 }];
+    },
+    dial,
+    1_000,
+  );
   try {
     expect(Buffer.from((await fetch("https://fixture.test/ok")).bytes).toString()).toBe("fixture body");
     for (const path of ["redirect", "gzip", "mime", "overflow", "abort", "timeout"])

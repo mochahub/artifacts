@@ -1,5 +1,6 @@
-import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import "./fast-passwords.ts";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +15,7 @@ import postgres from "postgres";
 import sharp from "sharp";
 import type { GoogleProvider } from "../src/auth/google.ts";
 import { findOrg } from "../src/db/index.ts";
+import { runMigrations } from "../src/db/migrate.ts";
 import { parseEnv } from "../src/env.ts";
 import { startServer } from "../src/server.ts";
 import type { softAuthenticator } from "./authenticator.ts";
@@ -23,20 +25,60 @@ const ADMIN_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://artifacts:artifacts@127.0.0.1:55432/artifacts_test";
 const S3_ENDPOINT = process.env.TEST_S3_ENDPOINT ?? "http://127.0.0.1:18333";
 
-/** A new empty database, so each test file starts from nothing. */
-export async function createDatabase(): Promise<{ url: string; drop(): Promise<void> }> {
-  const name = `t_${randomBytes(8).toString("hex")}`;
-  const admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} });
-  await admin.unsafe(`create database ${name}`);
+const databaseUrl = (name: string) => {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${name}`;
+  return url.toString();
+};
+
+/**
+ * A new database, so each test file starts from nothing: migrated, or `empty` for the tests of migrating. A
+ * migrated one is a copy of a template migrated once per stack, which takes 20 ms instead of a second.
+ */
+export async function createDatabase({
+  empty = false,
+} = {}): Promise<{ url: string; drop(): Promise<void> }> {
+  const name = `t_${randomBytes(8).toString("hex")}`;
+  const admin = postgres(ADMIN_URL, { max: 1, onnotice: () => {} });
+  await admin.unsafe(
+    empty ? `create database ${name}` : `create database ${name} template ${await template(admin)}`,
+  );
   return {
-    url: url.toString(),
+    url: databaseUrl(name),
     async drop() {
       await admin.unsafe(`drop database if exists ${name} with (force)`);
       await admin.end();
     },
   };
+}
+
+const MIGRATIONS = join(import.meta.dir, "../drizzle");
+const TEMPLATE_LOCK = 7_316_002;
+
+/** The migrated template, named for the migrations in it, so changing one builds another. Workers build it once. */
+async function template(admin: postgres.Sql): Promise<string> {
+  const hash = createHash("sha256");
+  for (const file of readdirSync(MIGRATIONS, { recursive: true }).map(String).sort()) {
+    if (/\.(sql|json)$/.test(file)) hash.update(file).update(readFileSync(join(MIGRATIONS, file)));
+  }
+  const name = `template_${hash.digest("hex").slice(0, 16)}`;
+  const exists = async () => (await admin`select 1 from pg_database where datname = ${name}`).length > 0;
+  if (await exists()) return name;
+  await admin`select pg_advisory_lock(${TEMPLATE_LOCK})`;
+  try {
+    if (!(await exists())) {
+      const building = `${name}_building`;
+      await admin.unsafe(`drop database if exists ${building} with (force)`);
+      await admin.unsafe(`create database ${building}`);
+      await runMigrations(databaseUrl(building));
+      await admin.unsafe(`alter database ${building} rename to ${name}`);
+      // A copy fails while anyone is connected to its template.
+      await admin.unsafe(`alter database ${name} with is_template true allow_connections false`);
+    }
+  } finally {
+    await admin`select pg_advisory_unlock(${TEMPLATE_LOCK})`;
+  }
+  return name;
 }
 
 export const SETUP_TOKEN = "s".repeat(48);

@@ -83,11 +83,12 @@ export const fetchPublicSource = sourceTransport();
 export function sourceTransport(
   resolver: Resolver = (host) => lookup(host, { all: true, verbatim: true }),
   httpsRequest: typeof request = request,
+  deadlineMs = 10_000,
 ): (value: string) => Promise<{ bytes: Uint8Array; mime: string }> {
   return async (value) => {
     const url = sourceUrl(value);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    const timeout = setTimeout(() => controller.abort(), deadlineMs);
     try {
       const addresses = await Promise.race([
         pinnedAddresses(url.hostname, resolver),
