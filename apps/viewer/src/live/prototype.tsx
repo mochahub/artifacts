@@ -4,6 +4,7 @@ import { useMemo } from "preact/hooks";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
+import { pinned } from "../review/pinned.ts";
 import { SelectionButton } from "../review/selection-button.tsx";
 import type { Draft } from "../review/sheets.tsx";
 import { isModalOpen, useCommentShortcut } from "../review/shortcut.ts";
@@ -87,7 +88,7 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
           }}
         />
         <PrototypePins
-          threads={review.all}
+          threads={review.all.filter((thread) => pinned(thread, review.openId.value))}
           positions={pins.positions}
           draft={review.draft.value?.pin}
           onOpen={(thread) => {

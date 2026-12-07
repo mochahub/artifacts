@@ -9,6 +9,7 @@ import { Sheet } from "../components/sheet.tsx";
 import { LiveFrame, SavedNotice } from "../live/frame.tsx";
 import { frameFromHash, frameHash, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
+import { pinned } from "../review/pinned.ts";
 import type { Draft } from "../review/sheets.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
@@ -202,9 +203,9 @@ function FrameCanvas({
     },
   });
 
-  // Pins follow the threads, polled every 10 seconds. Orphaned threads live in the list only.
+  // Pins follow the threads, polled every 10 seconds. Orphaned and resolved threads live in the list only.
   const pins: Pin[] = all.flatMap((thread) =>
-    thread.anchor?.type === "frame" && thread.anchorState !== "orphaned"
+    thread.anchor?.type === "frame" && thread.anchorState !== "orphaned" && pinned(thread, openId.value)
       ? [
           {
             id: thread.id,
