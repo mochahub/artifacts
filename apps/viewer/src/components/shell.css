@@ -1,22 +1,24 @@
 /* App frame */
 .app {
+  --rail-w: 300px;
   min-height: 100dvh;
   display: flex;
 }
 .main {
+  --main-max: 760px;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 760px;
+  max-width: var(--main-max);
   margin: 0 auto;
   width: 100%;
   padding: calc(env(safe-area-inset-top) + 16px) calc(env(safe-area-inset-right) + 22px)
     calc(env(safe-area-inset-bottom) + 100px) calc(env(safe-area-inset-left) + 22px);
 }
 .main.wide {
-  max-width: 1120px;
+  --main-max: 1120px;
 }
 .tabbar {
   position: fixed;
@@ -61,24 +63,129 @@
 }
 .rail {
   display: none;
-  width: 240px;
+  /* Never so wide that a small window leaves the page a sliver. */
+  width: min(var(--rail-w), 40vw);
   flex: none;
   position: sticky;
   top: 0;
+  z-index: 5;
   height: 100dvh;
-  overflow: hidden;
   border-right: 1px solid var(--sep);
   flex-direction: column;
   font-size: 15px;
+}
+.rail-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 10px 6px;
 }
 .rail-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 10px;
+  padding: 4px 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.rail-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--tx2);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.rail-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: hover) {
+  .rail-toggle:hover {
+    background: var(--hover);
+    color: var(--tx);
+  }
+}
+.rail-toggle:active {
+  background: var(--press);
+  color: var(--tx);
+}
+.rail-toggle:focus {
+  outline: none;
+}
+.rail-toggle:focus-visible {
+  outline: 2px solid var(--tx);
+  outline-offset: -2px;
+}
+/* With the rail hidden, the button waits in the corner, level with the page's first row like the rail's header. */
+.rail-show {
+  display: none;
+  position: fixed;
+  top: 26px;
+  left: calc(env(safe-area-inset-left) + 12px);
+  z-index: 39;
+  background: var(--bg);
+}
+/* The rail's right edge: an invisible strip that shows a hairline while it's pointed at or dragged. */
+.rail-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -5px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.rail-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.rail-grip:focus {
+  outline: none;
+}
+@media (hover: hover) {
+  .rail-grip:hover::after {
+    background: var(--tx3);
+    transition-delay: 150ms;
+  }
+}
+.rail-grip:focus-visible::after,
+.app[data-resizing] .rail-grip::after {
+  background: var(--tx3);
+  transition-delay: 0ms;
+}
+.app[data-resizing],
+.app[data-resizing] * {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A finger or a pencil gets a wider edge to catch. */
+@media (pointer: coarse) {
+  .rail-grip {
+    right: -12px;
+    width: 24px;
+  }
+  .rail-grip::after {
+    left: 10px;
+  }
 }
 .rail-foot {
   flex: none;
@@ -104,12 +211,21 @@
   font-weight: 600;
 }
 .rail .brand {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 6px 10px 14px;
+  padding: 6px 4px 6px 10px;
   font-weight: 700;
   color: var(--tx);
+}
+.rail .brand-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rail .brand .logo {
+  flex: none;
 }
 .rail .brand .logo {
   width: 24px;
@@ -166,6 +282,19 @@
   .main {
     padding-bottom: 40px;
     padding-top: 28px;
+  }
+  .app[data-rail="collapsed"] .rail {
+    display: none;
+  }
+  .app[data-rail="collapsed"] .rail-show {
+    display: grid;
+  }
+  /* Keep the page clear of the Show sidebar button when the column reaches the window's left edge. */
+  .app[data-rail="collapsed"] .main {
+    padding-left: max(
+      calc(env(safe-area-inset-left) + 22px),
+      calc(env(safe-area-inset-left) + 58px - max(0px, (100% - var(--main-max)) / 2))
+    );
   }
 }
 /* Viewer chrome on pages */
