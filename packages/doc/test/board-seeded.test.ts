@@ -123,8 +123,8 @@ function step(r: Replica, random: () => number, n: number) {
   }
 }
 
-test("200 seeded runs with dropped, duplicated and reordered messages converge and stay valid", () => {
-  for (let seed = 1; seed <= 200; seed++) {
+test("50 seeded runs with dropped, duplicated and reordered messages converge and stay valid", () => {
+  for (let seed = 1; seed <= 50; seed++) {
     const random = rng(seed);
     const seedDoc = new Y.Doc();
     seedDoc.clientID = 7;

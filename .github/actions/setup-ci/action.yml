@@ -2,8 +2,8 @@ name: CI dependencies
 description: Pinned Bun, packages, and cached browser downloads
 inputs:
   browsers:
-    description: Install WebKit and Chromium with the system libraries they need to launch
-    default: "false"
+    description: Browsers to install with the system libraries they need to launch, such as "webkit chromium"
+    default: ""
 runs:
   using: composite
   steps:
@@ -21,7 +21,9 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version', 'bun.lock') }}
-    - run: bunx playwright install --with-deps webkit chromium
-      if: inputs.browsers == 'true'
+    - run: bunx playwright install --with-deps $BROWSERS
+      if: inputs.browsers != ''
+      env:
+        BROWSERS: ${{ inputs.browsers }}
       working-directory: apps/viewer
       shell: bash
