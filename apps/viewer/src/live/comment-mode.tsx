@@ -16,23 +16,29 @@ const isLine = (value: unknown): value is Line => {
   return !!line && finite(line.left) && finite(line.top) && finite(line.width) && finite(line.height);
 };
 
-/** Reads `anchor.select`. `offset` is where the frame sits in the window. */
+/** Reads `anchor.select`. `frame` is where the frame sits in the window. */
 export function frameSelection(
   { first, last, exact }: AnchorMessage,
-  offset: { left: number; top: number },
+  frame: { left: number; top: number; height: number },
 ): FrameSelection | null {
   if (!isLine(first) || !isLine(last) || typeof exact !== "string" || !exact.trim()) return null;
   const place = ({ left, top, width, height }: Line) => ({
-    left: left + offset.left,
-    top: top + offset.top,
+    left: left + frame.left,
+    top: top + frame.top,
     width,
     height,
   });
+  // The frame can only name what's on its screen: the first line, else the last, else the middle.
+  const middle = (line: Line) => line.top + line.height / 2;
+  const seen = (line: Line) => middle(line) >= 0 && middle(line) < frame.height;
+  const line = seen(first) ? first : seen(last) ? last : null;
   return {
     first: place(first),
     last: place(last),
     exact: exact.slice(0, 500),
-    at: { x: first.left + first.width / 2, y: first.top + first.height / 2 },
+    at: line
+      ? { x: line.left + line.width / 2, y: middle(line) }
+      : { x: first.left + first.width / 2, y: frame.height / 2 },
   };
 }
 
@@ -144,7 +150,10 @@ export function usePrototypeAnchors(
     },
     onAnchor(data: AnchorMessage) {
       if (data.kind === "anchor.select") {
-        selected.value = frameSelection(data, frame.current?.getBoundingClientRect() ?? { left: 0, top: 0 });
+        selected.value = frameSelection(
+          data,
+          frame.current?.getBoundingClientRect() ?? { left: 0, top: 0, height: innerHeight },
+        );
         return;
       }
       if (data.kind === "anchor.layout") locate();

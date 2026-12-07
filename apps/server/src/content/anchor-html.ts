@@ -1,4 +1,7 @@
-export const anchorTag = '<script src="/_a/anchor.js" defer></script>';
+import script from "./anchor.js" with { type: "text" };
+
+/** Named by its content: a browser keeps the script a day, so a new one needs a new address. */
+export const anchorTag = `<script src="/_a/anchor.js?v=${Bun.hash(script).toString(36)}" defer></script>`;
 export const isHtml = (contentType: string | null) => /^text\/html\s*(?:;|$)/i.test(contentType ?? "");
 
 export async function injectAnchors(response: Response): Promise<Response> {
