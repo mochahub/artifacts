@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useRoute } from "preact-iso";
 import { post } from "../../api.ts";
 import { useAction } from "../../components/reauth.tsx";
+import { ThemeSwitcher } from "../../components/theme-switcher.tsx";
 import { forgetDrafts } from "../../editing/forget.ts";
 import { clearOffline, turnOffNotifications } from "../../notify.ts";
 import { invalidateIdentity, me } from "../../session.ts";
@@ -87,6 +88,10 @@ function SettingsNav({ path, index }: { path: string; index: boolean }) {
         path={path}
       />
       {isAdmin() && <SettingsGroup title="Organization" rows={ORGANIZATION} path={path} />}
+      <section class="settings-group">
+        <h2 class="gh">Appearance</h2>
+        <ThemeSwitcher />
+      </section>
       {action.error.value && <p class="err">{action.error.value}</p>}
       <button
         type="button"

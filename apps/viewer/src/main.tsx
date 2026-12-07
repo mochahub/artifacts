@@ -17,6 +17,7 @@ import { Join } from "./routes/join.tsx";
 import { Reset } from "./routes/reset.tsx";
 import { SignIn } from "./routes/sign-in.tsx";
 import { boot, bootFailed, me, meta, ready } from "./session.ts";
+import { initTheme } from "./theme.ts";
 import "./styles/index.css";
 
 const ProfileSettings = lazy(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
@@ -140,6 +141,7 @@ function App() {
   );
 }
 
+initTheme();
 boot();
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

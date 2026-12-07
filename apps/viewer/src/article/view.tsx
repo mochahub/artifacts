@@ -7,8 +7,9 @@ import { api, post } from "../api.ts";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
+import { ThemeSwitcher } from "../components/theme-switcher.tsx";
 import { useEditing } from "../editing/entry.tsx";
-import { capitalize, plural } from "../format.ts";
+import { plural } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import { useCommentShortcut } from "../review/shortcut.ts";
@@ -71,7 +72,6 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
   const size = useSignal(Number(stored("size", "19")));
   // "theme" until the reader picks: an artifact's own font, and a choice of theirs that isn't stored.
   const font = useSignal(stored("font", page.theme?.font ? "theme" : "serif"));
-  const theme = useSignal(stored("theme", "auto"));
   // Places changed since `previous`, once both versions are in; "new" when the page wasn't in it.
   const changed = useSignal<number | "new" | null>(null);
   const loaded = useSignal(0);
@@ -184,21 +184,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
   useEffect(() => {
     writeStored("artifacts.read.size", String(size.value));
     if (font.value !== "theme") writeStored("artifacts.read.font", font.value);
-    writeStored("artifacts.read.theme", theme.value);
-  }, [size.value, font.value, theme.value]);
-
-  // Light or Dark is the reader's, for this page only: the colours follow data-theme (tokens.css), and
-  // leaving the article gives the rest of the app back to the system.
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme.value === "auto") return;
-    root.dataset.theme = theme.value;
-    root.style.colorScheme = theme.value;
-    return () => {
-      delete root.dataset.theme;
-      root.style.removeProperty("color-scheme");
-    };
-  }, [theme.value]);
+  }, [size.value, font.value]);
 
   useEffect(() => {
     let live = true;
@@ -403,20 +389,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
             ))}
           </div>
           <span class="gh">Theme</span>
-          <div class="seg">
-            {(["light", "dark", "auto"] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={theme.value === value}
-                onClick={() => {
-                  theme.value = value;
-                }}
-              >
-                {capitalize(value)}
-              </button>
-            ))}
-          </div>
+          <ThemeSwitcher />
           <span class="gh">Typeface</span>
           <div class="seg">
             {(["serif", "sans"] as const).map((value) => (

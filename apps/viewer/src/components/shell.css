@@ -66,12 +66,24 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  overflow: auto;
+  overflow: hidden;
   border-right: 1px solid var(--sep);
+  flex-direction: column;
+  font-size: 15px;
+}
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   padding: 14px 10px;
+  display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 15px;
+}
+.rail-foot {
+  flex: none;
+  padding: 10px;
+  border-top: 1px solid var(--sep);
 }
 .rail a {
   display: flex;

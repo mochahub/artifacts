@@ -168,6 +168,12 @@
   .settings-back {
     display: none;
   }
+
+  .settings-nav .theme-seg button {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
 }
 
 .settings-domains .tt {
