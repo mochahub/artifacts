@@ -5,6 +5,8 @@ name: CI
 # it reports skipped, which the queue's required checks accept.
 on:
   push:
+    # The queue's own branches run as merge_group; a push run there too would cancel it.
+    branches-ignore: ["gh-readonly-queue/**"]
   merge_group:
 
 permissions:
