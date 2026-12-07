@@ -274,19 +274,6 @@
 .article.picking [data-block]:hover {
   background: var(--mark-hl);
 }
-.selbtn {
-  position: fixed;
-  z-index: 46;
-  width: auto;
-  min-height: 44px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .selbtn {
-    animation: fade 140ms ease-out;
-  }
-}
 .article a.wanted {
   text-decoration-line: underline;
   text-decoration-style: dashed;

@@ -1,7 +1,7 @@
 import type { Artifact, ArtifactLinks, Thread, VersionPageOf } from "@artifacts/schema";
 import { articleStyle } from "@artifacts/schema/theme-css";
 import { useSignal } from "@preact/signals";
-import { ALargeSmall, Diff, List, MessageCircle, ShieldAlert } from "lucide-preact";
+import { ALargeSmall, Diff, List, ShieldAlert } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
@@ -12,6 +12,8 @@ import { useEditing } from "../editing/entry.tsx";
 import { plural } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
+import type { Lines } from "../review/selection.ts";
+import { SelectionButton } from "../review/selection-button.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
@@ -86,7 +88,9 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
     where: () => page.title ?? page.key,
   });
   const { all, draft, openId, listOpen } = review;
-  const selection = useSignal<{ draft: NonNullable<typeof draft.value>; x: number; y: number } | null>(null);
+  const selection = useSignal<{ draft: NonNullable<typeof draft.value>; lines: Lines } | null>(null);
+  // A mouse button held down: the selection is still being dragged out.
+  const dragging = useRef(false);
   const pick = (event: MouseEvent) => {
     if (!picking.value) return;
     const block = (event.target as HTMLElement).closest<HTMLElement>("[data-block]");
@@ -160,25 +164,41 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
 
   useEffect(() => {
     if (!canComment) return;
+    let frame = 0;
+    // Once a frame, and again on scroll, so the button stays with the words.
     const onChange = () => {
-      const quote = body.current ? quoteFromSelection(body.current) : null;
-      if (!quote) {
-        selection.value = null;
-        return;
-      }
-      selection.value = {
-        x: quote.rect.left,
-        y: quote.rect.bottom + 54,
-        draft: {
-          pageKey: page.key,
-          anchor: { type: "text", blockKey: quote.blockKey, quote: quote.quote },
-          where: where(quote.blockKey),
-          quote: quote.quote.exact,
-        },
-      };
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const quote = body.current && !dragging.current ? quoteFromSelection(body.current) : null;
+        selection.value = quote && {
+          lines: quote.lines,
+          draft: {
+            pageKey: page.key,
+            anchor: { type: "text", blockKey: quote.blockKey, quote: quote.quote },
+            where: where(quote.blockKey),
+            quote: quote.quote.exact,
+          },
+        };
+      });
+    };
+    const onDown = (event: MouseEvent) => {
+      if (event.button === 0 && !(event.target as Element).closest?.(".selbtn")) dragging.current = true;
+    };
+    const onUp = () => {
+      dragging.current = false;
+      onChange();
     };
     document.addEventListener("selectionchange", onChange);
-    return () => document.removeEventListener("selectionchange", onChange);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("mouseup", onUp);
+    addEventListener("scroll", onChange, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", onChange);
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("mouseup", onUp);
+      removeEventListener("scroll", onChange);
+    };
   });
 
   useEffect(() => {
@@ -423,22 +443,13 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
         </div>
       )}
       {selection.value && !draft.value && (
-        <button
-          type="button"
-          class="btn mark selbtn"
-          style={{
-            left: `${Math.max(12, selection.value.x)}px`,
-            // A long paragraph can end below the screen. This keeps the button on it, above the corner controls.
-            top: `min(${selection.value.y}px, calc(100dvh - env(safe-area-inset-bottom) - 138px))`,
-          }}
+        <SelectionButton
+          {...selection.value.lines}
           onClick={() => {
             draft.value = selection.value?.draft ?? null;
             selection.value = null;
           }}
-        >
-          <MessageCircle />
-          Comment
-        </button>
+        />
       )}
       {review.sheets}
       {contents.value && (

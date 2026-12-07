@@ -183,7 +183,17 @@ test("comment on a passage: select text, then the quote travels and highlights",
     selection.removeAllRanges();
     selection.addRange(range);
   });
-  await page.locator(".selbtn").click();
+  // With a mouse, Comment sits just above the words; on a phone, below them, clear of the system's menu.
+  const button = page.locator(".selbtn");
+  await expect(button).toHaveAttribute("data-place", info.project.name === "desktop" ? "above" : "below");
+  const words = await paragraph.evaluate(() => {
+    const { top, bottom } = (document.getSelection() as Selection).getRangeAt(0).getBoundingClientRect();
+    return { top, bottom };
+  });
+  const placed = (await button.boundingBox()) as { y: number; height: number };
+  if (info.project.name === "desktop") expect(placed.y + placed.height).toBeLessThanOrEqual(words.top);
+  else expect(placed.y).toBeGreaterThanOrEqual(words.bottom);
+  await button.click();
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await expect(sheet.locator(".quote")).toHaveText("first finding");
   await sheet.getByLabel("Comment").fill(`Source? ${info.project.name}`);

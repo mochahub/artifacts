@@ -4,6 +4,7 @@ import { useMemo } from "preact/hooks";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
+import { SelectionButton } from "../review/selection-button.tsx";
 import type { Draft } from "../review/sheets.tsx";
 import { isModalOpen, useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
@@ -58,12 +59,13 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
   const toggleComment = () => {
     if (!canComment || review.draft.value || isModalOpen()) return;
     if (pins.picking) pins.cancel();
+    else if (pins.selected) pins.commentOnSelection();
     else pins.start();
   };
   useCommentShortcut({
     enabled: canComment && !review.draft.value,
     active: pins.picking,
-    onStart: pins.start,
+    onStart: () => (pins.selected ? pins.commentOnSelection() : pins.start()),
     onCancel: pins.cancel,
   });
 
@@ -94,6 +96,13 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         />
         {pins.picking && <CommentMode at={pins.at} cancel={pins.cancel} />}
       </div>
+      {canComment && pins.selected && !pins.picking && !review.draft.value && (
+        <SelectionButton
+          first={pins.selected.first}
+          last={pins.selected.last}
+          onClick={pins.commentOnSelection}
+        />
+      )}
       {!pins.picking && !review.draft.value && (
         <CornerButton
           open={open}

@@ -7,12 +7,16 @@ const MAX_IN_FLIGHT = 8;
 const CODES = new Set<string>(BridgeErrorCode.options);
 
 export type AnchorMessage = {
-  kind: "anchor.pick" | "anchor.locate" | "anchor.layout" | "anchor.comment";
+  kind: "anchor.pick" | "anchor.locate" | "anchor.layout" | "anchor.comment" | "anchor.select";
   id?: unknown;
   anchor?: unknown;
   rects?: unknown;
   scrollTop?: unknown;
   scrollHeight?: unknown;
+  /** anchor.select: the selected text and its first and last lines in the frame; none when nothing is. */
+  first?: unknown;
+  last?: unknown;
+  exact?: unknown;
 };
 
 type Options = {
@@ -84,7 +88,8 @@ export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor }: O
       kind === "anchor.pick" ||
       kind === "anchor.locate" ||
       kind === "anchor.layout" ||
-      kind === "anchor.comment"
+      kind === "anchor.comment" ||
+      kind === "anchor.select"
     ) {
       onAnchor?.(event.data);
       return;
