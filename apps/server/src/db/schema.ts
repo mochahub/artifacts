@@ -1678,6 +1678,7 @@ export const connectors = pgTable(
     label: text("label").notNull(),
     platform: text("platform").notNull(),
     version: text("version").notNull(),
+    serverOrigin: text("server_origin"),
     projects: jsonb("projects").$type<ConnectorProject[]>().notNull().default([]),
     threads: jsonb("threads").$type<ConnectorThread[]>().notNull().default([]),
     lastSeenAt: time("last_seen_at").notNull().defaultNow(),
@@ -1703,9 +1704,9 @@ export const deliveries = pgTable(
       .references(() => artifacts.id),
     kind: deliveryKind("kind").notNull(),
     status: deliveryStatus("status").notNull(),
-    /** Null until a home thread or the router gives one. */
+    /** For comments, the artifact's chosen thread. For a start, the previous thread if any. */
     target: jsonb("target").$type<T3Ref>(),
-    /** The connector that should carry it: the target's machine, or the owner's for the router. */
+    /** The connector assigned to carry the delivery. */
     connectorId: uuid("connector_id").references(() => connectors.id),
     /** Review thread numbers it carries (comments), never their text. */
     threadNs: integer("thread_ns").array().notNull().default(sql`'{}'::integer[]`),

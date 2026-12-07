@@ -231,7 +231,7 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 
 **`folders`**: folders within a project (16). `id`, `org_id`, `project_id`, `parent_id` uuid null FK folders, `name`, `position` int, `created_by`, `created_at`, `updated_at`, `deleted_at` null.
 
-**`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `projects` jsonb, `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
+**`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `server_origin` (recognized Artifacts endpoint at last heartbeat, nullable), `projects` jsonb, `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
 
 **`deliveries`**: comments or a start waiting to go to T3 (16). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `payload` jsonb, `requested_by` null, `ready_at`, `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
 

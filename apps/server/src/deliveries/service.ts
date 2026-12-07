@@ -5,7 +5,7 @@ import {
   DELIVERY_QUIET_MS,
   type T3Ref,
 } from "@artifacts/schema";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
 import { can, isMemberOrUp, mayComment } from "../auth/can.ts";
@@ -23,13 +23,14 @@ export const threadLink = (ref: T3Ref) =>
   `https://app.t3.codes/threads/${encodeURIComponent(ref.environmentId)}/${encodeURIComponent(ref.threadId)}`;
 
 export function connectorView(machine: Machine, now: Date): Connector {
-  const { id, environmentId, label, platform, version, projects, lastSeenAt } = machine;
+  const { id, environmentId, label, platform, version, serverOrigin, projects, lastSeenAt } = machine;
   return {
     id,
     environmentId,
     label,
     platform,
     version,
+    serverOrigin,
     projects,
     online: online(machine, now),
     lastSeenAt: lastSeenAt.toISOString(),
@@ -97,6 +98,21 @@ export async function noAgent(db: Deps["db"] | Tx, artifactId: string) {
     .orderBy(desc(activity.createdAt), desc(activity.id))
     .limit(1);
   return change?.payload.deliveryHome === "none";
+}
+
+export async function startingThread(tx: Tx, artifactId: string) {
+  const [start] = await tx
+    .select({ id: deliveries.id })
+    .from(deliveries)
+    .where(
+      and(
+        eq(deliveries.artifactId, artifactId),
+        eq(deliveries.kind, "start"),
+        inArray(deliveries.status, ["pending", "waiting", "routing"]),
+      ),
+    )
+    .limit(1);
+  return !!start;
 }
 
 export async function setHome(

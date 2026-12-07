@@ -190,6 +190,7 @@ const SENTENCE_TABLES: Record<string, string[]> = {
     "label",
     "platform",
     "version",
+    "server_origin",
     "projects",
     "threads",
     "last_seen_at",

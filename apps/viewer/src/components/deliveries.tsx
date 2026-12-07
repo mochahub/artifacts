@@ -3,6 +3,7 @@ import { useSignal } from "@preact/signals";
 import { createPortal } from "preact/compat";
 import { useEffect } from "preact/hooks";
 import { api, message, post } from "../api.ts";
+import { ago, plural } from "../format.ts";
 import { usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { useDesktop } from "./desktop.ts";
@@ -57,6 +58,7 @@ function ThreadPicker({
   return createPortal(
     <div class="delivery-picker">
       <Sheet title={picker === "change" ? "Where comments go" : "Choose a thread"} onClose={close}>
+        {picker === "change" && <p class="ss">Comments stay linked to this thread across publishes.</p>}
         <div class="delivery-options group">
           {remote.loading && <p class="li">Loading threads…</p>}
           {remote.error.value && (
@@ -110,11 +112,14 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
   const error = useSignal<string | null>(null);
   const state = remote.loading ? null : remote.data.value;
   const person = me.value;
-  if (!person || !state || (!state.home && !state.connected)) return null;
+  if (!person || !state) return null;
 
-  const { home, pending, held, asking } = state;
-  const canChange = artifact.permissions.comment && !artifact.archivedAt;
-  const canRelease = canChange && ["owner", "admin", "member"].includes(person.role);
+  const { home, pending, held, asking, last, disabled, starting } = state;
+  if (!home && !state.connected && !pending && !held && !last && !disabled && !starting) return null;
+  const canChange =
+    artifact.permissions.comment &&
+    !artifact.archivedAt &&
+    ["owner", "admin", "member"].includes(person.role);
   const close = () => {
     picker.value = null;
     error.value = null;
@@ -133,12 +138,14 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
     }
   }
   const thread = home?.title || "T3 thread";
-  const waiting = pending?.status === "waiting" || (home && !home.online && pending);
   const due = pending && new Date(pending.readyAt);
-  const deliveryTime =
-    due && due.getTime() > Date.now()
-      ? `Sends at ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-      : "Ready to send";
+  let deliveryTime = "Ready to send";
+  if (disabled) deliveryTime = "Automatic delivery is off";
+  else if (starting) deliveryTime = "Waiting for the new thread";
+  else if (!home) deliveryTime = "Waiting for a thread to be selected";
+  else if (!home.online) deliveryTime = `Waiting for ${home.machine ?? "the linked connector"}`;
+  else if (due && due.getTime() > Date.now())
+    deliveryTime = `Sends at ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 
   return (
     <div class="group delivery-rows" role={menu ? "group" : undefined}>
@@ -157,10 +164,15 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
               </a>
             ) : home ? (
               thread
+            ) : disabled ? (
+              "No agent"
+            ) : starting ? (
+              "Starting a T3 thread"
             ) : (
               "No thread selected"
             )}
             {home?.machine && ` on ${home.machine}`}
+            {home && !home.online && (home.machine ? ", offline" : ", connector unavailable")}
           </div>
         </div>
         {canChange && (
@@ -177,17 +189,13 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
           </button>
         )}
       </div>
-      {pending && (pending.count > 0 || waiting) && (
+      {pending && pending.count > 0 && (
         <div class="li">
           <div class="grow">
-            {pending.count > 0 && (
-              <div class="tt">
-                {pending.count} new {pending.count === 1 ? "comment" : "comments"}
-              </div>
-            )}
-            <div class="ss">{waiting ? `Waiting for ${home?.machine ?? "a T3 machine"}` : deliveryTime}</div>
+            <div class="tt">{plural(pending.count, "new comment")}</div>
+            <div class="ss">{deliveryTime}</div>
           </div>
-          {canChange && pending.count > 0 && pending.status === "pending" && (
+          {canChange && home?.online && pending.status === "pending" && (
             <button
               type="button"
               class="btn soft"
@@ -205,7 +213,7 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
           <div class="grow tt">
             {held.count} guest {held.count === 1 ? "comment" : "comments"}
           </div>
-          {canRelease && (
+          {canChange && (
             <button
               type="button"
               class="btn soft"
@@ -234,6 +242,36 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
               Choose
             </button>
           )}
+        </div>
+      )}
+      {last && (
+        <div class="li">
+          <div class="grow">
+            <div class="tt">Last T3 delivery</div>
+            <div class="ss">
+              {last.status === "sent"
+                ? last.delivery === "queued"
+                  ? "Queued"
+                  : "Sent"
+                : last.status === "failed"
+                  ? "Failed"
+                  : "Cancelled"}
+              {last.link && (
+                <>
+                  {" "}
+                  to{" "}
+                  <a {...item} href={last.link} target="_blank" rel="noreferrer">
+                    {last.title ?? "T3 thread"}
+                  </a>
+                </>
+              )}
+              {last.machine && ` on ${last.machine}`}
+              {", "}
+              <time dateTime={last.at} title={new Date(last.at).toLocaleString()}>
+                {ago(last.at)}
+              </time>
+            </div>
+          </div>
         </div>
       )}
       {error.value && !picker.value && (

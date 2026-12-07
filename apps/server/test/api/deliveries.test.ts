@@ -9,8 +9,8 @@ import {
 } from "@artifacts/schema";
 import { eq } from "drizzle-orm";
 import { sha256 } from "../../src/auth/secrets.ts";
-import { artifacts, deliveries, oauthGrants, threads, tokens } from "../../src/db/schema.ts";
-import { dispatch } from "../../src/deliveries/dispatcher.ts";
+import { artifacts, connectors, deliveries, oauthGrants, threads, tokens } from "../../src/db/schema.ts";
+import { claimJobs, dispatch } from "../../src/deliveries/dispatcher.ts";
 import {
   claim,
   cookieOf,
@@ -105,6 +105,7 @@ describe("T3 deliveries", () => {
     const id = await artifact("home-delivery");
     const machine = await register("home");
     expect((await register("home")).id).toBe(machine.id);
+    expect(machine.serverOrigin).toBe("http://viewer.test");
     const home = { environmentId: "home", threadId: "thread/one" };
     expect((await api(id, "home", "PUT", home)).status).toBe(200);
     expect((await state(id)).home).toMatchObject({
@@ -155,12 +156,17 @@ describe("T3 deliveries", () => {
       (await result(machine, job.id, { outcome: "sent", target: home, delivery: "queued", routedBy: "home" }))
         .status,
     ).toBe(200);
-    expect((await state(id)).last?.status).toBe("sent");
+    expect((await state(id)).last).toMatchObject({
+      status: "sent",
+      machine: machine.label,
+      title: "Thread one",
+      delivery: "queued",
+    });
   });
 
   test("holds guest comments until a member releases them", async () => {
     const id = await artifact("guest-delivery");
-    const machine = await register("owner-router");
+    const machine = await register("guest-review");
     const link = await json<{ url: string }>(
       t.api(`/api/artifacts/${id}/links`, {
         method: "POST",
@@ -180,24 +186,26 @@ describe("T3 deliveries", () => {
     const release = `deliveries/${held?.id}/release`;
     expect((await api(id, release, "POST", undefined, person.cookie)).status).toBe(403);
     expect((await api(id, release, "POST")).status).toBe(200);
+    expect(await poll(machine)).toEqual([]);
+    expect((await state(id)).pending).toMatchObject({ status: "waiting", count: 1 });
+    const home = { environmentId: machine.environmentId, threadId: "thread-two" };
+    expect((await api(id, "home", "PUT", home)).status).toBe(200);
     const [job] = await poll(machine);
-    expect(job?.target).toBeNull();
-    expect(job?.route?.candidates).toHaveLength(2);
-    if (!job) throw new Error("Missing router job");
+    expect(job?.target).toEqual(home);
+    if (!job) throw new Error("Missing guest review delivery");
     expect(
       (
         await result(machine, job.id, {
           outcome: "sent",
-          target: { environmentId: machine.environmentId, threadId: "thread-two" },
-          title: "Chosen by the router",
+          target: home,
           delivery: "started",
-          routedBy: "router",
+          routedBy: "home",
         })
       ).status,
     ).toBe(200);
     expect((await state(id)).home).toMatchObject({
-      setBy: "router",
-      title: "Chosen by the router",
+      setBy: "person",
+      title: "Thread two",
       personId: owner.person.id,
     });
   });
@@ -227,7 +235,7 @@ describe("T3 deliveries", () => {
     const account = await makeAccount(t, owner.orgId, "member");
     const foreign = await register("foreign-home", account.token);
     t.clock.advance(1);
-    const router = await register("home-fallback");
+    const otherMachine = await register("home-fallback");
     for (const legacy of [false, true]) {
       const id = await publishPage(`foreign-home-${legacy}`, foreign.environmentId);
       expect(
@@ -252,14 +260,53 @@ describe("T3 deliveries", () => {
       await comment(id, ownerCookie, "page");
       await api(id, "deliveries/send", "POST");
       expect(await poll(foreign, account.token)).toEqual([]);
-      const [job] = await poll(router);
-      expect(job).toMatchObject({ artifact: { id }, target: null });
-      if (!job) throw new Error("Expected a router job");
-      expect(
-        (await result(router, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
-      ).toBe(200);
+      expect(await poll(otherMachine)).toEqual([]);
+      expect((await state(id)).pending?.status).toBe("waiting");
     }
   });
+
+  test("a claim cannot use an old destination after a same-machine change", async () => {
+    const id = await artifact("changed-destination");
+    const connector = await register("changed-destination");
+    const { environmentId, id: connectorId } = connector;
+    await api(id, "home", "PUT", { environmentId, threadId: "thread/one" });
+    await comment(id);
+    await api(id, "deliveries/send", "POST");
+    await dispatch(t.server.deps);
+    expect((await state(id)).pending?.status).toBe("routing");
+    await api(id, "home", "PUT", { environmentId, threadId: "thread-two" });
+    const [machine] = await t.server.db.select().from(connectors).where(eq(connectors.id, connectorId));
+    if (!machine?.tokenId) throw new Error("Missing connector token");
+    const caller: Parameters<typeof claimJobs>[2] = {
+      kind: "cliToken",
+      person: owner.person,
+      tokenId: machine.tokenId,
+      scopes: ["read"],
+    };
+    expect(await claimJobs(t.server.deps, machine, caller)).toEqual([]);
+    await dispatch(t.server.deps);
+    const [job] = await claimJobs(t.server.deps, machine, caller);
+    expect(job?.target).toEqual({ environmentId, threadId: "thread-two" });
+    if (!job) throw new Error("Missing delivery for the new destination");
+    expect(
+      (await result(connector, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
+    ).toBe(200);
+  });
+
+  async function legacyQuestion(
+    id: string,
+    machine: Connector,
+    result: Extract<DeliveryResult, { outcome: "ask" }>,
+  ) {
+    await comment(id);
+    const pending = (await state(id)).pending;
+    if (!pending) throw new Error("Missing pending review");
+    await t.server.db
+      .update(deliveries)
+      .set({ status: "asking", connectorId: machine.id, result })
+      .where(eq(deliveries.id, pending.id));
+    return pending.id;
+  }
 
   test("OAuth and org tokens cannot use connector endpoints", async () => {
     const machine = await register("cli-only");
@@ -380,23 +427,21 @@ describe("T3 deliveries", () => {
     t.clock.advance(1);
     const machine = await register("new-answer");
     const member = await makeAccount(t, owner.orgId, "member");
-    await comment(id);
-    await api(id, "deliveries/send", "POST");
-    const [job] = await poll(machine);
-    if (!job) throw new Error("Expected a router job");
-    expect(
-      (await result(machine, job.id, { outcome: "ask", reason: "Pick a thread", candidates: [] })).status,
-    ).toBe(200);
-    const suffix = `deliveries/${job.id}/answer`;
+    const deliveryId = await legacyQuestion(id, machine, {
+      outcome: "ask",
+      reason: "Pick a thread",
+      candidates: [],
+    });
+    const suffix = `deliveries/${deliveryId}/answer`;
     const denied = await api(id, suffix, "POST", { threadId: "new" }, member.cookie);
     expect(denied.status).toBe(403);
     expect(await denied.text()).toContain("assigned connector");
-    expect((await state(id)).asking?.id).toBe(job.id);
+    expect((await state(id)).asking?.id).toBe(deliveryId);
     expect((await api(id, suffix, "POST", { threadId: "new" })).status).toBe(200);
     const [start] = await poll(machine);
-    expect(start).toMatchObject({ id: job.id, kind: "start" });
+    expect(start).toMatchObject({ id: deliveryId, kind: "start" });
     expect(
-      (await result(machine, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
+      (await result(machine, deliveryId, { outcome: "failed", error: "Test complete", retry: false })).status,
     ).toBe(200);
   });
 
@@ -461,36 +506,29 @@ describe("T3 deliveries", () => {
     expect((await state(id)).last?.status).toBe("failed");
   });
 
-  test("asks for a thread, accepts an answer, retries and records permanent failures", async () => {
+  test("accepts an outstanding router answer, retries and records permanent failures", async () => {
     const id = await artifact("asking-delivery");
     t.clock.advance(1);
     const machine = await register("answer");
-    await comment(id);
-    await api(id, "deliveries/send", "POST");
-    const [job] = await poll(machine);
-    if (!job) throw new Error("Missing router job");
+    const deliveryId = await legacyQuestion(id, machine, {
+      outcome: "ask",
+      reason: "An ambiguous match",
+      candidates: [{ threadId: "thread-two", title: "Thread two", reason: "Same project" }],
+    });
+    expect((await state(id)).asking?.id).toBe(deliveryId);
     expect(
-      (
-        await result(machine, job.id, {
-          outcome: "ask",
-          reason: "An ambiguous match",
-          candidates: [{ threadId: "thread-two", title: "Thread two", reason: "Same project" }],
-        })
-      ).status,
+      (await api(id, `deliveries/${deliveryId}/answer`, "POST", { threadId: "thread-two" })).status,
     ).toBe(200);
-    expect((await state(id)).asking?.id).toBe(job.id);
-    expect((await api(id, `deliveries/${job.id}/answer`, "POST", { threadId: "thread-two" })).status).toBe(
-      200,
-    );
     expect((await poll(machine))[0]?.target?.threadId).toBe("thread-two");
-    expect((await result(machine, job.id, { outcome: "failed", error: "Offline", retry: true })).status).toBe(
-      200,
-    );
+    expect(
+      (await result(machine, deliveryId, { outcome: "failed", error: "Offline", retry: true })).status,
+    ).toBe(200);
     expect(await poll(machine)).toEqual([]);
     t.clock.advance(MINUTE_MS);
-    expect((await poll(machine))[0]?.id).toBe(job.id);
+    expect((await poll(machine))[0]?.id).toBe(deliveryId);
     expect(
-      (await result(machine, job.id, { outcome: "failed", error: "Thread deleted", retry: false })).status,
+      (await result(machine, deliveryId, { outcome: "failed", error: "Thread deleted", retry: false }))
+        .status,
     ).toBe(200);
     expect((await state(id)).last?.status).toBe("failed");
   });
@@ -502,10 +540,15 @@ describe("T3 deliveries", () => {
     expect(performance.now() - started).toBeGreaterThanOrEqual(100);
     const id = await artifact("long-poll-delivery");
     await api(id, "home", "PUT", { environmentId: "long-poll", threadId: "thread/one" });
-    const waiting = poll(machine, owner.token, 4);
+    const waiting = poll(machine, owner.token, 15);
     await comment(id);
     await api(id, "deliveries/send", "POST");
-    await dispatch(t.server.deps);
+    // The poll also dispatches on entry and may briefly hold the dispatcher lock.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await dispatch(t.server.deps);
+      if ((await state(id)).pending?.status === "routing") break;
+      await Bun.sleep(50);
+    }
     const [job] = await waiting;
     expect(job?.artifact.id).toBe(id);
     if (!job) throw new Error("Missing long poll job");
@@ -561,6 +604,8 @@ describe("T3 deliveries", () => {
     if (!job) throw new Error("Missing start job");
     expect(job).toMatchObject({ kind: "start", start: { t3ProjectId } });
     expect(job.message).toContain("Read artifacts://types/docs");
+    expect(await publishPage(draft.slug, other.environmentId)).toBe(draft.id);
+    expect((await state(draft.id)).home).toBeNull();
     const sent = {
       outcome: "sent",
       routedBy: "start",
