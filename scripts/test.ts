@@ -1,7 +1,7 @@
 // `bun run test`: starts the test stack, then runs every unit, data-model and API test.
 // `--fast` leaves out the files that render in WebKit, so it needs no browser's system libraries: CI runs it on
 // every push. `--render` runs only those files: CI runs them on main, before a release.
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureHelper } from "../packages/cli/src/render/install.ts";
 
@@ -46,11 +46,16 @@ ensureHelper({ say: console.log } as unknown as Parameters<typeof ensureHelper>[
 
 const hits = `${tmpdir()}/artifacts-route-hits-${process.pid}`;
 await Bun.write(hits, "");
-const tests = Bun.spawnSync(["bun", "test", "--parallel=4", "--timeout=30000", ...files, ...filters], {
-  stdout: "inherit",
-  stderr: "inherit",
-  env: { ...process.env, ARTIFACTS_ROUTE_HITS: hits, ARTIFACTS_TEST_PARALLEL: "1" },
-});
+// Half the cores: Postgres, S3 and each file's own servers use the rest.
+const workers = Math.max(4, Math.floor(availableParallelism() / 2));
+const tests = Bun.spawnSync(
+  ["bun", "test", `--parallel=${workers}`, "--timeout=30000", ...files, ...filters],
+  {
+    stdout: "inherit",
+    stderr: "inherit",
+    env: { ...process.env, ARTIFACTS_ROUTE_HITS: hits, ARTIFACTS_TEST_PARALLEL: "1" },
+  },
+);
 if (!tests.success) process.exit(tests.exitCode ?? 1);
 
 // Only on a run of everything, or of everything but rendering: a filtered run reaches some routes on purpose.
