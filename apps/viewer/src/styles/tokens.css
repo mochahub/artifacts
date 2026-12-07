@@ -39,6 +39,14 @@
       0 8px 20px -12px rgba(18, 20, 24, 0.14)
     )
     var(--no-dark, 0 0 0 0.5px var(--sep));
+  /* What floats over a page (the breadcrumb capsule, the corner button) follows the theme. */
+  --float: var(--no-light, #fff) var(--no-dark, #1b1d22);
+  --float-tx: var(--no-light, #121418) var(--no-dark, #f2f3f5);
+  --float-line: var(--no-light, rgba(18, 20, 24, 0.12)) var(--no-dark, rgba(255, 255, 255, 0.14));
+  --float-hover: var(--no-light, rgba(18, 20, 24, 0.06)) var(--no-dark, rgba(255, 255, 255, 0.1));
+  --float-press: var(--no-light, rgba(18, 20, 24, 0.11)) var(--no-dark, rgba(255, 255, 255, 0.16));
+  --float-shade: var(--no-light, rgba(18, 20, 24, 0.14)) var(--no-dark, rgba(0, 0, 0, 0.26));
+  --float-focus: var(--no-light, #121418) var(--no-dark, var(--mark));
 
   --ui: -apple-system, "SF Pro Text", system-ui, sans-serif;
   --serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
@@ -76,4 +84,11 @@
   --sheet: rgba(34, 36, 42, 0.96);
   --agent-word: #7cc4ee;
   --mark-word: var(--mark);
+  --float: #1b1d22;
+  --float-tx: #f2f3f5;
+  --float-line: rgba(255, 255, 255, 0.14);
+  --float-hover: rgba(255, 255, 255, 0.1);
+  --float-press: rgba(255, 255, 255, 0.16);
+  --float-shade: rgba(0, 0, 0, 0.26);
+  --float-focus: var(--mark);
 }
