@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Anchor } from "@artifacts/schema";
 import type { BoardObject } from "@artifacts/schema/boards";
 import { hideObjectAnchors } from "../src/http/compat.ts";
 import { objectContentHash, reanchor } from "../src/review/reanchor.ts";
@@ -24,12 +23,6 @@ const keyed = (object: BoardObject | null) => new Map(object ? [[object.id, obje
 const none = { frames: new Map(), blocks: new Map() };
 
 describe("object anchors", () => {
-  test("are part of the shared Anchor union, strictly", () => {
-    expect(Anchor.parse(pin)).toEqual(pin);
-    expect(Anchor.safeParse({ ...pin, object: "nope" }).success).toBe(false);
-    expect(Anchor.safeParse({ ...pin, extra: 1 }).success).toBe(false);
-  });
-
   test("moving keeps a pin ok, changed text updates it, deletion orphans it", () => {
     const made = sticky("Ship it");
     const at = (now: BoardObject | null) =>

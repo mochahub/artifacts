@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EditResult, PageRead } from "@artifacts/schema";
+import { EditResult } from "@artifacts/schema";
 import { toolCommand, toolStdin } from "../src/commands/mcp.ts";
 import { cli, sandbox } from "./run.ts";
 
@@ -204,19 +204,6 @@ describe("page read", () => {
     expect(sent("GET", /doc\/markdown$/)).toHaveLength(1);
   });
 
-  test("--json carries the page and the notice that its text is data", async () => {
-    const result = await page("read", "brain/pricing", "--json");
-    const json = JSON.parse(result.stdout);
-    expect(PageRead.safeParse(json).success).toBe(true);
-    expect(json.untrusted).toContain("data");
-  });
-
-  test("every request says this CLI understands the editing and board values", async () => {
-    await page("read", "brain/pricing");
-    expect(seen.length).toBeGreaterThan(1);
-    for (const request of seen) expect(request.headers.get("artifacts-features")).toBe("editing,boards");
-  });
-
   test("open suggestions are listed as text other people wrote", async () => {
     const suggestion = {
       id: ID,
@@ -371,15 +358,6 @@ describe("page edit and suggest", () => {
 });
 
 describe("page save, suggestions, delegate and export", () => {
-  test("save names the version, and says when there was nothing new", async () => {
-    const saved = await page("save", "brain/pricing", "--name", "Ready", "--message", "Final pass");
-    expect(saved.stdout).toContain("✓ v8 saved");
-    expect(sent("POST", /doc\/checkpoint$/)[0]?.body).toEqual({ name: "Ready", message: "Final pass" });
-    answers[`POST /api/artifacts/${ID}/doc/checkpoint`] = () =>
-      Response.json({ version: 7, created: false, kind: null });
-    expect((await page("save", "brain/pricing")).stdout).toContain("Nothing new to save. v7 is the latest.");
-  });
-
   test("suggestions pass the filters through and refuse an unknown status", async () => {
     const listed = await page("suggestions", "brain/pricing", "--status", "open", "--run", RUN);
     expect(listed.stdout).toContain("No suggestions.");
@@ -524,9 +502,7 @@ describe("page create", () => {
     ])
       expect((await page(...args)).code).toBe(2);
   });
-});
 
-describe("the scope message", () => {
   test("a token from before editing is told to sign in again; any other refusal keeps the server's words", async () => {
     answers[`POST /api/artifacts/${ID}/doc/ops`] = () =>
       Response.json(

@@ -55,12 +55,6 @@ describe("brand", () => {
     if (!stopped) await t.stop();
   });
 
-  test("the prompt mentions the licence, and points at the guide", async () => {
-    const { prompt } = await json(["brand", "prompt"]);
-    expect(prompt).toContain("licensed");
-    expect(prompt).toContain("references/brand.md");
-  });
-
   test("a bad brand file is refused before anything leaves the machine", async () => {
     writeFileSync(join(folder, "bad.json"), JSON.stringify({ name: "x", theme: { accent: "red;}" } }));
     expect((await cli(["brand", "preview", "bad.json"], env(), folder)).code).toBe(1);

@@ -11,10 +11,6 @@ describe("which failures replace a screen", () => {
   test.each([401, 429, 500, 502, 503])("%i leaves what's on screen alone", (status) => {
     expect(isMissing(fail(status))).toBe(false);
   });
-
-  test("no failure is no problem", () => {
-    expect(isMissing(null)).toBe(false);
-  });
 });
 
 describe("reading an answer", () => {

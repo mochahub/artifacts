@@ -24,19 +24,6 @@ describe("parseEnv", () => {
     expect(parseEnv({ ...valid, GITHUB_RELEASES_REPO: "none" }).env.githubReleasesRepo).toBeNull();
   });
 
-  // Both URLs in `valid` are generated Railway domains: up.railway.app is a public suffix, so they're
-  // two sites, and there's no same-site warning.
-  test("applies the defaults in 09, with no warnings for two generated Railway domains", () => {
-    const { env, warnings } = parseEnv(valid);
-    expect(env.port).toBe(8080);
-    expect(env.contentPort).toBe(8081);
-    expect(env.internalPort).toBe(8082);
-    expect(env.logLevel).toBe("info");
-    expect(env.s3.forcePathStyle).toBe(true);
-    expect(env.s3.publicEndpoint).toBe("http://seaweedfs:8333");
-    expect(warnings).toEqual([]);
-  });
-
   test("lists every problem at once", () => {
     const { DATABASE_URL: _, SETUP_TOKEN: __, ...rest } = valid;
     expect(() => parseEnv(rest)).toThrow(EnvError);

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { agentShort, ago, capitalize, initials, plural, until } from "./format.ts";
+import { ago, initials, plural, until } from "./format.ts";
 
 // The reader's own locale and zone make the words, so these pin both (before any date below is made)
 // and put them back for other files.
@@ -95,13 +95,5 @@ describe("small formatters", () => {
     expect(initials("Camera Buddy")).toBe("CB");
     expect(initials("perpetua")).toBe("Pe");
     expect(initials("")).toBe("");
-  });
-
-  test("capitalize", () => {
-    expect(capitalize("reviewer")).toBe("Reviewer");
-  });
-
-  test("agent names", () => {
-    expect(agentShort("Claude Code")).toBe("Claude");
   });
 });

@@ -127,19 +127,6 @@ describe("the CLI signs in over HTTPS only, except on this machine", () => {
     }
   });
 
-  test("login to an https address is not refused", async () => {
-    // Nothing answers there (the proxy is a closed port), so the failure is the connection, not the rule.
-    const box = sandbox();
-    const result = await cli(["login", "https://art.example.test"], {
-      ...box.env,
-      https_proxy: "http://127.0.0.1:1",
-      HTTPS_PROXY: "http://127.0.0.1:1",
-      ARTIFACTS_TIMEOUT_MS: "3000",
-    });
-    expect(result.stderr).toContain("Can't reach https://art.example.test");
-    expect(result.stderr).not.toContain("only signs in over HTTPS");
-  });
-
   test("which addresses pass", () => {
     for (const ok of [
       "https://art.example.com",

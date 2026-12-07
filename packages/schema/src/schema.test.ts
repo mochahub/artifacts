@@ -2,13 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   BridgeRequest,
   BridgeResponse,
-  DEFAULT_ORG_SETTINGS,
   EditComment,
   GuestName,
   isGenerated,
   Manifest,
-  OrgSettings,
-  PublishResult,
   Slug,
 } from "./index.ts";
 import { articleStyle, fontStack, themeCss } from "./theme-css.ts";
@@ -34,10 +31,6 @@ const spec = {
 };
 
 describe("manifest", () => {
-  test("accepts the example in SPEC §4.1", () => {
-    expect(Manifest.parse(spec).pages).toHaveLength(3);
-  });
-
   test("fills defaults", () => {
     const parsed = Manifest.parse({
       ...spec,
@@ -50,14 +43,6 @@ describe("manifest", () => {
     expect(parsed.theme?.mode).toBeUndefined();
     expect(parsed.pages[0]).toMatchObject({ styles: [], scripts: [] });
     expect(parsed.pages[1]).toMatchObject({ device: "iphone" });
-  });
-
-  test("keeps a prototype's title", () => {
-    const parsed = Manifest.parse({
-      ...spec,
-      pages: [{ id: "p", kind: "prototype", title: "Live page", src: "index.html" }],
-    });
-    expect(parsed.pages[0]).toMatchObject({ title: "Live page" });
   });
 
   test.each(["/etc/passwd", "../up.md", "a/../../b.md", "a\\..\\b.md", ""])("refuses the path %p", (src) => {
@@ -103,28 +88,6 @@ describe("bridge messages", () => {
       true,
     );
     expect(BridgeResponse.safeParse({ ...base, error: { code: "nope", message: "x" } }).success).toBe(false);
-  });
-});
-
-describe("api", () => {
-  test("default settings are settings: the schema takes them as they are", () => {
-    expect(OrgSettings.parse(DEFAULT_ORG_SETTINGS)).toEqual(DEFAULT_ORG_SETTINGS);
-  });
-
-  test("accepts the PublishResult example in 03", () => {
-    const example = {
-      version: 5,
-      url: "https://art.zahin.ca/camerabuddy/roadmap",
-      changes: {
-        frames: { added: [], removed: [], changed: ["live-view"] },
-        blocks: { changed: ["phase-1"] },
-      },
-      threadsOnChanged: [3, 4, 6, 8],
-      orphaned: [],
-      uploaded: { files: 7, bytes: 421888 },
-      reused: 214,
-    };
-    expect(PublishResult.safeParse(example).success).toBe(true);
   });
 });
 

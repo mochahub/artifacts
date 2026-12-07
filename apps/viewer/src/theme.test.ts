@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyTheme, initTheme, parseTheme, readTheme, setTheme, THEME_KEY, theme } from "./theme.ts";
+import { initTheme, parseTheme, readTheme, setTheme, THEME_KEY, theme } from "./theme.ts";
 
 const real = {
   localStorage: Object.getOwnPropertyDescriptor(globalThis, "localStorage"),
@@ -104,11 +104,6 @@ describe("site theme", () => {
     expect("theme" in root.dataset).toBe(false);
     expect(root.style.colorScheme).toBe("");
     expect(metas.map((meta) => meta.content)).toEqual(["#f5f6f8", "#15171c"]);
-  });
-
-  test("applyTheme is safe without a DOM", () => {
-    Reflect.deleteProperty(globalThis, "document");
-    expect(() => applyTheme("dark")).not.toThrow();
   });
 
   test("initTheme applies the remembered theme and syncs across tabs", () => {

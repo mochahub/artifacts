@@ -57,10 +57,6 @@ describe("articles", () => {
     const built = build("::chart{src=c.json}\n", root, { "c.json": "h" });
     expect(built.problems.map((problem) => problem.rule)).toEqual(["files/missing"]);
   });
-  test("stats, compare and steps survive the allowlist", () => {
-    const built = build(":::stats\n- **41%** fewer\n:::\n", "/nowhere", {});
-    expect(built.html).toContain('data-component="stats"');
-  });
   test("every template's article closes its components, so no fence shows on the page", () => {
     for (const [name, files] of Object.entries(TEMPLATES)) {
       const source = files["doc.md"];

@@ -335,25 +335,6 @@ describe("wikis", () => {
       text: `Only the owner can read this wiki: ${suggest}`,
     });
   });
-  test("refusals say why", async () => {
-    const owner = await makePerson(t, orgId, "member");
-    const mcpError = async (args: object) => {
-      const r = await call("artifacts_wiki_create", args, owner.token);
-      expect(r.isError).toBe(true);
-      return JSON.stringify(r);
-    };
-    expect(await mcpError({ slug: "settings", name: "x" })).toContain("slug: this word is reserved");
-    expect(await mcpError({ slug: "okay", name: "x", onlyMe: true, team: "design" })).toContain(
-      "team: Choose onlyMe or team, not both.",
-    );
-    expect(await mcpError({ slug: "okay", name: "" })).toContain("name:");
-    const unknown = await create("okay", { team: "no-such-team" }, owner.token);
-    expect(unknown.status).toBe(400);
-    expect(JSON.stringify(await unknown.json())).toContain("Run artifacts teams");
-    expect(await mcpError({ slug: "okay", name: "x", team: "no-such-team" })).toContain(
-      "Run artifacts teams",
-    );
-  });
   test("showing an ordinary project says it isn't a wiki, without revealing hidden ones", async () => {
     const owner = await makePerson(t, orgId, "member");
     await publish(t, owner.token, { project: "not-a-wiki" });

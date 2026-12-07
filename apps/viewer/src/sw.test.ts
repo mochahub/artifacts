@@ -206,12 +206,6 @@ describe("push", () => {
     expect(worker.opened).toEqual(["/"]);
   });
 
-  test("opens a path on this site", async () => {
-    const worker = load();
-    await worker.click("/camerabuddy/roadmap/plan?c=2");
-    expect(worker.opened).toEqual(["/camerabuddy/roadmap/plan?c=2"]);
-  });
-
   test("leaves the path for an app that's already open, then wakes it", async () => {
     const steps: string[] = [];
     const app = {

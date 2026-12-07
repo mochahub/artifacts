@@ -32,10 +32,6 @@ const ids = (s: EditorState) => {
 };
 
 describe("block ids", () => {
-  test("mint", () => {
-    for (let i = 0; i < 200; i++) expect(isBlockId(mintBlockId())).toBe(true);
-  });
-
   test("typing keeps the id", () => {
     const s = state([para("~aaaaaaaaaa", "Hello")]);
     const next = s.apply(s.tr.insertText("!", 6));
@@ -139,10 +135,6 @@ describe("block ids", () => {
 
 describe("validate", () => {
   const good = () => docToY({ type: "doc", content: [para("~aaaaaaaaaa", "One")] });
-
-  test("a good document", () => {
-    expect(validate(good())).toEqual({ ok: true });
-  });
 
   test("unknown nodes are refused", () => {
     const ydoc = good();

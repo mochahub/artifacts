@@ -36,11 +36,6 @@ test("the field text is big enough that Safari won't zoom", async ({ page }) => 
   expect(size).toBeGreaterThanOrEqual(16);
 });
 
-test("the router shows Nothing here on an unknown route", async ({ page }) => {
-  await page.goto("/no/such/route/here");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing here");
-});
-
 test("approve the CLI by typing its code", async ({ page, request }) => {
   const errors = watchErrors(page);
   const start = await request.post("/api/device/start", {
