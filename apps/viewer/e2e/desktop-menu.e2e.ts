@@ -154,28 +154,26 @@ test("artifact navigation reaches the space and Home and keeps browser history",
   const desktop = info.project.name === "desktop";
   await page.goto(artifactPath);
   const nav = page.getByRole("navigation", { name: "Artifact navigation" });
-  const back = nav.getByRole("link", { name: "Back to Camera Buddy" });
-  await expect(back).toBeInViewport();
+  const home = nav.getByRole("link", { name: "Home", exact: true });
+  const space = nav.getByRole("link", { name: "Camera Buddy", exact: true });
+  await expect(home).toBeInViewport();
+  await expect(space).toBeInViewport();
+  await expect(nav.getByRole("link")).toHaveCount(2);
+  // Home must never truncate into an ellipsis on any viewport.
+  expect(await home.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Camera Buddy roadmap");
   await capture(page, desktop ? "desktop-artifact-back" : "phone-artifact-back");
-  if (desktop) {
-    await expect(nav.getByRole("link", { name: "Camera Buddy roadmap" })).toHaveAttribute(
-      "href",
-      "/camerabuddy/roadmap",
-    );
-    await nav.getByRole("link", { name: "Home" }).click();
-    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-    await page.goBack();
-    await expect(back).toBeVisible();
-    await nav.getByRole("link", { name: "Camera Buddy", exact: true }).click();
-  } else {
-    await expect(nav.getByRole("link")).toHaveCount(1);
-    await back.click();
-  }
+
+  await home.click();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(space).toBeVisible();
+
+  await space.click();
   await expect(page).toHaveURL(/\/camerabuddy$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan$/);
-  await expect(back).toBeVisible();
+  await expect(space).toBeVisible();
   await page.goForward();
   await expect(page).toHaveURL(/\/camerabuddy$/);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }).click();

@@ -15,9 +15,12 @@
 @media (min-width: 900px) {
   .article {
     --gutter: 56px;
+    max-width: calc(44rem + 2 * var(--gutter));
+  }
+  .article:has(table, [data-component]) {
     max-width: calc(58rem + 2 * var(--gutter));
   }
-  .article :is(h1, h2, h3, p, ul, ol, blockquote, .meta, .wiki-footer, .wiki-trust) {
+  .article :is(h1, h2, h3, p, ul, ol, blockquote, .banner, .meta, .wiki-footer, .wiki-trust) {
     max-width: 44rem;
   }
   .article [data-component] :is(p, ul, ol) {

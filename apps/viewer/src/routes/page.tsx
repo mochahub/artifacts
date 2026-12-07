@@ -110,7 +110,7 @@ function PageView({
   };
   return (
     <>
-      <ArtifactNav artifact={artifact} />
+      <ArtifactNav artifact={artifact} variant={page.kind === "article" ? "bar" : "float"} />
       {page.kind === "prototype" ? (
         <PrototypeView
           key={`${artifact.id}/${version}/${page.key}`}
