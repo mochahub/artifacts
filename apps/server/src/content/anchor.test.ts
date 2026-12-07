@@ -53,6 +53,26 @@ function frame() {
       listeners.get("message")?.({ source, data: { artifacts: 1, ...data } });
       return sent.at(-1);
     },
+    keydown(event: Record<string, unknown>) {
+      const before = sent.length;
+      let prevented = false;
+      listeners.get("keydown")?.({
+        key: "c",
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        defaultPrevented: false,
+        repeat: false,
+        isComposing: false,
+        target: { tagName: "BODY" },
+        preventDefault() {
+          prevented = true;
+        },
+        ...event,
+      });
+      return { prevented, sent: sent.length > before ? sent.at(-1) : undefined };
+    },
   };
 }
 
@@ -94,5 +114,16 @@ test("locates both kinds of paths, returns null for a missing target and ignores
     rects: [rect, rect, null],
     scrollTop: 450,
     scrollHeight: 1800,
+  });
+});
+
+test("forwards a bare C keydown to start commenting, ignoring modifiers and typing targets", () => {
+  const { keydown } = frame();
+  expect(keydown({})).toEqual({ prevented: true, sent: { artifacts: 1, kind: "anchor.comment" } });
+  expect(keydown({ metaKey: true })).toEqual({ prevented: false, sent: undefined });
+  expect(keydown({ target: { tagName: "INPUT" } })).toEqual({ prevented: false, sent: undefined });
+  expect(keydown({ target: { tagName: "DIV", isContentEditable: true } })).toEqual({
+    prevented: false,
+    sent: undefined,
   });
 });

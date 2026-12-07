@@ -14,6 +14,7 @@ import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import type { Draft } from "../review/sheets.tsx";
+import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { me } from "../session.ts";
 import { commentAnchor, threadPoint } from "./anchors.ts";
@@ -257,7 +258,6 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
     page: page.key,
     version,
     threads,
-    openPosted: true,
     where: (thread) => {
       const object = threadPoint(scene, thread)?.object;
       return object ? objectName(object) : (page.title ?? page.key);
@@ -296,6 +296,16 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
   const canEdit = !!board?.canEdit && board.editable && latest;
   const canAsk = !!board?.editable && !board.canEdit && latest && !!me.value && artifact.permissions.comment;
   const canComment = artifact.permissions.comment && latest;
+  useCommentShortcut({
+    enabled: canComment && !draft.value && !editing.value,
+    active: commenting.value,
+    onStart() {
+      commenting.value = true;
+    },
+    onCancel() {
+      commenting.value = false;
+    },
+  });
 
   const captureKey = JSON.stringify([
     artifact.id,

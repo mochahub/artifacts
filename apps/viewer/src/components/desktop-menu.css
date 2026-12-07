@@ -142,3 +142,13 @@
   height: 16px;
   color: var(--tx2);
 }
+.desktop-menu .menu-kbd {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 5px;
+  border: 1px solid var(--sep);
+  border-radius: 4px;
+  color: var(--tx3);
+  font: 500 11px / 1.35 var(--mono);
+  text-align: center;
+}

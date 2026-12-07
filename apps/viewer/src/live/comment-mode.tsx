@@ -132,9 +132,14 @@ export function usePrototypeAnchors(
 }
 
 export function CommentMode({ at, cancel }: { at(point: Point): void; cancel(): void }) {
+  const surface = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    surface.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <>
       <button
+        ref={surface}
         type="button"
         class="proto-pick"
         aria-label="Place comment pin"

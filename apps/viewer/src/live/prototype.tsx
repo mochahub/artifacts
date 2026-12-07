@@ -5,6 +5,7 @@ import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
 import type { Draft } from "../review/sheets.tsx";
+import { isModalOpen, useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { CommentMode, usePrototypeAnchors } from "./comment-mode.tsx";
 import { LiveFrame, SavedNotice } from "./frame.tsx";
@@ -32,7 +33,6 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
     page: page.key,
     version,
     threads,
-    openPosted: true,
     where: () => title,
   });
   const current = threads.data.value;
@@ -55,6 +55,17 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
   });
   const canComment =
     artifact.permissions.comment && !artifact.archivedAt && version === artifact.latestVersion;
+  const toggleComment = () => {
+    if (!canComment || review.draft.value || isModalOpen()) return;
+    if (pins.picking) pins.cancel();
+    else pins.start();
+  };
+  useCommentShortcut({
+    enabled: canComment && !review.draft.value,
+    active: pins.picking,
+    onStart: pins.start,
+    onCancel: pins.cancel,
+  });
 
   return (
     <div class="proto">
@@ -68,7 +79,10 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
             scope.value = used;
           }}
           onFrameLoad={pins.onFrameLoad}
-          onAnchor={pins.onAnchor}
+          onAnchor={(data) => {
+            if (data.kind === "anchor.comment") toggleComment();
+            else pins.onAnchor(data);
+          }}
         />
         <PrototypePins
           threads={review.all}

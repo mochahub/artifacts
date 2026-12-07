@@ -176,11 +176,22 @@ export function ArtifactSheet({
           </button>
         ))}
         {onComment && (
-          <button type="button" class="li btn-li" {...item} onClick={onComment}>
+          <button
+            type="button"
+            class="li btn-li"
+            {...item}
+            aria-keyshortcuts={desktop ? "c" : undefined}
+            onClick={onComment}
+          >
             <MessageCircle />
             <div class="grow">
               <div class="tt">Comment</div>
             </div>
+            {desktop && (
+              <span class="menu-kbd" aria-hidden="true">
+                C
+              </span>
+            )}
           </button>
         )}
         {onComments && (

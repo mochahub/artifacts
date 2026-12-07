@@ -7,7 +7,7 @@ const MAX_IN_FLIGHT = 8;
 const CODES = new Set<string>(BridgeErrorCode.options);
 
 export type AnchorMessage = {
-  kind: "anchor.pick" | "anchor.locate" | "anchor.layout";
+  kind: "anchor.pick" | "anchor.locate" | "anchor.layout" | "anchor.comment";
   id?: unknown;
   anchor?: unknown;
   rects?: unknown;
@@ -80,7 +80,12 @@ export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor }: O
     // equals null, so that case is refused outright.
     if (!event.source || event.source !== iframe.contentWindow || event.data?.artifacts !== 1) return;
     const { kind } = event.data;
-    if (kind === "anchor.pick" || kind === "anchor.locate" || kind === "anchor.layout") {
+    if (
+      kind === "anchor.pick" ||
+      kind === "anchor.locate" ||
+      kind === "anchor.layout" ||
+      kind === "anchor.comment"
+    ) {
       onAnchor?.(event.data);
       return;
     }

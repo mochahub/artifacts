@@ -14,8 +14,6 @@ type Options = {
   where(thread: Thread): string;
   /** After a thread opens from a list or a `?c=` link, such as flying the canvas to its frame. */
   onShow?(thread: Thread, from: "list" | "link"): void;
-  /** Whether posting a comment opens its thread. The canvas does, so the new pin is the active one. */
-  openPosted?: boolean;
 };
 
 /**
@@ -29,7 +27,6 @@ export function useReview<D extends Draft = Draft>({
   threads,
   where,
   onShow,
-  openPosted,
 }: Options) {
   const openId = useSignal<string | null>(null);
   const listOpen = useSignal(false);
@@ -69,10 +66,9 @@ export function useReview<D extends Draft = Draft>({
           onClose={() => {
             draft.value = null;
           }}
-          onPosted={async (thread) => {
+          onPosted={async () => {
             draft.value = null;
             await threads.refresh();
-            if (openPosted) openId.value = thread.id;
           }}
         />
       )}

@@ -30,9 +30,8 @@ async function pinComment(page: Page, text: string) {
   const sheet = page.getByRole("dialog", { name: "New comment" });
   await sheet.getByLabel("Comment").fill(text);
   await sheet.getByRole("button", { name: "Post" }).click();
-  const thread = page.getByRole("dialog").filter({ hasText: text });
-  await thread.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(thread).toBeHidden();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
 test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
@@ -53,8 +52,8 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
   await shot(page, "02-3-comment", desktop);
   await sheet.getByRole("button", { name: "Post" }).click();
 
-  const dialog = page.getByRole("dialog").filter({ hasText: text });
-  await expect(dialog).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
   if (info.project.name === "desktop") {
     await settle(page);
@@ -62,7 +61,13 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
     expect((await box(page, ".cv")).right).toBeLessThanOrEqual(panel.x + 1);
     expect((await box(page, ".corner")).right).toBeLessThanOrEqual(panel.x);
     expect((await box(page, '.fr[data-frame="welcome"]')).right).toBeLessThanOrEqual(panel.x + 1);
+    await page.getByRole("complementary", { name: "Comments" }).getByText(text).click();
+  } else {
+    await chooseMore(page, "View comments");
+    await page.getByRole("dialog", { name: "Comments" }).getByText(text).click();
   }
+  const dialog = page.getByRole("dialog").filter({ hasText: text });
+  await expect(dialog).toBeVisible();
   // The same title as an article thread, with the frame underneath it.
   await expect(dialog).toHaveAccessibleName(/^Comment \d+$/);
   await expect(dialog.getByText("Welcome", { exact: true })).toBeVisible();

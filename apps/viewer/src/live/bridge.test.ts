@@ -104,7 +104,7 @@ describe("the bridge's sender check", () => {
       onAnchor: (data) => received.push(data),
     });
 
-    for (const kind of ["anchor.pick", "anchor.locate", "anchor.layout"] as const) {
+    for (const kind of ["anchor.pick", "anchor.locate", "anchor.layout", "anchor.comment"] as const) {
       const message = { artifacts: 1, kind };
       await deliver(other, message);
       await deliver(null, message);
@@ -115,7 +115,7 @@ describe("the bridge's sender check", () => {
     }
     iframe.contentWindow = null;
     await deliver(null, { artifacts: 1, kind: "anchor.layout" });
-    expect(received).toHaveLength(3);
+    expect(received).toHaveLength(4);
     expect(fetched).toEqual([]);
     expect(frame.sent).toEqual([]);
   });

@@ -76,7 +76,14 @@ export function CommentSheet({
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!needsName) field.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
   }, []);
+
+  const canPost = !busy.value && Boolean(body.value.trim()) && (!needsName || Boolean(name.value.trim()));
 
   async function submit() {
     busy.value = true;
@@ -119,18 +126,19 @@ export function CommentSheet({
         onInput={(e) => {
           body.value = e.currentTarget.value;
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canPost) {
+            e.preventDefault();
+            submit();
+          }
+        }}
       />
       {error.value && <p class="err">{error.value}</p>}
       <div class="actions">
         <button type="button" class="btn soft fit" onClick={onClose}>
           Cancel
         </button>
-        <button
-          type="button"
-          class="btn mark fit"
-          disabled={busy.value || !body.value.trim() || (needsName && !name.value.trim())}
-          onClick={submit}
-        >
+        <button type="button" class="btn mark fit" disabled={!canPost} onClick={submit}>
           Post
         </button>
       </div>
@@ -248,6 +256,17 @@ export function ThreadSheet({
             value={reply.value}
             onInput={(e) => {
               reply.value = e.currentTarget.value;
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                (e.metaKey || e.ctrlKey) &&
+                reply.value.trim() &&
+                (!needsName || name.value.trim())
+              ) {
+                e.preventDefault();
+                send();
+              }
             }}
           />
           {reply.value.trim() ? (

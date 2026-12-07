@@ -179,3 +179,33 @@ test("artifact navigation reaches the space and Home and keeps browser history",
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }).click();
   await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
 });
+
+test("desktop C shortcut starts commenting, Escape cancels, and Cmd/Ctrl+Enter posts", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop");
+  await page.goto(artifactPath);
+  const block = page.locator("[data-block]").first();
+  await expect(block).toBeVisible();
+
+  await page.keyboard.press("c");
+  await expect(page.getByText("Tap the paragraph your comment is about")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Tap the paragraph your comment is about")).toHaveCount(0);
+
+  await page.keyboard.press("c");
+  await block.click();
+  const sheet = page.getByRole("dialog", { name: "New comment" });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.keyboard.press("c");
+  await block.click();
+  const text = "Shortcut comment test";
+  await sheet.getByLabel("Comment").fill(text);
+  await page.keyboard.press("Control+Enter");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Comments" }).getByText(text)).toBeVisible();
+});

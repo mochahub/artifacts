@@ -87,6 +87,17 @@
     }
   });
 
+  const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.key !== "c" && event.key !== "C") return;
+    const target = event.target;
+    if (target?.isContentEditable || (target?.tagName && TYPING.has(target.tagName))) return;
+    event.preventDefault();
+    send("anchor.comment");
+  });
+
   let scheduled = false;
   function layout() {
     if (scheduled) return;

@@ -11,6 +11,7 @@ import { useEditing } from "../editing/entry.tsx";
 import { capitalize, plural } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
+import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
 import { firstChange, markChanges } from "./diff.ts";
@@ -115,6 +116,21 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
     },
     onRead() {
       attempt.value += 1;
+    },
+  });
+  useCommentShortcut({
+    enabled: canComment && !editing.editing && !draft.value,
+    active: picking.value,
+    onStart() {
+      if (selection.value) {
+        draft.value = selection.value.draft;
+        selection.value = null;
+      } else {
+        picking.value = true;
+      }
+    },
+    onCancel() {
+      picking.value = false;
     },
   });
   const where = (key: string) =>
