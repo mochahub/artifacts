@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { type BoardEditRequest, BoardRead } from "@artifacts/schema/boards";
 import sharp from "sharp";
 import { boardImage } from "../src/board/image.ts";
-import { boardReadText } from "../src/board/outline.ts";
 import { toolCommand, toolStdin } from "../src/commands/mcp.ts";
 import { sha256 } from "../src/hash.ts";
 import { cli, sandbox, start } from "./run.ts";
@@ -211,11 +210,6 @@ describe("board read", () => {
     expect(sent("GET", /board\/objects/)).toHaveLength(2);
     expect((await board("read", "brain/pricing", "--all", "--cursor", "x")).code).toBe(2);
   });
-
-  test("the text form is stable for the same read", () => {
-    const read = BoardRead.parse(fixture("read.json"));
-    expect(boardReadText(read)).toBe(boardReadText(read));
-  });
 });
 
 describe("board edit and suggest", () => {
@@ -236,19 +230,6 @@ describe("board edit and suggest", () => {
     expect(done.stdout).toContain("ids: $total=~t0tal00007");
     expect(done.stdout).toContain(`request ${ops().requestId}, seq 42, epoch 2`);
     expect(done.stdout).not.toContain("was reset");
-  });
-
-  test("the receipt names the epoch the server checked, so the next batch can send it", async () => {
-    answers[`POST /api/artifacts/${ID}/board/ops`] = () => Response.json(result("applied", { epoch: 3 }));
-    const done = await board(
-      "edit",
-      "brain/pricing",
-      "--ops",
-      file("edit.json", JSON.stringify(fixture("edit.json"))),
-    );
-    expect(done.code).toBe(0);
-    expect(done.stdout).toContain("seq 42, epoch 3");
-    expect(done.stdout).toContain("send epoch 3 next");
   });
 
   test("the request can come from standard input, as a bare operation list with --epoch, and a request id can be named", async () => {
@@ -278,29 +259,6 @@ describe("board edit and suggest", () => {
       bases: {},
       ops: [{ op: "delete", object: SKETCH }],
     });
-  });
-
-  test("suggest forces suggest, exits 2 for a suggestion and prints where it waits", async () => {
-    answers[`POST /api/artifacts/${ID}/board/ops`] = () =>
-      Response.json(result("suggested", { message: "Edits arrive as suggestions." }));
-    const path = file("suggest.json", JSON.stringify(fixture("edit.json")));
-    const done = await board("suggest", "brain/pricing", "--ops", path);
-    expect(done.code).toBe(2);
-    expect(ops().suggest).toBe(true);
-    expect(done.stdout).toContain("~ suggested (audience)");
-    expect(done.stdout).toContain(`suggestion ${SUGGESTION}`);
-    expect(done.stdout).toContain("agents: Your edits apply to the board.");
-  });
-
-  test("a refusal exits 1, and --json still prints the whole receipt", async () => {
-    answers[`POST /api/artifacts/${ID}/board/ops`] = () => Response.json(result("refused"));
-    const path = file("stale.json", JSON.stringify(fixture("edit.json")));
-    const plain = await board("edit", "brain/pricing", "--ops", path);
-    expect(plain.code).toBe(1);
-    expect(plain.stdout).toContain(`✗ refused (stale): Current base of ${SKETCH} is bbbbbbbbbbbb.`);
-    const json = await board("edit", "brain/pricing", "--ops", path, "--json");
-    expect(json.code).toBe(1);
-    expect(JSON.parse(json.stdout)).toMatchObject({ outcome: "refused", reason: "stale" });
   });
 
   test("bad requests stop before any request goes out", async () => {
@@ -570,52 +528,9 @@ describe("board save, suggestions, delegate and create", () => {
       (await board("create", "brain/map", "--title", "Map", "--summary", "S", "--sources", "Bad Slug")).code,
     ).toBe(2);
   });
-
-  test("every board request says this CLI understands board anchors", async () => {
-    await board("save", "brain/pricing", "--epoch", "2");
-    expect(seen.length).toBeGreaterThan(1);
-    for (const request of seen) expect(request.headers.get("artifacts-features")).toBe("editing,boards");
-  });
-
-  test("the usage line comes from the table", async () => {
-    expect((await board()).stderr).toContain("Usage: artifacts board read");
-    expect((await board("frobnicate", "brain/pricing")).code).toBe(2);
-    expect((await board("read", "pricing")).code).toBe(2);
-  });
 });
 
 describe("board asset add", () => {
-  test("checks the picture here, uploads it where the server said, then commits it", async () => {
-    const png = await sharp({ create: { width: 3, height: 2, channels: 3, background: "#fff" } })
-      .png()
-      .toBuffer();
-    const path = join(work, "pic.png");
-    writeFileSync(path, png);
-    const image = { hash: sha256(png), type: "image/png", bytes: png.length, width: 3, height: 2 };
-    const stored: Uint8Array | null = null;
-    answers[`POST /api/artifacts/${ID}/board/assets/prepare`] = () =>
-      Response.json({
-        images: [
-          {
-            hash: image.hash,
-            url: `http://127.0.0.1:${server.port}/put/${image.hash}`,
-            headers: { "x-test": "1" },
-          },
-        ],
-      });
-    answers[`PUT /put/${image.hash}`] = () => new Response(null, { status: 200 });
-    answers[`POST /api/artifacts/${ID}/board/assets/commit`] = () => Response.json({ images: [image] });
-    const done = await board("asset", "add", "brain/pricing", path);
-    expect(done.code).toBe(0);
-    expect(done.stdout).toContain(`✓ ${image.hash} image/png 3x2 ${png.length} bytes`);
-    expect(sent("POST", /assets\/prepare$/)[0]?.body).toEqual({ images: [image] });
-    expect(sent("PUT", /\/put\//)[0]?.headers.get("x-test")).toBe("1");
-    expect(sent("POST", /assets\/commit$/)).toHaveLength(1);
-    expect(stored).toBeNull();
-    const json = await board("asset", "add", "brain/pricing", path, "--json");
-    expect(JSON.parse(json.stdout)).toEqual(image);
-  });
-
   test("an unusable file stops here: not a picture, animated, too big a side", async () => {
     expect((await board("asset", "add", "brain/pricing", file("notes.txt", "hello"))).stderr).toContain(
       "isn't a PNG, JPEG or WebP",

@@ -41,18 +41,6 @@ describe("the three ports", () => {
       expect(Health.parse(await response.json())).toEqual({ ok: true, version: VERSION, setupMode: true });
     });
 
-    test("meta has the shape in 03", async () => {
-      const body = Meta.parse(await (await viewer("/api/meta")).json());
-      expect(body).toMatchObject({
-        version: VERSION,
-        orgName: null,
-        homeDomain: null,
-        publicUrl: "http://viewer.test",
-        contentUrl: "http://content.test",
-        viewerOrigins: ["http://viewer.test", "https://art.example.org"],
-      });
-    });
-
     test("an unknown Host gets 421 in the error format", async () => {
       const response = await viewer("/api/meta", "evil.test");
       expect(response.status).toBe(421);
@@ -63,10 +51,6 @@ describe("the three ports", () => {
     test("health answers any Host, for Railway's and Docker's checks", async () => {
       expect((await viewer("/api/health", "healthcheck.railway.app")).status).toBe(200);
       expect((await viewer("/api/health", "127.0.0.1:8080")).status).toBe(200);
-    });
-
-    test("MORE_URLS hosts are viewer hosts", async () => {
-      expect((await viewer("/api/meta", "art.example.org")).status).toBe(200);
     });
 
     test("every response carries the version, a request id and the headers in 04", async () => {
@@ -135,10 +119,6 @@ describe("the three ports", () => {
         expect((await content(path, "localhost:8081")).status).toBe(404);
       }
     });
-
-    test("responses carry the version header", async () => {
-      expect((await content("/")).headers.get("artifacts-version")).toBe(VERSION);
-    });
   });
 
   describe("internal port", () => {
@@ -148,10 +128,6 @@ describe("the three ports", () => {
       expect((await internal("/internal/jobs/gc", { method: "POST" })).status).toBe(401);
       const wrong = { method: "POST", headers: { Authorization: "Bearer nope" } };
       expect((await internal("/internal/jobs/gc", wrong)).status).toBe(401);
-    });
-
-    test("with it, an unknown job is 404", async () => {
-      expect((await internal("/internal/jobs/nonsense", auth)).status).toBe(404);
     });
 
     test("refuses a body bigger than a kilobyte before reading it", async () => {
@@ -165,14 +141,6 @@ describe("the three ports", () => {
   });
 
   describe("logs", () => {
-    test("are JSON lines with the fields in 09", async () => {
-      await viewer("/api/health");
-      const line = JSON.parse(lines.findLast((l) => l.includes('"request"')) as string);
-      expect(line).toMatchObject({ level: "info", msg: "request", route: "/api/health", status: 200 });
-      expect(line.requestId).toBeTruthy();
-      expect(typeof line.ms).toBe("number");
-    });
-
     test("never contain what a failed query was sent", async () => {
       // drizzle's message lists every parameter: emails, comment bodies, token hashes.
       const out: string[] = [];

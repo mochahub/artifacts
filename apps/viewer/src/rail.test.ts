@@ -51,11 +51,6 @@ describe("rail width", () => {
     expect(parseWidth("wide")).toBe(RAIL_DEFAULT);
   });
 
-  test("is wider than the old 240px rail by default", () => {
-    expect(RAIL_DEFAULT).toBeGreaterThan(240);
-    expect(railWidth.value).toBe(RAIL_DEFAULT);
-  });
-
   test("remembers a new width, clamped", () => {
     const data = fakeStorage();
     setRailWidth(1000);

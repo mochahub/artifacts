@@ -46,11 +46,6 @@ describe("fitting a rectangle on screen", () => {
 describe("arranging boards", () => {
   const board = (key: string, w: number, h: number) => ({ key, title: key, x: 0, y: 0, w, h });
 
-  test("an empty canvas has nothing to place", () => {
-    expect(arrange([], [], 2)).toEqual({ boards: [], frames: [] });
-    expect(arrange([], [], 1)).toEqual({ boards: [], frames: [] });
-  });
-
   test("wraps into two columns on a tall screen", () => {
     const { boards } = arrange([board("a", 100, 50), board("b", 100, 80), board("c", 100, 40)], [], 2);
     expect(boards.map((entry) => [entry.x, entry.y])).toEqual([

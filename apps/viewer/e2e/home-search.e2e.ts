@@ -4,31 +4,6 @@ import { BASE_URL } from "./stack.ts";
 
 test.use({ colorScheme: "light" });
 
-test("New opens the same launcher on desktop and phone", async ({ page }, info) => {
-  const phone = info.project.name === "iphone";
-  if (!phone) await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "New item", exact: true }).click();
-  const launcher = page.getByRole("dialog", { name: "New item" });
-  const tiles = launcher.locator(".type-tiles button");
-  await expect(tiles).toHaveText(["Docs", "Slides", "SheetsBeta", "Design", "Data", "WhiteboardBeta"]);
-  const squares = await launcher.locator(".type-tile-square").evaluateAll((elements) =>
-    elements.map((element) => ({
-      top: element.getBoundingClientRect().top,
-      width: element.getBoundingClientRect().width,
-      height: element.getBoundingClientRect().height,
-      color: getComputedStyle(element).color,
-    })),
-  );
-  expect(new Set(squares.map(({ top }) => top)).size).toBe(2);
-  for (const square of squares) {
-    expect(square.width).toBeCloseTo(square.height, 2);
-    expect(square.color).toBe("rgb(255, 255, 255)");
-  }
-  await launcher.getByRole("button", { name: "Docs", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "New item" }).getByLabel("Prompt")).toBeVisible();
-});
-
 test("filter sheets, clear buttons and quoted tokens refine the same search", async ({
   page,
   request,

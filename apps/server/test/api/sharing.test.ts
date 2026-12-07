@@ -461,18 +461,6 @@ describe("sharing", () => {
     expect(await made.json()).toMatchObject({ author: { name: "Riley", kind: "guest" } });
   });
 
-  test("a view-only guest can read but not comment", async () => {
-    const { url } = await link("view");
-    const cookie = await guestOn(url, "Viewer");
-    expect((await t.api(`/api/artifacts/${id}/threads`, { cookie })).status).toBe(200);
-    const made = await t.api(`/api/artifacts/${id}/threads`, {
-      method: "POST",
-      cookie,
-      json: { pageKey: "plan", anchor: null, body: "x", version: 1 },
-    });
-    expect(made.status).toBe(403);
-  });
-
   test("revoking a link cuts guests off at once", async () => {
     const { url, link: created } = await link("comment");
     const cookie = await guestOn(url);

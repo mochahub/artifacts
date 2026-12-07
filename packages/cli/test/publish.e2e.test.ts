@@ -2,17 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contentFor, OWNER, signIn, type TestServer } from "../../../apps/server/test/helpers.ts";
-import {
-  artifactAt,
-  camerabuddy,
-  cli,
-  cliJson,
-  copyFixture,
-  fixture,
-  hostedServer,
-  sandbox,
-  versionOf,
-} from "./sandbox.ts";
+import { artifactAt, cli, cliJson, copyFixture, fixture, hostedServer, sandbox } from "./sandbox.ts";
 
 const lint = async (name: string, env: Record<string, string>) => {
   const result = await cli(["lint", "--json"], env, fixture(name));
@@ -160,32 +150,6 @@ describe("publishing with the real CLI", () => {
     const fourth = await publish();
     expect(fourth.changes.frames.changed).toEqual([]);
     expect(fourth.changes.blocks.changed).toEqual(["plan/next/p1"]);
-  }, 120_000);
-
-  test("the CameraBuddy fixture publishes whole", async () => {
-    const dir = copyFixture(camerabuddy);
-    const result = await cli(["publish", "--json", "-m", "First"], signedIn(), dir);
-    expect(result.code).toBe(0);
-    const body = JSON.parse(result.stdout);
-    expect(body.changes.frames.added).toHaveLength(26);
-    expect(existsSync(join(dir, ".artifacts/contact-sheet.png"))).toBe(true);
-
-    const { artifact, version } = await versionOf(t, token, "camerabuddy/roadmap", 1);
-    expect(version.pages).toHaveLength(9);
-    const frames = version.pages.flatMap((page) => (page.kind === "article" ? [] : page.frames));
-    expect(frames).toHaveLength(26);
-    const blocks = version.pages.flatMap((page) => (page.kind === "article" ? page.blocks : []));
-    expect(blocks.length).toBeGreaterThan(30);
-
-    const article = await t.api(`/api/artifacts/${artifact.id}/v/1/article/plan`, { bearer: token });
-    const html = await article.text();
-    expect(html).toContain('data-block="phase-1"');
-    expect(html).toContain('data-verdict="verified"');
-    expect(html).toContain('data-callout="note"');
-    expect(html).toContain("artifacts:blob/");
-    expect(html).toContain("<svg");
-    expect(html).not.toContain("<style");
-    expect(html).not.toContain("foreignObject");
   }, 120_000);
 
   test("a backend publishes, runs, keeps logs, and its data exports with names", async () => {

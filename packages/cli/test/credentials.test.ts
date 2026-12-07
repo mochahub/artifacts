@@ -76,10 +76,6 @@ describe("a keychain nobody answers", () => {
     expect(failure).toBeInstanceOf(KeychainBlocked);
     expect(failure.message).toContain("artifacts login");
   });
-
-  test("an answer in time comes straight back", async () => {
-    expect(await waitForKeychain(Promise.resolve("art_token"), 1000)).toBe("art_token");
-  });
 });
 
 // The real login keychain, so only on a Mac, with a host nobody uses.

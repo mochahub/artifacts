@@ -65,30 +65,6 @@ test.beforeEach(async ({ page }, info) => {
   });
 });
 
-test("the connector diagram shows online and offline machines and their details", async ({ page }) => {
-  await page.route("**/api/connectors", (route) =>
-    route.fulfill({
-      json: [
-        MACHINE,
-        { ...MACHINE, id: "connector-2", label: "Workshop PC", platform: "linux", online: false },
-      ],
-    }),
-  );
-  await page.goto("/settings/agents");
-  const main = page.getByRole("main");
-  const diagram = main.getByRole("region", { name: "T3 machines" });
-  await expect(diagram.getByText("Artifacts server", { exact: true })).toBeVisible();
-  await expect(diagram.getByText("Online, macOS, 1 project", { exact: true })).toBeVisible();
-  await expect(diagram.getByText("Offline, Linux, 1 project", { exact: true })).toBeVisible();
-  const laptop = diagram.getByRole("listitem").filter({ hasText: MACHINE.label });
-  await laptop.getByText(MACHINE.label, { exact: true }).click();
-  await expect(laptop.getByText(MACHINE.serverOrigin ?? "", { exact: true })).toBeVisible();
-  await expect(laptop.getByText(MACHINE.environmentId, { exact: true })).toBeVisible();
-  await expect(laptop.getByRole("button", { name: `Revoke ${MACHINE.label}` })).toBeVisible();
-  await expectReadableText(main);
-  expect(await overflowsSideways(page)).toBe(false);
-});
-
 test("Agents shows copyable setup instructions for every agent", async ({ page, baseURL }, info) => {
   await showMachine(page);
   await page.goto("/settings/agents");

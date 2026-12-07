@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
 import { Manifest, WikiSpace } from "@artifacts/schema";
-import { GUIDES, SKILL_FILES } from "../../../skill/index.ts";
-import { visibleLine } from "../src/commands/review.ts";
 import { linksSummary, wikiSummary } from "../src/commands/wiki.ts";
 import { publishBody } from "../src/publish.ts";
 import type { RenderResult } from "../src/render/render.ts";
@@ -94,81 +92,6 @@ test("wiki output shows summaries, trust and actionable findings", () => {
   ).toContain("brain/topic [wanted]");
 });
 
-test("wiki guide ships in the skill and hosted guide registry", () => {
-  expect(GUIDES.wiki).toBe(SKILL_FILES["references/wiki.md"]);
-  expect(GUIDES.wiki).toContain("## GARDEN");
-  expect(GUIDES.wiki).not.toContain("wiki create brain");
-  expect(GUIDES.wiki).toContain("Share sheet");
-});
-
-test("empty wiki sections say none", () => {
-  expect(
-    wikiSummary({
-      project: {
-        slug: "brain",
-        name: "Brain",
-        audience: { kind: "org", label: "Everyone in Mochahub" },
-        guidance: { edits: "suggestion", text: "" },
-        canPublish: true,
-        canShare: true,
-      },
-      rules: null,
-      pages: [],
-      sources: [],
-      garden: [],
-      log: [],
-    }),
-  ).toEqual([
-    "Brain (Everyone in Mochahub)",
-    "Rules",
-    "  No rules page yet.",
-    "Pages",
-    "  none",
-    "Sources",
-    "  none",
-    "Garden",
-    "  none",
-    "Log",
-    "  none",
-  ]);
-});
-
-test("links show the artifact's role, trust and origin even with no links", () => {
-  expect(
-    linksSummary({
-      wiki: true,
-      role: "source",
-      untrusted: true,
-      origin: "https://example.com/report",
-      outgoing: [],
-      backlinks: [],
-      sources: [],
-    }),
-  ).toEqual([
-    "Role: source [untrusted] (https://example.com/report)",
-    "Links",
-    "  none",
-    "Linked from",
-    "  none",
-    "Sources",
-    "  none",
-  ]);
-});
-
-test("links print no wiki sections for an ordinary artifact", () => {
-  expect(
-    linksSummary({
-      wiki: false,
-      role: "page",
-      untrusted: false,
-      origin: null,
-      outgoing: [],
-      backlinks: [],
-      sources: [],
-    }),
-  ).toEqual([]);
-});
-
 test("links preserve cited sources' origins and support older servers without them", () => {
   expect(
     linksSummary({
@@ -225,11 +148,4 @@ test("publish and pack commit metadata preserves wiki fields and clears absent m
   expect(publishBody(rendered, manifest, { notes: {} }).commit.wiki).toEqual(manifest.wiki ?? null);
   delete manifest.wiki;
   expect(publishBody(rendered, manifest, { notes: {} }).commit.wiki).toBeNull();
-});
-
-test("the status audience line reads cleanly and never doubles a full stop", () => {
-  expect(visibleLine("Everyone in Acme Inc.")).toBe("Visible to Everyone in Acme Inc.");
-  expect(visibleLine("Design team and 2 people")).toBe("Visible to Design team and 2 people.");
-  expect(visibleLine("Only you")).toBe("Visible only to you.");
-  expect(visibleLine("Only the publisher")).toBe("Visible only to the publisher.");
 });

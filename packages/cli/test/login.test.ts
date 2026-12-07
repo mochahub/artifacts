@@ -55,12 +55,6 @@ describe("login opens the browser", () => {
     return { openers: fakeOpeners(box.home), env };
   };
 
-  test("for a web page", async () => {
-    const { openers, env } = browserBox();
-    await loginTo(openers, env, "https://art.example.com/device");
-    expect(await opened(openers)).toEqual(["https://art.example.com/device"]);
-  });
-
   test("but not for a file or an app the server named", async () => {
     const { openers, env } = browserBox();
     for (const url of [

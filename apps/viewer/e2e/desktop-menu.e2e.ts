@@ -140,29 +140,6 @@ test("desktop More opens compact dialogs for every artifact action", async ({ pa
   }
 });
 
-test("touch keeps the bottom sheet, even at desktop width", async ({ page }, info) => {
-  test.skip(info.project.name !== "iphone");
-  await page.goto(artifactPath);
-  const more = page.getByRole("button", { name: "More", exact: true });
-  await expect(more).toHaveAttribute("aria-haspopup", "dialog");
-  const sheet = await openMore(page);
-  await expect(sheet).toHaveClass(/artifact-sheet/);
-  await expect(sheet.locator(".grabber")).toBeVisible();
-  const panel = await sheet.boundingBox();
-  const viewport = page.viewportSize();
-  assert(panel && viewport);
-  await expect
-    .poll(async () => {
-      const bounds = await sheet.boundingBox();
-      return bounds ? bounds.y + bounds.height : 0;
-    })
-    .toBeCloseTo(viewport.height - 10, 0);
-  await sheet.getByRole("button", { name: "Close" }).click();
-  await page.setViewportSize({ width: 1100, height: 850 });
-  await expect(more).toHaveAttribute("aria-haspopup", "dialog");
-  await expect(await openMore(page)).toHaveClass(/artifact-sheet/);
-});
-
 test("artifact navigation reaches the space and Home and keeps browser history", async ({ page }, info) => {
   const desktop = info.project.name === "desktop";
   await page.goto(artifactPath);

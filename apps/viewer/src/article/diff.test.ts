@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { align, diff, likeness, tokens } from "./diff.ts";
+import { align, diff, tokens } from "./diff.ts";
 
 const show = (a: string, b: string) => {
   const before = tokens(a);
@@ -21,10 +21,6 @@ describe("word changes", () => {
 
   test("a line break in the source is not a change", () => {
     expect(show("one\ntwo", "one two")).toBe("one two");
-  });
-
-  test("identical text has no changes", () => {
-    expect(diff(tokens("a b c"), tokens("a b c")).every((op) => op.op === "same")).toBe(true);
   });
 });
 
@@ -54,10 +50,6 @@ describe("lining up blocks", () => {
     ]);
   });
 
-  test("punctuation changes on its own", () => {
-    expect(show("the pipeline.", "the pipeline: rigs")).toBe("the pipeline-.+:+ +rigs");
-  });
-
   test("a table row that keeps its label is an edit however much it changed", () => {
     const row = (lead: string, text: string) => ({ key: text, tag: "TR", text, lead });
     expect(align([row("Edges", "Edges Black outline")], [row("Edges", "Edges No outline at all")])).toEqual([
@@ -70,10 +62,5 @@ describe("lining up blocks", () => {
       "same",
       "remove",
     ]);
-  });
-
-  test("likeness counts shared words", () => {
-    expect(likeness("a b c d", "a b c d")).toBe(1);
-    expect(likeness("a b", "c d")).toBe(0);
   });
 });

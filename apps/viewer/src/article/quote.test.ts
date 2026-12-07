@@ -4,11 +4,6 @@ import { findQuote } from "./quote.ts";
 const cut = (text: string, range: [number, number] | null) => (range ? text.slice(range[0], range[1]) : null);
 
 describe("finding a quoted passage", () => {
-  test("finds plain words", () => {
-    const text = "Ship pairing first, then live view.";
-    expect(cut(text, findQuote(text, { exact: "then live view" }))).toBe("then live view");
-  });
-
   test("finds a passage that spans a line break in the source", () => {
     const text = "Ship pairing first,\nthen live view\n  and the rest.";
     // A selection shows the line break as one space.

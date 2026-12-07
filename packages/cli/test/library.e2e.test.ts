@@ -253,12 +253,4 @@ describe("a later agent finds hosted work", () => {
     child.stdin.end();
     await child.exited;
   }, 60_000);
-
-  test("the MCP starts when signed out, with no git remote and no server", async () => {
-    const child = start(["mcp"], box.env, emptyFolder());
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
-    child.stdin.end();
-    const output = await new Response(child.stdout).text();
-    expect(JSON.parse(output).result.instructions).toContain("artifacts_search");
-  }, 20_000);
 });

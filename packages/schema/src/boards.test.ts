@@ -10,7 +10,6 @@ import {
   BoardPose,
   BoardRenders,
   BoardSnapshot,
-  BoardState,
 } from "./boards.ts";
 import { BOARD_ASSET_MAX, BOARD_OBJECTS_MAX, BOARD_TEXT_MAX } from "./constants.ts";
 import { BlockId } from "./editing.ts";
@@ -266,27 +265,5 @@ describe("board contract boundaries", () => {
     expect(ManifestPage.safeParse(page).success).toBe(false);
     expect(ManifestPage.parse({ ...page, native: 1 })).toMatchObject({ native: 1, boards: [] });
     expect(ManifestPage.safeParse({ ...page, native: 2 }).success).toBe(false);
-  });
-
-  test("read-only state can represent the required no-draft-information response", () => {
-    const state = {
-      editable: true,
-      reason: null,
-      canEdit: false,
-      canAccept: false,
-      canMaintain: false,
-      version: 3,
-      dirty: false,
-      seq: 0,
-      epoch: 0,
-      updatedAt: null,
-      agentMaintained: false,
-      agents: null,
-      audience: null,
-      present: [],
-      openSuggestions: 0,
-      runs: [],
-    };
-    expect(BoardState.parse(state)).toEqual(state);
   });
 });

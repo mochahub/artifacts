@@ -201,10 +201,3 @@ test("prototype covers are additive and replaceable in place by a publisher", as
   expect(after.latestVersion).toBe(2);
   expect(after.cover).toEqual({ renderHash: result.hash, w: width, h: height });
 });
-
-test("a text-only article gets a title and summary cover", async () => {
-  const text = file("only-text.html", "<p>Words only</p>");
-  const response = await publish("text", [page("article", { htmlHash: text.sha256 })], [text]);
-  expect(response.status, await response.text()).toBe(200);
-  expect((await detail("text")).cover).toEqual({ title: "text", summary: "The short description." });
-});

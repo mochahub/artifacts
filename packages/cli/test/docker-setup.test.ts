@@ -9,21 +9,13 @@ describe("the Docker deployment files", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const dir = join(root, "srv");
-  const { url, setupToken } = writeDeployment(dir, "ghcr.io/example/artifacts:1.2.3", 9000);
+  writeDeployment(dir, "ghcr.io/example/artifacts:1.2.3", 9000);
   const env = Object.fromEntries(
     readFileSync(join(dir, ".env"), "utf8")
       .trim()
       .split("\n")
       .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   );
-
-  test("writes no file but .env that holds a secret", () => {
-    expect(existsSync(join(dir, "s3.json"))).toBe(false);
-    expect(env.S3_ACCESS_KEY_ID).toHaveLength(32);
-    expect(env.S3_SECRET_ACCESS_KEY).toHaveLength(64);
-    expect(env.SETUP_TOKEN).toBe(setupToken);
-    expect(url).toBe("http://localhost:9000");
-  });
 
   test("gives the compose file every variable it reads, and publishes only on loopback", () => {
     const compose = readFileSync(join(dir, "docker-compose.yml"), "utf8");

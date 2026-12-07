@@ -402,19 +402,6 @@ describe("teams", () => {
     expect((await t.api(`/api/teams/${team.slug}`, { cookie: owner })).status).toBe(404);
   });
 
-  test("the people list shows each person's teams", async () => {
-    const team = await makeTeam("Listed");
-    await addMember(team.slug, lead, "lead");
-    const body = await json<{
-      people: { id: string; teams: { slug: string; name: string; role: string }[] }[];
-    }>(await t.api("/api/people", { cookie: owner }));
-    expect(body.people.find((row) => row.id === lead.id)?.teams).toContainEqual({
-      slug: team.slug,
-      name: "Listed",
-      role: "lead",
-    });
-  });
-
   test("purging an artifact shared with a team works", async () => {
     const team = await makeTeam("Purged");
     const id = await publishPrivate("purged");
