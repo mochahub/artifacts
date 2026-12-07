@@ -1,8 +1,8 @@
 name: CI dependencies
-description: Pinned Bun and lockfile-scoped package and browser caches
+description: Pinned Bun, packages, and cached browser downloads
 inputs:
   browsers:
-    description: Install WebKit and Chromium, including system libraries
+    description: Install WebKit and Chromium with the system libraries they need to launch
     default: "false"
 runs:
   using: composite
@@ -16,12 +16,11 @@ runs:
         key: bun-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version', 'bun.lock') }}
     - run: bun install --frozen-lockfile
       shell: bash
+    # Always restored: the tests' render helper downloads WebKit here even when nothing launches it.
     - uses: actions/cache@v4
-      if: inputs.browsers == 'true'
       with:
         path: ~/.cache/ms-playwright
         key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version', 'bun.lock') }}
-    # Always install system dependencies; they are outside the browser cache.
     - run: bunx playwright install --with-deps webkit chromium
       if: inputs.browsers == 'true'
       working-directory: apps/viewer

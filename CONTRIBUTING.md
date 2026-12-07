@@ -15,7 +15,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). To report
 ```sh
 bun install --frozen-lockfile
 bun run dev      # Postgres, SeaweedFS, the server (watching) and Vite on 5173
-bun run test     # unit, data-model, permission and API tests (needs Docker)
+bun run test     # unit, data-model, permission and API tests (needs Docker); --fast skips rendering
 bun run e2e      # Playwright in WebKit, at iPhone size and desktop (needs Docker)
 bun run lint     # Biome and the TypeScript build
 bun run format   # Biome, fixing what it can
@@ -172,8 +172,6 @@ The viewer's first route must stay at or under 80 KB of gzipped JavaScript (`bun
 
 [docs/implementation/README.md](docs/implementation/README.md) lists every guide, says which document wins when two disagree, and has a glossary. [progress.md](docs/implementation/progress.md) records decisions, known gaps and what hasn't been tested on real devices.
 
-CI runs static/build, unit/API (including route coverage), and three tagged desktop
-browser smoke flows independently. The complete browser/device suite remains
-available nightly and through the **Full browser matrix** Actions workflow.
-See [CI execution and performance](docs/ci-performance.md) for gate selection,
-cache scope, release safety, and measured versus estimated timing evidence.
+### CI
+
+Every push runs one job: lint, the migration check, the build, the size budget and `bun scripts/test.ts --fast`, which is every test except the ones that render in WebKit (the `RENDER` list in `scripts/test.ts`). A push to `main` also runs those (`--render`) and the three `@smoke` Playwright flows before Release can publish. The whole Playwright suite runs nightly, and by hand as the **Full browser matrix** workflow.
