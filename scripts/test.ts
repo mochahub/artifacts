@@ -32,11 +32,15 @@ const files =
 
 const compose = ["docker", "compose", "-f", "deploy/compose/docker-compose.test.yml"];
 
-// Recreated each run: every bucket a test makes takes SeaweedFS volumes, and they run out after about 14 runs.
-const up = Bun.spawnSync([...compose, "up", "-d", "--wait", "--force-recreate"], {
-  stdout: "ignore",
-  stderr: "inherit",
-});
+// Recreated each run: every bucket a test makes takes SeaweedFS volumes, and they run out after about 14 runs. CI
+// starts a fresh one itself, early, so it boots while the rest installs.
+const up = Bun.spawnSync(
+  [...compose, "up", "-d", "--wait", ...(process.env.CI ? [] : ["--force-recreate"])],
+  {
+    stdout: "ignore",
+    stderr: "inherit",
+  },
+);
 if (!up.success) process.exit(up.exitCode ?? 1);
 
 // Once, before the workers: the CLI tests share this folder, and they'd each try to install into it. Even `--fast`
@@ -46,9 +50,9 @@ ensureHelper({ say: console.log } as unknown as Parameters<typeof ensureHelper>[
 
 const hits = `${tmpdir()}/artifacts-route-hits-${process.pid}`;
 await Bun.write(hits, "");
-// Half the cores: Postgres, S3 and each file's own servers use the rest. The timings start the slowest files first;
-// refresh them with `bun run test --update-timings` after adding a slow file.
-const workers = Math.max(4, Math.floor(availableParallelism() / 2));
+// Three in four cores: Postgres, S3 and each file's own servers use the rest. The timings start the slowest files
+// first; refresh them with `bun run test --update-timings` after adding a slow file.
+const workers = Math.max(4, Math.floor((availableParallelism() * 3) / 4));
 const tests = Bun.spawnSync(
   [
     "bun",
