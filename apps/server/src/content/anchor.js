@@ -6,6 +6,7 @@
   const all = (s) => doc.querySelectorAll(s);
   const send = (kind, body) => parent.postMessage({ artifacts: 1, kind, ...body }, "*");
   const clamp = (n) => Math.min(1, Math.max(0, n));
+  const box = ({ left, top, width, height }) => ({ left, top, width, height });
   const scrolling = () => doc.scrollingElement ?? doc.documentElement;
 
   function cssPath(el) {
@@ -60,9 +61,7 @@
         const matches = all(anchor.path);
         if (matches.length === 1) el = matches[0];
       }
-      if (!el?.getClientRects().length) return null;
-      const { left, top, width, height } = el.getBoundingClientRect();
-      return { left, top, width, height };
+      return el?.getClientRects().length ? box(el.getBoundingClientRect()) : null;
     } catch {
       return null;
     }
@@ -108,15 +107,32 @@
     send("anchor.comment");
   });
 
+  // The selected text and its first and last lines, so the viewer can offer Comment beside them. Not
+  // while a mouse button is down: a selection still being dragged out isn't finished.
   let scheduled = false;
+  let down = 0;
   function layout() {
     if (scheduled) return;
     scheduled = true;
     window.requestAnimationFrame(() => {
       scheduled = false;
       send("anchor.layout");
+      const s = window.getSelection();
+      const exact = !down && s?.rangeCount ? s.toString().trim().slice(0, 500) : "";
+      const r = exact && s.getRangeAt(0).getClientRects();
+      send("anchor.select", r?.length ? { first: box(r[0]), last: box(r[r.length - 1]), exact } : {});
     });
   }
+  window.addEventListener("mousedown", () => (down = 1), true);
+  window.addEventListener(
+    "mouseup",
+    () => {
+      down = 0;
+      layout();
+    },
+    true,
+  );
+  doc.addEventListener("selectionchange", layout);
   window.addEventListener("scroll", layout, { capture: true, passive: true });
   window.addEventListener("resize", layout);
   new ResizeObserver(layout).observe(doc.documentElement);

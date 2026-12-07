@@ -201,3 +201,18 @@
     animation: rise 320ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 }
+
+/* Comment, beside selected text, on articles and free-form pages (review/selection-button.tsx). */
+.selbtn {
+  position: fixed;
+  z-index: 46;
+  width: auto;
+  min-height: 44px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .selbtn {
+    animation: fade 140ms ease-out;
+  }
+}

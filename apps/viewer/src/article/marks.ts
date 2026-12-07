@@ -1,4 +1,5 @@
 import type { Thread } from "@artifacts/schema";
+import { rangeLines } from "../review/selection.ts";
 import { GONE } from "./diff.ts";
 import { findQuote, type Quote } from "./quote.ts";
 
@@ -107,7 +108,8 @@ export function quoteFromSelection(root: HTMLElement) {
         prefix: words(before).slice(-CONTEXT),
         suffix: words(after).slice(0, CONTEXT),
       },
-      rect: part.getBoundingClientRect(),
+      // The selected lines, for the Comment button: the whole box when none has a size of its own.
+      lines: rangeLines(part) ?? { first: part.getBoundingClientRect(), last: part.getBoundingClientRect() },
     };
   }
   return null;

@@ -54,10 +54,12 @@
   - Pick it from `data-anchor`, else from a short CSS path, plus `x`/`y` inside the element and `scroll`.
   - It answers `anchor.locate` for a list of anchors with their viewport rectangles, or null.
   - It sends `anchor.layout` when the page scrolls or resizes.
+  - It sends `anchor.select` with the selected text and its first and last lines when the selection changes or the page scrolls, and an empty one when nothing is selected. It doesn't report a selection while a mouse button is down, because a drag isn't finished yet.
 - **Trust:** messages are checked by `event.source`, as in 08. The script never reads cookies and never posts outside its frame.
 - **In the viewer:**
   - The corner sheet gets **Comment**, which puts the page in pin mode. One tap places a draft pin and opens the usual comment sheet.
   - Pins sit over the iframe at the rectangles `anchor.locate` returns.
+  - Selected text gets a **Comment** button, as on articles. With a mouse it sits above the first selected line. On a touch screen it sits below the selection, because the system menu opens above it. Clicking it, or pressing `C`, picks a `dom` anchor at the first line and quotes the text.
   - An anchor the page can't find falls back to `scroll` with an "Moved" label.
 - Type guides tell agents to give stable elements a `data-anchor` id.
 

@@ -1,11 +1,40 @@
 import { Anchor, type Thread } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import type { Line, Lines } from "../review/selection.ts";
 import type { AnchorMessage } from "./bridge.ts";
 import type { DomAnchor, Placement, Point } from "./pins.tsx";
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const replyTimeout = 750;
+
+/** Text selected in the frame: its lines in the window, and the point in the frame to anchor it to. */
+export type FrameSelection = Lines & { at: Point; exact: string };
+
+const isLine = (value: unknown): value is Line => {
+  const line = value as Partial<Line> | null;
+  return !!line && finite(line.left) && finite(line.top) && finite(line.width) && finite(line.height);
+};
+
+/** Reads `anchor.select`. `offset` is where the frame sits in the window. */
+export function frameSelection(
+  { first, last, exact }: AnchorMessage,
+  offset: { left: number; top: number },
+): FrameSelection | null {
+  if (!isLine(first) || !isLine(last) || typeof exact !== "string" || !exact.trim()) return null;
+  const place = ({ left, top, width, height }: Line) => ({
+    left: left + offset.left,
+    top: top + offset.top,
+    width,
+    height,
+  });
+  return {
+    first: place(first),
+    last: place(last),
+    exact: exact.slice(0, 500),
+    at: { x: first.left + first.width / 2, y: first.top + first.height / 2 },
+  };
+}
 
 export function usePrototypeAnchors(
   threads: { id: Thread["id"]; anchor: DomAnchor }[],
@@ -14,9 +43,10 @@ export function usePrototypeAnchors(
   const frame = useRef<HTMLIFrameElement | null>(null);
   const request = useRef(0);
   const pending = useRef<{ id: number; threads: typeof threads; probe: boolean } | null>(null);
-  const pick = useRef<{ id: number; point: Point; timer: number } | null>(null);
+  const pick = useRef<{ id: number; point: Point; timer: number; exact?: string } | null>(null);
   const available = useSignal(false);
   const picking = useSignal(false);
+  const selected = useSignal<FrameSelection | null>(null);
   const positions = useSignal(new Map<string, Placement>());
 
   function locate() {
@@ -44,8 +74,30 @@ export function usePrototypeAnchors(
 
   function finish(anchor: DomAnchor | null) {
     const point = pick.current?.point;
+    const exact = pick.current?.exact;
     cancel();
-    onPick(anchor, point);
+    // The frame quotes what is selected when it answers; this is what was selected when Comment showed.
+    onPick(
+      anchor && exact && !anchor.quote ? { ...anchor, quote: { exact, prefix: "", suffix: "" } } : anchor,
+      point,
+    );
+  }
+
+  function ask(point: Point, exact?: string) {
+    const target = frame.current?.contentWindow;
+    if (!target || pick.current) return;
+    const id = ++request.current;
+    pick.current = {
+      id,
+      point,
+      exact,
+      timer: window.setTimeout(() => {
+        available.value = false;
+        positions.value = new Map();
+        finish(null);
+      }, replyTimeout),
+    };
+    target.postMessage({ artifacts: 1, kind: "anchor.pick", id, at: point }, "*");
   }
 
   useEffect(() => {
@@ -64,34 +116,37 @@ export function usePrototypeAnchors(
   return {
     picking: picking.value,
     positions: positions.value,
+    /** Text selected in the frame, once the mouse is up. */
+    selected: selected.value,
     cancel,
     start() {
       if (available.value) picking.value = true;
       else onPick(null);
     },
     at(point: Point) {
-      const target = frame.current?.contentWindow;
-      if (!picking.value || !target || pick.current) return;
-      const id = ++request.current;
-      pick.current = {
-        id,
-        point,
-        timer: window.setTimeout(() => {
-          available.value = false;
-          positions.value = new Map();
-          finish(null);
-        }, replyTimeout),
-      };
-      target.postMessage({ artifacts: 1, kind: "anchor.pick", id, at: point }, "*");
+      if (picking.value) ask(point);
+    },
+    /** Comment on the selected text: anchored where it starts, quoting it. */
+    commentOnSelection() {
+      const current = selected.value;
+      if (!current) return;
+      selected.value = null;
+      picking.value = false;
+      ask(current.at, current.exact);
     },
     onFrameLoad(iframe: HTMLIFrameElement) {
       frame.current = iframe;
       available.value = false;
+      selected.value = null;
       positions.value = new Map();
       if (picking.value) finish(null);
       locate();
     },
     onAnchor(data: AnchorMessage) {
+      if (data.kind === "anchor.select") {
+        selected.value = frameSelection(data, frame.current?.getBoundingClientRect() ?? { left: 0, top: 0 });
+        return;
+      }
       if (data.kind === "anchor.layout") locate();
       if (data.kind === "anchor.pick" && pick.current && data.id === pick.current.id) {
         const result = Anchor.safeParse(data.anchor);
