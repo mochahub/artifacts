@@ -46,10 +46,19 @@ ensureHelper({ say: console.log } as unknown as Parameters<typeof ensureHelper>[
 
 const hits = `${tmpdir()}/artifacts-route-hits-${process.pid}`;
 await Bun.write(hits, "");
-// Half the cores: Postgres, S3 and each file's own servers use the rest.
+// Half the cores: Postgres, S3 and each file's own servers use the rest. The timings start the slowest files first;
+// refresh them with `bun run test --update-timings` after adding a slow file.
 const workers = Math.max(4, Math.floor(availableParallelism() / 2));
 const tests = Bun.spawnSync(
-  ["bun", "test", `--parallel=${workers}`, "--timeout=30000", ...files, ...filters],
+  [
+    "bun",
+    "test",
+    `--parallel=${workers}`,
+    "--timings=.bun-test-timings.json",
+    "--timeout=30000",
+    ...files,
+    ...filters,
+  ],
   {
     stdout: "inherit",
     stderr: "inherit",
