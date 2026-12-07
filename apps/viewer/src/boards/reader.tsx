@@ -13,6 +13,7 @@ import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
+import { pinned } from "../review/pinned.ts";
 import type { Draft } from "../review/sheets.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
@@ -271,7 +272,7 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
 
   // Pins follow their object: placed from its pose in this checkpoint, never from a picture.
   const pins: Pin[] = all.flatMap((thread) => {
-    const point = threadPoint(scene, thread);
+    const point = pinned(thread, openId.value) ? threadPoint(scene, thread) : null;
     if (!point) return [];
     const { object, at, u, v } = point;
     return [
