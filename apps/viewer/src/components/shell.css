@@ -308,9 +308,6 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-.artifact-sheet [aria-current="page"] {
-  background: var(--soft);
-}
 
 .tabbar {
   background: var(--bg);

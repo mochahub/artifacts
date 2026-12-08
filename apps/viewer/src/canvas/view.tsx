@@ -4,6 +4,7 @@ import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
+import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { LiveFrame, SavedNotice } from "../live/frame.tsx";
@@ -265,43 +266,52 @@ function FrameCanvas({
         </div>
       )}
       {!draft.value && !commenting.value && (
-        <CornerButton
-          title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
-          open={openCount}
-          onClick={(anchor) =>
-            onPages(anchor, {
-              tools: [
-                {
-                  label: "Frames",
-                  Icon: Images,
-                  count: page.frames.length,
-                  onClick() {
-                    framesOpen.value = true;
+        <>
+          <ArtifactPages
+            artifact={artifact}
+            current={page.key}
+            variant="float"
+            onCanvas
+            hasActions={Boolean(trying.value || editKey)}
+          />
+          <CornerButton
+            title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
+            open={openCount}
+            onClick={(anchor) =>
+              onPages(anchor, {
+                tools: [
+                  {
+                    label: "Frames",
+                    Icon: Images,
+                    count: page.frames.length,
+                    onClick() {
+                      framesOpen.value = true;
+                    },
                   },
-                },
-                ...(frame?.live && !trying.value
-                  ? [
-                      {
-                        label: "Try it",
-                        Icon: Play,
-                        onClick: () => {
-                          trying.value = frame;
+                  ...(frame?.live && !trying.value
+                    ? [
+                        {
+                          label: "Try it",
+                          Icon: Play,
+                          onClick: () => {
+                            trying.value = frame;
+                          },
                         },
-                      },
-                    ]
-                  : []),
-              ],
-              onComment: canComment
-                ? () => {
-                    commenting.value = true;
-                  }
-                : undefined,
-              onComments: () => {
-                listOpen.value = true;
-              },
-            })
-          }
-        />
+                      ]
+                    : []),
+                ],
+                onComment: canComment
+                  ? () => {
+                      commenting.value = true;
+                    }
+                  : undefined,
+                onComments: () => {
+                  listOpen.value = true;
+                },
+              })
+            }
+          />
+        </>
       )}
       {trying.value && (
         <TryIt artifact={artifact} frame={trying.value} version={version} engine={engine.current} />

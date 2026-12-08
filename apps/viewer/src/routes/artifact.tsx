@@ -14,8 +14,8 @@ import { useTitle } from "../title.ts";
 
 /**
  * An artifact's own address. Like any web page it opens straight onto the work: its first changed page,
- * or its first page, with the other pages, share, decide and versions in the corner sheet. Only an
- * artifact still being made has a screen of its own here.
+ * or its first page, with other pages shown in the content area and share, decide and versions in the
+ * corner sheet. Only an artifact still being made has a screen of its own here.
  */
 export function ArtifactPage() {
   const { params } = useRoute();

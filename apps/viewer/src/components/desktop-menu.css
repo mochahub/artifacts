@@ -134,14 +134,6 @@
   color: var(--tx);
   font-size: inherit;
 }
-.desktop-menu .li > .kind {
-  display: contents;
-}
-.desktop-menu .kind svg {
-  width: 16px;
-  height: 16px;
-  color: var(--tx2);
-}
 .desktop-menu .menu-kbd {
   flex: none;
   min-width: 20px;

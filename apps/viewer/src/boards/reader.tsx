@@ -9,6 +9,7 @@ import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
+import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
@@ -405,40 +406,49 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
         has everything on this board.
       </p>
       {!draft.value && !commenting.value && (
-        <CornerButton
-          title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
-          open={review.openCount}
-          onClick={(anchor) =>
-            onPages(anchor, {
-              tools: [
-                { label: "Fit", Icon: Maximize, onClick: () => engine.current?.fitAll(true) },
-                {
-                  label: "Objects",
-                  Icon: List,
-                  onClick: () => {
-                    outline.value = true;
+        <>
+          <ArtifactPages
+            artifact={artifact}
+            current={page.key}
+            variant="float"
+            onCanvas
+            hasActions={canEdit || canAsk}
+          />
+          <CornerButton
+            title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
+            open={review.openCount}
+            onClick={(anchor) =>
+              onPages(anchor, {
+                tools: [
+                  { label: "Fit", Icon: Maximize, onClick: () => engine.current?.fitAll(true) },
+                  {
+                    label: "Objects",
+                    Icon: List,
+                    onClick: () => {
+                      outline.value = true;
+                    },
                   },
-                },
-                {
-                  label: "Show who made each object",
-                  Icon: Eye,
-                  pressed: eye.value,
-                  onClick: () => {
-                    eye.value = !eye.value;
+                  {
+                    label: "Show who made each object",
+                    Icon: Eye,
+                    pressed: eye.value,
+                    onClick: () => {
+                      eye.value = !eye.value;
+                    },
                   },
+                ],
+                onComment: canComment
+                  ? () => {
+                      commenting.value = true;
+                    }
+                  : undefined,
+                onComments: () => {
+                  listOpen.value = true;
                 },
-              ],
-              onComment: canComment
-                ? () => {
-                    commenting.value = true;
-                  }
-                : undefined,
-              onComments: () => {
-                listOpen.value = true;
-              },
-            })
-          }
-        />
+              })
+            }
+          />
+        </>
       )}
       {canAsk && (
         <div class="board-line" role="note">

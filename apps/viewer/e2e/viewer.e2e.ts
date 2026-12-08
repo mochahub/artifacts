@@ -122,21 +122,29 @@ test("the artifact shows what changed, with the page switcher and version histor
   await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(1);
   await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");
 
-  const menu = await openMore(page);
-  await expect(moreItem(menu, "Camera Buddy")).toHaveAttribute("href", "/camerabuddy");
-  const plan = moreItem(menu, "Plan Changed");
+  const pagesNav = page.getByRole("navigation", { name: "Pages", exact: true });
+  const plan = pagesNav.getByRole("link", { name: "Plan Changed", exact: true });
   await expect(plan).toBeVisible();
   await expect(plan).toHaveAttribute("aria-current", "page");
+  await expect(pagesNav.getByText("Research", { exact: true })).toBeVisible();
+  await expect(pagesNav.getByRole("link", { name: /Mocks/ })).toBeVisible();
+
+  const menu = await openMore(page);
+  await expect(moreItem(menu, "Camera Buddy")).toHaveAttribute("href", "/camerabuddy");
+  await expect(moreItem(menu, "Plan Changed")).toHaveCount(0);
+  await expect(moreItem(menu, /Mocks/)).toHaveCount(0);
   await expect(moreItem(menu, "Approve or request changes")).toBeVisible();
-  await expect(menu.getByText("Research")).toBeVisible();
   await shot(page, "01-5-switcher", desktop);
   await moreItem(menu, "Version history").click();
   await expect(page.getByRole("dialog", { name: "Version history" }).getByText("v1")).toBeVisible();
   await shot(page, "01-6-versions", desktop);
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(moreSurface(page)).toHaveCount(0);
 
-  await moreItem(moreSurface(page), /Mocks/).click();
+  await pagesNav.getByRole("link", { name: /Mocks/ }).click();
   await expect(page).toHaveURL(/\/roadmap\/mocks$/);
+  await expect(pagesNav.getByRole("link", { name: /Mocks/ })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("img")).toHaveCount(26);
   await expect
     .poll(() =>

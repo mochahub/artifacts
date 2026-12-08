@@ -1,18 +1,6 @@
 import type { Artifact } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import {
-  Check,
-  Ellipsis,
-  FileText,
-  Folder,
-  History,
-  Images,
-  Info,
-  MessageCircle,
-  Scale,
-  Share,
-  User,
-} from "lucide-preact";
+import { Ellipsis, Folder, History, Info, MessageCircle, Scale, Share, User } from "lucide-preact";
 import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
@@ -29,7 +17,7 @@ import { VersionSheet } from "./version-sheet.tsx";
 
 type Open = "menu" | "share" | "decide" | "versions" | "more" | "details";
 
-/** The artifact's page switcher, actions and routing, opened from the viewer corner. */
+/** The artifact's actions and routing, opened from the viewer corner. */
 export function ArtifactSheet({
   anchor,
   artifact,
@@ -84,53 +72,9 @@ export function ArtifactSheet({
       />
     );
 
-  const groups = new Map<string | null, Artifact["pages"]>();
-  for (const page of artifact.pages) groups.set(page.group, [...(groups.get(page.group) ?? []), page]);
   const content = (
     <>
       <ArchivedBanner menu={desktop} artifact={artifact} onChanged={onChanged} />
-      {artifact.pages.length > 1 &&
-        [...groups.entries()].map(([group, pages]) => (
-          <>
-            {group && (
-              <span class="gh split">
-                <span>{group}</span>
-                {!desktop && <span>{pages.length}</span>}
-              </span>
-            )}
-            <div
-              class="group"
-              {...(desktop ? { role: "group" as const, "aria-label": group ?? "Pages" } : undefined)}
-              key={group}
-            >
-              {pages.map((page, index) => (
-                <a
-                  class="li"
-                  href={artifactHref(artifact, page.key)}
-                  {...(desktop
-                    ? { role: "menuitemradio" as const, tabIndex: -1, "aria-checked": page.key === current }
-                    : undefined)}
-                  aria-current={page.key === current ? "page" : undefined}
-                  onClick={onClose}
-                  key={page.key}
-                >
-                  {desktop && page.key === current ? (
-                    <Check />
-                  ) : group && !desktop ? (
-                    <span class="fn num">{String(index + 1).padStart(2, "0")}</span>
-                  ) : (
-                    <span class="kind">{page.kind === "article" ? <FileText /> : <Images />}</span>
-                  )}
-                  <div class="grow">
-                    <div class="tt">{page.title ?? page.key}</div>
-                  </div>
-                  {page.changed && <span class="dot" title="Changed" />}
-                  {page.open > 0 && <b class="count">{page.open}</b>}
-                </a>
-              ))}
-            </div>
-          </>
-        ))}
       <DeliveryRows menu={desktop} artifact={artifact} />
       {artifact.decision && (
         <div class="status-note">
