@@ -1,0 +1,269 @@
+.artifact-pages {
+  z-index: 37;
+  font: 500 13.5px / 1 var(--ui);
+  letter-spacing: -0.006em;
+  color: var(--tx2);
+  overflow: hidden;
+}
+
+.artifact-pages-list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.artifact-pages-list::-webkit-scrollbar {
+  display: none;
+}
+
+.artifact-pages-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.artifact-pages-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--sep);
+}
+
+.artifact-pages-label {
+  flex: none;
+  padding: 0 6px 0 4px;
+  font: 600 11px / 1 var(--ui);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--tx3);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.artifact-page {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.artifact-page-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  opacity: 0.72;
+}
+
+.artifact-page-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.artifact-page[aria-current="page"] .artifact-page-icon {
+  opacity: 1;
+}
+
+.artifact-page .dot {
+  width: 7px;
+  height: 7px;
+}
+
+.artifact-page .count {
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+@supports (text-box: trim-both cap alphabetic) {
+  .artifact-page .count {
+    padding-block: calc((18px - 1cap) / 2);
+  }
+}
+
+.artifact-page:focus {
+  outline: none;
+}
+
+/* Sticky tab bar directly under ArtifactNav on reading pages. */
+.artifact-pages--bar {
+  position: sticky;
+  top: calc(env(safe-area-inset-top) + 48px);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--sep);
+}
+
+.artifact-pages--bar .artifact-pages-list {
+  padding: 0 calc(env(safe-area-inset-right) + 16px) 0 calc(env(safe-area-inset-left) + 12px);
+}
+
+@media (min-width: 900px) {
+  .artifact-pages--bar .artifact-pages-list {
+    padding-inline: calc(env(safe-area-inset-left) + 20px) calc(env(safe-area-inset-right) + 20px);
+  }
+}
+
+.artifact-pages--bar .artifact-page {
+  height: 40px;
+  padding: 0 10px;
+}
+
+.artifact-pages--bar .artifact-page::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
+  border-radius: 7px;
+  background: transparent;
+  transition: background-color 120ms ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .artifact-pages--bar .artifact-page:hover {
+    color: var(--tx);
+  }
+  .artifact-pages--bar .artifact-page:hover::before {
+    background: var(--hover);
+  }
+}
+
+.artifact-pages--bar .artifact-page:active {
+  color: var(--tx);
+}
+
+.artifact-pages--bar .artifact-page:active::before {
+  background: var(--press);
+}
+
+.artifact-pages--bar .artifact-page[aria-current="page"] {
+  color: var(--tx);
+  font-weight: 600;
+}
+
+.artifact-pages--bar .artifact-page[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--tx);
+}
+
+.artifact-pages--bar .artifact-page:focus-visible {
+  outline: 2px solid var(--tx);
+  outline-offset: -3px;
+  border-radius: 7px;
+}
+
+@media (pointer: coarse) {
+  .artifact-pages--bar .artifact-page {
+    height: 44px;
+    padding: 0 12px;
+  }
+}
+
+.artifact-nav--bar + .reader .artifact-pages--bar + .article {
+  padding-top: 20px;
+}
+
+.artifact-pages--bar + .article [data-block] {
+  scroll-margin-top: 120px;
+}
+
+/* Frosted floating bar at the bottom of full-bleed surfaces (canvas, gallery, prototypes),
+   matching .artifact-nav--float and .corner. Follows the theme on prototypes; dark on .on-canvas. */
+.artifact-pages--float {
+  position: fixed;
+  z-index: 38;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  left: calc(env(safe-area-inset-left) + 14px);
+  right: calc(env(safe-area-inset-right) + 70px + var(--right-panel, 0px));
+  width: fit-content;
+  max-width: calc(
+    100vw -
+    env(safe-area-inset-left) -
+    env(safe-area-inset-right) -
+    84px -
+    var(--right-panel, 0px)
+  );
+  margin-inline: auto;
+  padding: 4px;
+  border-radius: 99px;
+  border: 0.5px solid var(--float-line);
+  background: color-mix(in srgb, var(--float) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  color: color-mix(in srgb, var(--float-tx) 76%, transparent);
+  box-shadow: 0 6px 20px var(--float-shade);
+}
+
+.artifact-pages--float.artifact-pages--has-actions {
+  right: calc(env(safe-area-inset-right) + 172px + var(--right-panel, 0px));
+  max-width: calc(
+    100vw -
+    env(safe-area-inset-left) -
+    env(safe-area-inset-right) -
+    186px -
+    var(--right-panel, 0px)
+  );
+}
+
+.artifact-pages--float .artifact-pages-list {
+  border-radius: 99px;
+}
+
+.artifact-pages--float .artifact-pages-sep {
+  background: var(--float-line);
+}
+
+.artifact-pages--float .artifact-pages-label {
+  color: color-mix(in srgb, var(--float-tx) 48%, transparent);
+}
+
+.artifact-pages--float .artifact-page {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 99px;
+}
+
+@media (hover: hover) {
+  .artifact-pages--float .artifact-page:hover {
+    background: var(--float-hover);
+    color: var(--float-tx);
+  }
+}
+
+.artifact-pages--float .artifact-page:active {
+  background: var(--float-press);
+  color: var(--float-tx);
+}
+
+.artifact-pages--float .artifact-page[aria-current="page"] {
+  background: var(--float-press);
+  color: var(--float-tx);
+  font-weight: 600;
+}
+
+.artifact-pages--float .artifact-page:focus-visible {
+  outline: 2px solid var(--float-focus);
+  outline-offset: -2px;
+}

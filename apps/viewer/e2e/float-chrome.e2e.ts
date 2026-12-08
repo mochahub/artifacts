@@ -28,6 +28,7 @@ test("floating chrome follows the theme over a free-form page and stays dark on 
   const slug = `float-${info.project.name}`;
   publishFixture("micro-app-poll", slug, token());
   const capsule = page.locator(".artifact-nav--float");
+  const pagesBar = page.locator(".artifact-pages--float");
   const corner = page.locator("button.corner");
 
   // A free-form page in Light, even with a dark system: light chrome.
@@ -35,26 +36,33 @@ test("floating chrome follows the theme over a free-form page and stays dark on 
   await page.goto(`/demo/${slug}/poll`);
   await pickTheme(page, "Light");
   await expect(capsule).toBeVisible();
+  await expect(pagesBar).toBeVisible();
   await expect.poll(() => brightness(capsule)).toBeGreaterThan(0.8);
+  await expect.poll(() => brightness(pagesBar)).toBeGreaterThan(0.8);
   await expect.poll(() => brightness(corner)).toBeGreaterThan(0.8);
 
   // Dark: dark chrome, even with a light system.
   await page.emulateMedia({ colorScheme: "light" });
   await pickTheme(page, "Dark");
   await expect.poll(() => brightness(capsule)).toBeLessThan(0.2);
+  await expect.poll(() => brightness(pagesBar)).toBeLessThan(0.2);
   await expect.poll(() => brightness(corner)).toBeLessThan(0.2);
 
   // Automatic follows the system.
   await pickTheme(page, "Automatic");
   await expect.poll(() => brightness(capsule)).toBeGreaterThan(0.8);
+  await expect.poll(() => brightness(pagesBar)).toBeGreaterThan(0.8);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => brightness(capsule)).toBeLessThan(0.2);
+  await expect.poll(() => brightness(pagesBar)).toBeLessThan(0.2);
 
   // A canvas stays dark in Light, and so does what floats on it.
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/camerabuddy/roadmap/mocks");
   await pickTheme(page, "Light");
   await expect(capsule).toBeVisible();
+  await expect(pagesBar).toBeVisible();
   await expect.poll(() => brightness(capsule)).toBeLessThan(0.2);
+  await expect.poll(() => brightness(pagesBar)).toBeLessThan(0.2);
   await expect.poll(() => brightness(corner)).toBeLessThan(0.2);
 });

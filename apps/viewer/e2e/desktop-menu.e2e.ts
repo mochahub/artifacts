@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { DeliveryState } from "@artifacts/schema";
 import { expect, type Page, test } from "@playwright/test";
-import { moreItem, openMore } from "./helpers.ts";
+import { moreItem, openMore, overflowsSideways, token } from "./helpers.ts";
+import { publishFixture } from "./seed.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -20,9 +21,8 @@ test("desktop More is anchored, keyboard navigable and dismissible", async ({ pa
   await more.focus();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "Camera Buddy roadmap" });
-  const pages = menu.getByRole("menuitemradio");
-  await expect(pages.first()).toBeFocused();
-  await expect(pages.first()).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
+  await expect(moreItem(menu, "Contents")).toBeFocused();
   const trigger = await more.boundingBox();
   const panel = await menu.boundingBox();
   assert(trigger && panel);
@@ -34,9 +34,9 @@ test("desktop More is anchored, keyboard navigable and dismissible", async ({ pa
   expect(panel.x + panel.width).toBeCloseTo(trigger.x + trigger.width, 0);
 
   await page.keyboard.press("ArrowDown");
-  await expect(pages.nth(1)).toBeFocused();
+  await expect(moreItem(menu, "Show changes")).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(pages.first()).toBeFocused();
+  await expect(moreItem(menu, "Contents")).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(moreItem(menu, "Archive or delete")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -49,11 +49,11 @@ test("desktop More is anchored, keyboard navigable and dismissible", async ({ pa
   await expect(menu).toHaveCount(0);
 
   await more.click();
-  const destination = await pages.nth(1).getAttribute("href");
-  assert(destination);
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await expect(moreItem(menu, "Camera Buddy")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(destination);
+  await expect(page).toHaveURL(/\/camerabuddy$/);
   await expect(menu).toHaveCount(0);
 });
 
@@ -198,4 +198,45 @@ test("desktop C shortcut starts commenting, Escape cancels, and Cmd/Ctrl+Enter p
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "Comments" }).getByText(text)).toBeVisible();
+});
+
+test("pages show in the content area, switch cleanly, and stay hidden on single-page artifacts", async ({
+  page,
+}, info) => {
+  const desktop = info.project.name === "desktop";
+  await page.goto(artifactPath);
+  const pagesNav = page.getByRole("navigation", { name: "Pages", exact: true });
+  const plan = pagesNav.getByRole("link", { name: /^Plan Changed/ });
+  const mocks = pagesNav.getByRole("link", { name: /^Mocks/ });
+  await expect(plan).toBeVisible();
+  await expect(plan).toHaveAttribute("aria-current", "page");
+  await expect(pagesNav.getByText("Research", { exact: true })).toBeVisible();
+  await expect(mocks).toBeVisible();
+  expect(await overflowsSideways(page)).toBe(false);
+  await capture(page, desktop ? "desktop-pages-article-light" : "phone-pages-article-light");
+
+  // Pages are no longer tucked inside the More menu.
+  const menu = await openMore(page);
+  await expect(moreItem(menu, /^Plan Changed/)).toHaveCount(0);
+  await expect(moreItem(menu, /^Mocks/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Clicking a page in the content area switches directly to the canvas, where pages remain visible.
+  await mocks.click();
+  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/mocks$/);
+  await expect(pagesNav.getByRole("link", { name: /^Mocks/ })).toHaveAttribute("aria-current", "page");
+  await expect(pagesNav.getByRole("link", { name: /^Plan Changed/ })).toBeVisible();
+  await capture(page, desktop ? "desktop-pages-canvas" : "phone-pages-canvas");
+
+  // Switching back works directly from the canvas page bar.
+  await pagesNav.getByRole("link", { name: /^Plan Changed/ }).click();
+  await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan$/);
+  await expect(plan).toHaveAttribute("aria-current", "page");
+
+  // A single-page artifact does not render the page bar.
+  const singleSlug = `single-${info.project.name}`;
+  publishFixture("themed-article", singleSlug, token());
+  await page.goto(`/demo/${singleSlug}/doc`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(pagesNav).toHaveCount(0);
 });

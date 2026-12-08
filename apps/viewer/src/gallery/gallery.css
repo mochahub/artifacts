@@ -8,6 +8,9 @@
   gap: 8px;
   padding: 72px 12px calc(24px + env(safe-area-inset-bottom));
 }
+.gallery.has-pages .grid-g {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
 .cell-g {
   all: unset;
   display: flex;

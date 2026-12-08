@@ -2,6 +2,7 @@ import type { Artifact, PageMeta, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { ChevronLeft, ChevronRight, X } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
+import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import { renderUrl } from "../paths.ts";
 
@@ -52,7 +53,8 @@ export function GalleryView({
   });
   const current = open.value === null ? null : items[open.value];
   return (
-    <div class="on-canvas gallery">
+    <div class={`on-canvas gallery${artifact.pages.length > 1 ? " has-pages" : ""}`}>
+      <ArtifactPages artifact={artifact} current={page.key} variant="float" onCanvas />
       <CornerButton
         title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
         open={0}

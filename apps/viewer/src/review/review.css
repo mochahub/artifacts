@@ -183,7 +183,8 @@
     right: var(--panel-w);
   }
   .has-panel .corner,
-  .has-panel .page-actions {
+  .has-panel .page-actions,
+  .has-panel .artifact-pages--float {
     --right-panel: var(--panel-w);
   }
   .has-panel .pick-hint,

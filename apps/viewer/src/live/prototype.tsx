@@ -1,6 +1,7 @@
 import type { Artifact, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useMemo } from "preact/hooks";
+import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
@@ -105,13 +106,16 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         />
       )}
       {!pins.picking && !review.draft.value && (
-        <CornerButton
-          open={open}
-          title={`${artifact.title}, v${version}: pages, share and versions`}
-          onClick={(anchor) => {
-            pages.value = anchor;
-          }}
-        />
+        <>
+          <ArtifactPages artifact={artifact} current={page.key} variant="float" />
+          <CornerButton
+            open={open}
+            title={`${artifact.title}, v${version}: share, comments and versions`}
+            onClick={(anchor) => {
+              pages.value = anchor;
+            }}
+          />
+        </>
       )}
       {pages.value && (
         <ArtifactSheet
