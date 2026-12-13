@@ -68,9 +68,12 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     }));
     if (!press) return undefined;
     // Only a press counts. A page can say "link" whenever it likes, so one it sends with nobody
-    // pressing, or right behind another, moves nobody: it becomes a link the person can press.
+    // pressing moves nobody: it becomes a link the person can press. So does one right behind another
+    // when it leaves the artifact (a tab, a download, another place in the viewer): a press is one of
+    // those. A page beside this one only moves the frame, so those follow as fast as they are pressed.
     const now = performance.now();
-    const pressed = (navigator.userActivation?.isActive ?? true) && now - followed.current > FOLLOW_GAP_MS;
+    const active = navigator.userActivation?.isActive ?? true;
+    const pressed = active && (action.kind === "page" || now - followed.current > FOLLOW_GAP_MS);
     followed.current = now;
     if (!pressed) offer.value = press;
     else if (press.download) saveFile(press.href);
@@ -173,7 +176,7 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
   );
 }
 
-/** Two links can't be followed closer together than this: a press is one link. */
+/** Two links out of the artifact can't be followed closer together than this: a press is one of them. */
 const FOLLOW_GAP_MS = 400;
 const OFFER_MS = 10_000;
 

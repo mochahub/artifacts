@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import { auth, nextPress, openMore, token, watchErrors } from "./helpers.ts";
+import { auth, openMore, token, watchErrors } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 // A free-form page owns its navigation (08): the viewer draws no page switcher over it, and opens what
@@ -25,7 +25,6 @@ test("a page's own links open the artifact's other pages, and Back returns", asy
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making$`));
   await expect(live(page).getByRole("heading", { name: "How it was made" })).toBeVisible();
 
-  await nextPress(page);
   await live(page).getByRole("link", { name: "Back to the film" }).click();
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
   await expect(film(page)).toBeVisible();
@@ -75,7 +74,6 @@ test("from one free-form page to the next the frame stays, and so do the bar and
   // To a page of another kind the frame goes, and the bar is still the same one.
   await page.goBack();
   await expect(film(page)).toBeVisible();
-  await nextPress(page);
   await live(page).getByRole("link", { name: "Notes" }).click();
   await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
   await expect(page.locator("iframe.live")).toHaveCount(0);

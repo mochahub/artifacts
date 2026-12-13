@@ -1,5 +1,5 @@
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import { nextPress, token } from "./helpers.ts";
+import { token } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 // Only a press follows a link (08). WebKit counts every look a test takes into a page as a press, and
@@ -38,7 +38,6 @@ test("a link a page sends by itself becomes a link to press, and no link reaches
         parent.postMessage({ artifacts: 1, kind: "link", href: new URL(path, location.href).href }, "*");
       }
     });
-  await nextPress(page);
   await live(page).getByRole("link", { name: "Back to the film" }).click();
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
   await expect(live(page).getByRole("heading", { name: "The lighthouse film" })).toBeVisible();
