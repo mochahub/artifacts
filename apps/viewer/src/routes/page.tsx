@@ -141,11 +141,14 @@ function PageView({
   };
   return (
     <>
-      <ArtifactNav
-        artifact={artifact}
-        variant={page.kind === "article" ? "bar" : "float"}
-        onCanvas={page.kind !== "article" && page.kind !== "prototype"}
-      />
+      {/* A free-form page owns its whole window (08): the way Home is in the corner button's menu. */}
+      {page.kind !== "prototype" && (
+        <ArtifactNav
+          artifact={artifact}
+          variant={page.kind === "article" ? "bar" : "float"}
+          onCanvas={page.kind !== "article"}
+        />
+      )}
       {page.kind === "prototype" ? (
         <PrototypeView
           key={`${artifact.id}/${version}/${page.key}`}

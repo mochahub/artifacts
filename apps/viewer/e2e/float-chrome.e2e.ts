@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { token } from "./helpers.ts";
+import { moreItem, openMore, token } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 test.describe.configure({ timeout: 120_000 });
@@ -22,7 +22,7 @@ async function pickTheme(page: Page, name: "Light" | "Dark" | "Automatic") {
   await page.reload();
 }
 
-test("floating chrome follows the theme over a free-form page and stays dark on a canvas", async ({
+test("a free-form page has only the corner button, which follows the theme; a canvas keeps its chrome dark", async ({
   page,
 }, info) => {
   const slug = `float-${info.project.name}`;
@@ -34,21 +34,22 @@ test("floating chrome follows the theme over a free-form page and stays dark on 
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`/demo/${slug}/poll`);
   await pickTheme(page, "Light");
-  await expect(capsule).toBeVisible();
-  await expect.poll(() => brightness(capsule)).toBeGreaterThan(0.8);
+  // The page owns its whole window (08): no breadcrumb sits over it, and the way Home is in More.
+  await expect(page.getByRole("navigation", { name: "Artifact navigation" })).toHaveCount(0);
   await expect.poll(() => brightness(corner)).toBeGreaterThan(0.8);
+  const menu = await openMore(page);
+  await expect(moreItem(menu, "Home")).toHaveAttribute("href", "/");
 
   // Dark: dark chrome, even with a light system.
   await page.emulateMedia({ colorScheme: "light" });
   await pickTheme(page, "Dark");
-  await expect.poll(() => brightness(capsule)).toBeLessThan(0.2);
   await expect.poll(() => brightness(corner)).toBeLessThan(0.2);
 
   // Automatic follows the system.
   await pickTheme(page, "Automatic");
-  await expect.poll(() => brightness(capsule)).toBeGreaterThan(0.8);
+  await expect.poll(() => brightness(corner)).toBeGreaterThan(0.8);
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(() => brightness(capsule)).toBeLessThan(0.2);
+  await expect.poll(() => brightness(corner)).toBeLessThan(0.2);
 
   // A canvas stays dark in Light, and so does what floats on it.
   await page.emulateMedia({ colorScheme: "light" });

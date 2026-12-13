@@ -39,7 +39,8 @@
       0 8px 20px -12px rgba(18, 20, 24, 0.14)
     )
     var(--no-dark, 0 0 0 0.5px var(--sep));
-  /* What floats over a page (the breadcrumb capsule, the corner button) follows the theme. */
+  /* What floats over a page follows the theme: the corner button on a free-form page. On a canvas,
+     .on-canvas pins it and the breadcrumb capsule dark. */
   --float: var(--no-light, #fff) var(--no-dark, #1b1d22);
   --float-tx: var(--no-light, #121418) var(--no-dark, #f2f3f5);
   --float-line: var(--no-light, rgba(18, 20, 24, 0.12)) var(--no-dark, rgba(255, 255, 255, 0.14));

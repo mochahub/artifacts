@@ -100,8 +100,8 @@
   padding-top: 12px;
 }
 
-/* Frosted floating capsule on full-bleed surfaces (canvas, gallery, prototypes), matching .corner.
-   It follows the theme over a free-form page; on a canvas (.on-canvas) it stays dark. */
+/* Frosted floating capsule on a canvas, gallery or board, matching .corner. Those stay dark whatever
+   the theme (.on-canvas), and so does it. A free-form page has none: it owns its whole window (08). */
 .artifact-nav--float {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 14px);

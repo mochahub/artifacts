@@ -6,6 +6,7 @@ import {
   FileText,
   Folder,
   History,
+  House,
   Images,
   Info,
   MessageCircle,
@@ -258,6 +259,12 @@ export function ArtifactSheet({
             <div class="tt">Details</div>
           </div>
         </button>
+        <a class="li" {...item} href="/" onClick={onClose}>
+          <House />
+          <div class="grow">
+            <div class="tt">Home</div>
+          </div>
+        </a>
         <a class="li" {...item} href={projectHref(artifact.project)} onClick={onClose}>
           <Folder />
           <div class="grow">

@@ -5,12 +5,10 @@ export type Placement = { above: boolean; left: number; top: number };
 
 const GAP = 8;
 const EDGE = 12;
-/** What the floating breadcrumb covers at the top of the window. */
-const TOP = 64;
 
 /**
  * Where Comment goes for selected text. With a mouse, just above the first selected line, centred on it,
- * unless that would be under the breadcrumb: then below the last line. On a touch screen always below the
+ * unless that would leave the window: then below the last line. On a touch screen always below the
  * selection, because the system's own menu (Copy, Look Up) opens above it there.
  */
 export function placeSelectionButton(
@@ -18,7 +16,7 @@ export function placeSelectionButton(
   size: { width: number; height: number },
   window: { width: number; touch: boolean },
 ): Placement {
-  const above = !window.touch && first.top - GAP - size.height >= TOP;
+  const above = !window.touch && first.top - GAP - size.height >= EDGE;
   const line = above ? first : last;
   const left = window.touch ? Math.min(first.left, last.left) : line.left + line.width / 2 - size.width / 2;
   return {
