@@ -16,8 +16,8 @@ test("with a mouse it sits just above the first selected line, centred on it", (
   });
 });
 
-test("with a mouse it goes below the last line when the breadcrumb is above the first", () => {
-  expect(placeSelectionButton({ first: line(200, 80), last: line(20, 120) }, size, mouse)).toEqual({
+test("with a mouse it goes below the last line when there is no room above the first", () => {
+  expect(placeSelectionButton({ first: line(200, 40), last: line(20, 120) }, size, mouse)).toEqual({
     above: false,
     left: 20 + 200 - 60,
     top: 120 + 24 + 8,
