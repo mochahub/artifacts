@@ -1,14 +1,16 @@
 import type { Artifact, DataScope, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { useMemo } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
-import { CornerButton } from "../components/corner.tsx";
+import { MoreButton } from "../components/more-button.tsx";
 import type { Remote } from "../poll.ts";
 import { pinned } from "../review/pinned.ts";
 import { SelectionButton } from "../review/selection-button.tsx";
 import type { Draft } from "../review/sheets.tsx";
 import { isModalOpen, useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
+import type { AnchorMessage } from "./bridge.ts";
 import { CommentMode, usePrototypeAnchors } from "./comment-mode.tsx";
 import { LiveFrame, SavedNotice } from "./frame.tsx";
 import { type Point, PrototypePins } from "./pins.tsx";
@@ -29,18 +31,62 @@ type Props = {
   onChanged(): void;
 };
 
-/** A free-form page fills the window, with review controls behind its corner button. */
-export function PrototypeView({
+/** What the review of the page on show does with the frame: that it loaded, and what it says about places in it. */
+type FrameEvents = { onFrameLoad(iframe: HTMLIFrameElement): void; onAnchor(message: AnchorMessage): void };
+
+/**
+ * A free-form page fills the page area. The frame stays from one free-form page to the next and only
+ * navigates; the review beside it is one page's own, so it starts afresh with each.
+ */
+export function PrototypeView({ artifact, page, pages, pinned, version, threads, onChanged }: Props) {
+  const scope = useSignal<DataScope | null>(null);
+  const review = useRef<FrameEvents | null>(null);
+  useEffect(() => {
+    scope.value = null;
+  }, [page.key]);
+  return (
+    <div class="proto">
+      <SavedNotice scope={scope.value} />
+      <div class="stage">
+        <LiveFrame
+          artifact={artifact}
+          version={version}
+          path={page.meta.livePath ?? ""}
+          page={page.key}
+          pages={pages}
+          pinned={pinned}
+          onUse={(used) => {
+            scope.value = used;
+          }}
+          onFrameLoad={(iframe) => review.current?.onFrameLoad(iframe)}
+          onAnchor={(message) => review.current?.onAnchor(message)}
+        />
+        <PageReview
+          key={page.key}
+          frame={review}
+          artifact={artifact}
+          page={page}
+          version={version}
+          threads={threads}
+          onChanged={onChanged}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Comments on one page, laid over the frame, and the page's More. */
+function PageReview({
+  frame,
   artifact,
   page,
-  pages: siblings,
-  pinned: pinnedVersion,
   version,
   threads,
   onChanged,
-}: Props) {
-  const scope = useSignal<DataScope | null>(null);
-  const pages = useSignal<HTMLButtonElement | null>(null);
+}: Pick<Props, "artifact" | "page" | "version" | "threads" | "onChanged"> & {
+  frame: RefObject<FrameEvents | null>;
+}) {
+  const menu = useSignal<HTMLButtonElement | null>(null);
   const title = page.title ?? page.key;
   const review = useReview<Draft & { pin?: Point }>({
     artifact,
@@ -81,37 +127,25 @@ export function PrototypeView({
     onStart: () => (pins.selected ? pins.commentOnSelection() : pins.start()),
     onCancel: pins.cancel,
   });
+  frame.current = {
+    onFrameLoad: pins.onFrameLoad,
+    onAnchor(message) {
+      if (message.kind === "anchor.comment") toggleComment();
+      else pins.onAnchor(message);
+    },
+  };
 
   return (
-    <div class="proto">
-      <SavedNotice scope={scope.value} />
-      <div class="stage">
-        <LiveFrame
-          artifact={artifact}
-          version={version}
-          path={page.meta.livePath ?? ""}
-          page={page.key}
-          pages={siblings}
-          pinned={pinnedVersion}
-          onUse={(used) => {
-            scope.value = used;
-          }}
-          onFrameLoad={pins.onFrameLoad}
-          onAnchor={(data) => {
-            if (data.kind === "anchor.comment") toggleComment();
-            else pins.onAnchor(data);
-          }}
-        />
-        <PrototypePins
-          threads={review.all.filter((thread) => pinned(thread, review.openId.value))}
-          positions={pins.positions}
-          draft={review.draft.value?.pin}
-          onOpen={(thread) => {
-            review.openId.value = thread.id;
-          }}
-        />
-        {pins.picking && <CommentMode at={pins.at} cancel={pins.cancel} />}
-      </div>
+    <>
+      <PrototypePins
+        threads={review.all.filter((thread) => pinned(thread, review.openId.value))}
+        positions={pins.positions}
+        draft={review.draft.value?.pin}
+        onOpen={(thread) => {
+          review.openId.value = thread.id;
+        }}
+      />
+      {pins.picking && <CommentMode at={pins.at} cancel={pins.cancel} />}
       {canComment && pins.selected && !pins.picking && !review.draft.value && (
         <SelectionButton
           first={pins.selected.first}
@@ -120,28 +154,28 @@ export function PrototypeView({
         />
       )}
       {!pins.picking && !review.draft.value && (
-        <CornerButton
+        <MoreButton
           open={open}
-          title={`${artifact.title}, v${version}: pages, share and versions`}
+          title={`${artifact.title}, v${version}: comments, share and versions`}
           onClick={(anchor) => {
-            pages.value = anchor;
+            menu.value = anchor;
           }}
         />
       )}
-      {pages.value && (
+      {menu.value && (
         <ArtifactSheet
-          anchor={pages.value}
+          anchor={menu.value}
           artifact={artifact}
           current={page.key}
           version={version}
           onChanged={onChanged}
           onClose={() => {
-            pages.value = null;
+            menu.value = null;
           }}
           onComment={
             canComment
               ? () => {
-                  pages.value = null;
+                  menu.value = null;
                   pins.start();
                 }
               : undefined
@@ -149,7 +183,7 @@ export function PrototypeView({
           onComments={
             review.all.length
               ? () => {
-                  pages.value = null;
+                  menu.value = null;
                   review.listOpen.value = true;
                 }
               : undefined
@@ -157,6 +191,6 @@ export function PrototypeView({
         />
       )}
       {review.sheets}
-    </div>
+    </>
   );
 }

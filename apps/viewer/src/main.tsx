@@ -7,7 +7,7 @@ import { NotFound } from "./components/loaded.tsx";
 import { askInstall, followTapped } from "./notify.ts";
 import { Activity } from "./routes/activity.tsx";
 import { AlmostReady } from "./routes/almost-ready.tsx";
-import { ArtifactPage } from "./routes/artifact.tsx";
+import { ArtifactRoute } from "./routes/artifact.tsx";
 import { ComparePage } from "./routes/compare.tsx";
 import { Connect } from "./routes/connect.tsx";
 import { Device } from "./routes/device.tsx";
@@ -23,7 +23,6 @@ import "./styles/index.css";
 const ProfileSettings = lazy(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
 const SearchBox = lazy(() => import("./components/search-box.tsx").then((m) => m.SearchBox));
 const SearchPage = lazy(() => import("./routes/search.tsx").then((m) => m.SearchPage));
-const PageRoute = lazy(() => import("./routes/page.tsx").then((m) => m.PageRoute));
 const ProjectPage = lazy(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
 const Projects = lazy(() => import("./routes/projects.tsx").then((m) => m.Projects));
 const Inbox = lazy(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
@@ -123,11 +122,11 @@ function App() {
           <Route path="/settings/librarian/runs" component={Settings} />
           <Route path="/settings/librarian/runs/:id" component={Settings} />
           <Route path="/:project" component={ProjectPage} />
-          <Route path="/:project/:artifact" component={ArtifactPage} />
+          <Route path="/:project/:artifact" component={ArtifactRoute} />
           <Route path="/:project/:artifact/compare" component={ComparePage} />
-          <Route path="/:project/:artifact/v/:n" component={PageRoute} />
-          <Route path="/:project/:artifact/v/:n/:page" component={PageRoute} />
-          <Route path="/:project/:artifact/:page" component={PageRoute} />
+          <Route path="/:project/:artifact/v/:n" component={ArtifactRoute} />
+          <Route path="/:project/:artifact/v/:n/:page" component={ArtifactRoute} />
+          <Route path="/:project/:artifact/:page" component={ArtifactRoute} />
           <Route default component={NotFound} />
         </Router>
         <QuickSearch />

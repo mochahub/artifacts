@@ -29,7 +29,8 @@ export function commentKeyAction(
   return active ? "cancel" : "start";
 }
 
-export const isModalOpen = () => Boolean(document.querySelector('[role="dialog"], [role="menu"]'));
+export const isModalOpen = () =>
+  Boolean(document.querySelector('[role="dialog"], [role="menu"], dialog[open]'));
 
 /** Pressing `C` starts or toggles comment mode on desktop; `Escape` cancels it. */
 export function useCommentShortcut({

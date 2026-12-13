@@ -46,7 +46,7 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
   await expect(sheet).toBeVisible();
   await expect(sheet.getByLabel("Comment")).toBeFocused();
   await expect(page.locator(".pin.draft")).toBeVisible();
-  // The corner steps aside while composing.
+  // More steps aside while composing.
   await expect(page.getByRole("button", { name: "More", exact: true })).toBeHidden();
   await sheet.getByLabel("Comment").fill(text);
   await shot(page, "02-3-comment", desktop);
@@ -59,7 +59,8 @@ test("pin a comment, read it, reply and resolve", async ({ page }, info) => {
     await settle(page);
     const panel = await box(page, ".panel");
     expect((await box(page, ".cv")).right).toBeLessThanOrEqual(panel.x + 1);
-    expect((await box(page, ".corner")).right).toBeLessThanOrEqual(panel.x);
+    // The panel starts under the bar, so More is in reach beside it.
+    expect(panel.y).toBe((await box(page, ".viewer-bar")).bottom);
     expect((await box(page, '.fr[data-frame="welcome"]')).right).toBeLessThanOrEqual(panel.x + 1);
     await page.getByRole("complementary", { name: "Comments" }).getByText(text).click();
   } else {

@@ -12,6 +12,10 @@
   /* Margin tabs sit in the gutter; on a phone they must never make the page scroll sideways. */
   overflow-x: clip;
 }
+/* Under the bar, which has left room for the notch already. */
+.reader > .article {
+  padding-top: 12px;
+}
 @media (min-width: 900px) {
   .article {
     --gutter: 56px;

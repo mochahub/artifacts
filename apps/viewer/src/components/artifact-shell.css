@@ -1,0 +1,234 @@
+/* Around an artifact's pages (artifact-shell.tsx): the bar, the rail beside it or in a drawer, and the
+   page in what is left. The bar is above the page and the rail beside it: neither is ever over it. */
+.viewer {
+  --bar-h: calc(env(safe-area-inset-top, 0px) + 44px);
+  /* Where the page starts: past the rail, when that's beside it. */
+  --page-left: 0px;
+}
+/* The page's width and middle in the window, for what is pinned to the window over it. Worked out here and
+   under .has-panel, so the panel's width counts where there is one. */
+.viewer :is(.page-area, .has-panel) {
+  --page-width: calc(100vw - var(--page-left) - var(--panel-w, 0px));
+  --page-middle: calc(var(--page-left) + var(--page-width) / 2);
+}
+.viewer-main {
+  flex: 1;
+  min-width: 0;
+}
+.viewer-bar {
+  position: sticky;
+  top: 0;
+  /* Over the page scrolling under it and the comments panel, under the editor and every sheet. */
+  z-index: 38;
+  display: flex;
+  height: var(--bar-h);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--bg);
+  color: var(--tx2);
+  border-bottom: 1px solid var(--sep);
+  font: 500 14px / 1 var(--ui);
+}
+.bar-btn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bar-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.bar-btn .count {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .bar-btn .count {
+    padding-block: calc((16px - 1cap) / 2);
+  }
+}
+/* Kept when a page has no More to show, so the trail doesn't move as pages change. */
+.bar-more {
+  flex: none;
+  width: 44px;
+}
+/* One line high. When the title has no room left it wraps to a second line, which is never seen: the way
+   up stays whole, and the title shortens first, then goes. */
+.trail {
+  flex: 1;
+  min-width: 0;
+  height: 43px;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+}
+.trail-up,
+.trail-here {
+  display: flex;
+  align-items: center;
+  height: 43px;
+  white-space: nowrap;
+}
+.trail-up {
+  max-width: 100%;
+}
+.trail-here {
+  flex: 1 1 64px;
+  min-width: 64px;
+}
+.trail a {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 43px;
+  padding: 0 7px;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.trail a svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.trail-sep {
+  flex: none;
+  color: var(--tx3);
+}
+.trail-here span[aria-current] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 7px;
+  line-height: 1.4;
+  color: var(--tx);
+}
+/* Someone who can't go anywhere from here has no button before the title. */
+.trail:first-child {
+  padding-left: 9px;
+}
+@media (hover: hover) {
+  .bar-btn:hover,
+  .trail a:hover {
+    color: var(--tx);
+    background: var(--hover);
+  }
+}
+.bar-btn:active,
+.trail a:active {
+  color: var(--tx);
+  background: var(--press);
+}
+.bar-btn:focus,
+.trail a:focus {
+  outline: none;
+}
+.bar-btn:focus-visible,
+.trail a:focus-visible {
+  outline: 2px solid var(--tx);
+  outline-offset: -3px;
+}
+
+/* What is left of the window. A page that fills it (a frame, a canvas, a gallery) is laid over this box;
+   an article is as long as it is, and the window scrolls. */
+.page-area {
+  position: relative;
+  min-height: calc(100dvh - var(--bar-h));
+}
+.page-area .screen {
+  min-height: calc(100dvh - var(--bar-h));
+  padding-top: 44px;
+}
+.page-area .ph-page {
+  padding-top: 52px;
+}
+
+@media (min-width: 900px) {
+  .viewer[data-rail="open"] {
+    --page-left: min(var(--rail-w), 40vw);
+  }
+  .viewer .rail-head {
+    padding-top: 6px;
+  }
+  /* The menu lines up with the right edge of More, and keeps this far from the window's. */
+  .viewer-bar {
+    padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px);
+  }
+}
+/* Dragging the rail's edge over a live page mustn't hand the pointer to the page. */
+.viewer[data-resizing] iframe {
+  pointer-events: none;
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(86vw, 320px);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--tx);
+}
+.drawer:focus {
+  outline: none;
+}
+.drawer::backdrop {
+  background: rgba(0, 0, 0, 0.42);
+}
+.drawer .rail {
+  display: flex;
+  position: static;
+  width: 100%;
+  height: 100%;
+  border-right: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.drawer .rail-head {
+  padding: 4px 4px 4px 10px;
+}
+.drawer .rail-toggle {
+  width: 44px;
+  height: 44px;
+}
+.drawer .rail-scroll {
+  overscroll-behavior: contain;
+}
+.drawer .rail a {
+  min-height: 44px;
+}
+/* The page under the drawer stays where it is. */
+html:has(.drawer[open]) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    animation: drawer 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .drawer::backdrop {
+    animation: fade 200ms ease-out;
+  }
+}
+@keyframes drawer {
+  from {
+    transform: translateX(-100%);
+  }
+}

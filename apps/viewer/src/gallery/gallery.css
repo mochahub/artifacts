@@ -1,12 +1,15 @@
 /* Gallery (SPEC §4) */
 .gallery {
+  position: absolute;
+  inset: 0;
   overflow: auto;
+  background: var(--canvas);
 }
 .grid-g {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
-  padding: 72px 12px calc(24px + env(safe-area-inset-bottom));
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
 }
 .cell-g {
   all: unset;

@@ -19,14 +19,7 @@ export function PrototypePins({
     <div class="proto-pins">
       {threads.map((thread) => {
         const point = positions.get(thread.id);
-        if (
-          !point ||
-          point.y < 0 ||
-          point.y >= window.innerHeight ||
-          point.x < 0 ||
-          point.x >= window.innerWidth
-        )
-          return null;
+        if (!point) return null;
         return (
           <button
             key={thread.id}

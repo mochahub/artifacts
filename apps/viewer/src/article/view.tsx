@@ -4,7 +4,7 @@ import { useSignal } from "@preact/signals";
 import { ALargeSmall, Diff, List, ShieldAlert } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
-import { CornerButton, type PageMenu } from "../components/corner.tsx";
+import { MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { ThemeSwitcher } from "../components/theme-switcher.tsx";
@@ -350,7 +350,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
         )}
       </article>
       {!editing.editing && !draft.value && !picking.value && (
-        <CornerButton
+        <MoreButton
           title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
           open={review.openCount}
           onClick={(anchor) =>

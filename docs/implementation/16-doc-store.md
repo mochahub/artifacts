@@ -8,7 +8,7 @@
 
 ## Principles
 
-- **Every item opens full window.** The viewer's only chrome on a page is the corner button (06, "Artifact sheet"). Never clamp a page's width, and never float chrome over its content. Getting between an artifact's pages is the artifact's own design, made of its own links (08, "Links"); the corner sheet's page list is only the fallback.
+- **Every item fills the page area.** The viewer's chrome on a page is the bar above it and the sidebar beside it (06, "The bar and the sidebar"). Never clamp a page's width, and never float chrome over its content. Getting between an artifact's pages is the artifact's own design, made of its own links (08, "Links"); More lists pages only for an artifact with a page of the viewer's own kinds (article, canvas, gallery).
 - **A type is a label plus a design guide.** It isn't a viewer. The types are `docs`, `slides`, `sheets`, `design`, `data` and `whiteboard`. Null is a plain page. People and agents can change it.
 - **Works with or without T3.** Without T3, "+ New" copies a prompt, and agents pick up comments with `artifacts status`, as today.
 - **Big files are links.** Agents paste Nextcloud (or any) links, and the viewer shows them as cards. The server never fetches, stores or streams them.
@@ -57,7 +57,7 @@
   - It sends `anchor.select` with the selected text and its first and last lines when the selection changes or the page scrolls, and an empty one when nothing is selected. It doesn't report a selection while a mouse button is down, because a drag isn't finished yet.
 - **Trust:** messages are checked by `event.source`, as in 08. The script never reads cookies and never posts outside its frame.
 - **In the viewer:**
-  - The corner sheet gets **Comment**, which puts the page in pin mode. One tap places a draft pin and opens the usual comment sheet.
+  - The artifact sheet gets **Comment**, which puts the page in pin mode. One tap places a draft pin and opens the usual comment sheet.
   - Pins sit over the iframe at the rectangles `anchor.locate` returns.
   - Selected text gets a **Comment** button, as on articles. With a mouse it sits above the first selected line. On a touch screen it sits below the selection, because the system menu opens above it. Clicking it, or pressing `C`, picks a `dom` anchor at the first line and quotes the text.
   - An anchor the page can't find falls back to `scroll` with an "Moved" label.
@@ -144,7 +144,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
 - **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`.
 - **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments requires a browser session. Home changes are recorded in activity.
 - **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
-- **The corner sheet** shows:
+- **The artifact sheet** shows:
   - **Comments go to** \<thread\> on \<machine\>, with **Change**. The picker lists the home first, then the connectors' recent threads ranked by same repo, unsettled, then most recent. It also offers *A new thread, linked to the old one* and *No agent*.
   - **N new comments**, with when they go and **Send now**.
   - Held guest comments, with **Send to the agent**.

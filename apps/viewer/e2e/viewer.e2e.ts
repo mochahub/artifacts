@@ -266,17 +266,19 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   await expect(page.locator(".article")).toHaveAttribute("style", /--ui/);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("artifacts.read.font"))).toBe("sans");
 
+  // In the sheet: the sidebar beside an article has the same switch.
+  const reading = page.getByRole("dialog", { name: "Reading" });
   // Dark is the user's choice across the site, whatever the system is (these browsers run light).
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await background();
-  await page.getByRole("button", { name: "Dark" }).click();
+  await reading.getByRole("button", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(background).not.toBe(light);
-  await page.getByRole("button", { name: "Light" }).click();
+  await reading.getByRole("button", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect.poll(background).toBe(light);
-  await page.getByRole("button", { name: "Dark" }).click();
-  await page.getByRole("button", { name: "Automatic" }).click();
+  await reading.getByRole("button", { name: "Dark" }).click();
+  await reading.getByRole("button", { name: "Automatic" }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
   await page.reload();
   await expect(page.locator(".article")).toHaveAttribute("style", /21px/);
@@ -299,15 +301,19 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   expect(errors).toEqual([]);
 });
 
-test("the reader's corner stays in reach while scrolling", async ({ page }) => {
+test("the bar stays at the top while an article scrolls", async ({ page }) => {
   await page.goto("/camerabuddy/roadmap/plan");
-  const corner = page.getByRole("button", { name: "More", exact: true });
-  await expect(corner).toBeInViewport();
-  const before = await box(page, ".corner");
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await expect(more).toBeInViewport();
+  const before = await box(page, ".viewer-bar");
+  expect(before.y).toBe(0);
   await page.locator('[data-block="phase-2"]').scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-  await expect(corner).toBeInViewport();
-  expect(await box(page, ".corner")).toEqual(before);
+  await expect(more).toBeInViewport();
+  await expect(
+    page.getByRole("navigation", { name: "Artifact navigation" }).getByRole("link", { name: "Home" }),
+  ).toBeInViewport();
+  expect(await box(page, ".viewer-bar")).toEqual(before);
   await expect(moreItem(await openMore(page), "Contents")).toBeVisible();
 });
 

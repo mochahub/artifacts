@@ -121,6 +121,15 @@ export class CanvasEngine {
   private down: { x: number; y: number; moved: boolean } | null = null;
   private pinch: { dist: number; s: number; mx: number; my: number } | null = null;
   private focused: string | null = null;
+  private width: number;
+  /** The sidebar and the comments panel take room beside the canvas: what was in its middle stays there. */
+  private readonly resized = new ResizeObserver(() => {
+    const width = this.root.clientWidth;
+    if (!width || width === this.width) return;
+    this.x += (width - this.width) / 2;
+    this.width = width;
+    this.apply();
+  });
   commenting = false;
 
   constructor(
@@ -173,10 +182,13 @@ export class CanvasEngine {
     root.addEventListener("pointerup", this.onUp);
     root.addEventListener("pointercancel", this.onUp);
     root.addEventListener("wheel", this.onWheel, { passive: false });
+    this.width = root.clientWidth;
+    this.resized.observe(root);
     this.apply();
   }
 
   destroy() {
+    this.resized.disconnect();
     cancelAnimationFrame(this.raf);
     if (this.lodTimer) clearTimeout(this.lodTimer);
     this.root.removeEventListener("pointerdown", this.onDown);
@@ -211,9 +223,9 @@ export class CanvasEngine {
     return { x: left, y: top - LABEL_ABOVE, w: right - left, h: bottom - top + LABEL_ABOVE };
   }
 
-  /** Room for the frame caption at the top and the corner button at the bottom, so a fitted frame isn't underneath them. */
+  /** Room for the frame caption at the top and the page's actions (Edit, Done) at the bottom, so a fitted frame isn't underneath them. */
   private insets() {
-    return { top: this.options.native ? 56 : 76, bottom: 80, side: 16 };
+    return { top: this.options.native ? 24 : 76, bottom: 80, side: 16 };
   }
 
   /** The root's own box: with the comments panel open it is narrower than the window, and the fit is to it. */

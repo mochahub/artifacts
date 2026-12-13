@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { frameSelection } from "./frame-selection.ts";
+import { frameSelection, inFrame } from "./frame-selection.ts";
 
 const first = { left: 290, top: 300, width: 600, height: 24 };
 const last = { left: 20, top: 340, width: 200, height: 24 };
@@ -43,4 +43,13 @@ test("anchors to a line the frame can see: the last when the first has scrolled 
       y: 400,
     },
   );
+});
+
+test("a point is in the frame from its first pixel up to its size, whatever the window's is", () => {
+  const frame = { width: 1140, height: 856 };
+  expect(inFrame({ x: 0, y: 0 }, frame)).toBe(true);
+  expect(inFrame({ x: 1139, y: 855 }, frame)).toBe(true);
+  expect(inFrame({ x: 1140, y: 400 }, frame)).toBe(false);
+  expect(inFrame({ x: 400, y: 856 }, frame)).toBe(false);
+  expect(inFrame({ x: -1, y: 400 }, frame)).toBe(false);
 });

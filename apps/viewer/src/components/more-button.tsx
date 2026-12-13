@@ -1,8 +1,10 @@
+import { signal } from "@preact/signals";
 import { Ellipsis } from "lucide-preact";
 import type { ComponentType } from "preact";
+import { createPortal } from "preact/compat";
 import { useDesktop } from "./desktop.ts";
 
-/** A page's own tool in its corner sheet: Contents, Frames, Reading settings and the like. */
+/** A page's own tool in its More menu: Contents, Frames, Reading settings and the like. */
 export type PageTool = {
   label: string;
   Icon: ComponentType;
@@ -12,15 +14,21 @@ export type PageTool = {
   count?: number;
 };
 
-/** What a page puts in its corner sheet beside the artifact's own rows. */
+/** What a page puts in its More menu beside the artifact's own rows. */
 export type PageMenu = {
   tools?: PageTool[];
   onComment?(): void;
   onComments?(): void;
 };
 
-/** Opens the artifact's menu or touch sheet from the corner of the page. */
-export function CornerButton({
+/** The place in the bar for More, while there is a bar (artifact-shell.tsx). */
+export const moreSlot = signal<HTMLElement | null>(null);
+
+/**
+ * Opens the artifact's menu or touch sheet. The page showing owns what the menu holds, so the page
+ * renders this button; it appears at the end of the bar.
+ */
+export function MoreButton({
   title,
   open,
   onClick,
@@ -30,10 +38,11 @@ export function CornerButton({
   onClick(anchor: HTMLButtonElement): void;
 }) {
   const desktop = useDesktop();
-  return (
+  if (!moreSlot.value) return null;
+  return createPortal(
     <button
       type="button"
-      class="corner"
+      class="bar-btn"
       aria-label="More"
       aria-haspopup={desktop ? "menu" : "dialog"}
       title={title}
@@ -41,6 +50,7 @@ export function CornerButton({
     >
       <Ellipsis />
       {open > 0 && <b class="count">{open}</b>}
-    </button>
+    </button>,
+    moreSlot.value,
   );
 }

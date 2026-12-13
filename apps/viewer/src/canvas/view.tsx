@@ -4,7 +4,7 @@ import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
-import { CornerButton, type PageMenu } from "../components/corner.tsx";
+import { MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { LiveFrame, SavedNotice } from "../live/frame.tsx";
 import { frameFromHash, frameHash, renderUrl } from "../paths.ts";
@@ -276,7 +276,7 @@ function FrameCanvas({
         </div>
       )}
       {!draft.value && !commenting.value && (
-        <CornerButton
+        <MoreButton
           title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
           open={openCount}
           onClick={(anchor) =>

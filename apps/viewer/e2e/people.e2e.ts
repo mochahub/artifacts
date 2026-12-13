@@ -45,8 +45,16 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   const context = await stranger(browser);
   const guest = await context.newPage();
   if (info.project.use.viewport) await guest.setViewportSize(info.project.use.viewport);
+  const asked: string[] = [];
+  guest.on("request", (request) => asked.push(new URL(request.url()).pathname));
   await guest.goto(url as string);
   await expect(guest).toHaveURL(new RegExp(`/camerabuddy/${slug}/plan$`));
+  // They can open this artifact and nothing else: the bar names it, and offers nowhere they can't go.
+  const nav = guest.getByRole("navigation", { name: "Artifact navigation" });
+  await expect(nav.getByText(`Roadmap ${slug}`, { exact: true })).toBeVisible();
+  await expect(nav.getByRole("link")).toHaveCount(0);
+  await expect(guest.getByRole("button", { name: "Show sidebar" })).toHaveCount(0);
+  await expect(guest.locator("aside.rail")).toHaveCount(0);
   await chooseMore(guest, "Comment");
   await guest.locator("[data-block]").first().click();
   const sheet = guest.getByRole("dialog", { name: "New comment" });
@@ -58,6 +66,7 @@ test("a guest arrives by link, names themselves and comments; revoking stops the
   if (info.project.name === "iphone") await chooseMore(guest, "View comments");
   await expect(guest.getByText(`From a guest ${info.project.name}`).last()).toBeVisible();
   await expect(guest.getByRole("button", { name: "Copy prompt for your agent" })).toHaveCount(0);
+  expect(asked.filter((path) => path === "/api/home" || path === "/api/projects")).toEqual([]);
 
   await page.getByRole("button", { name: "Change general access" }).click();
   await page.getByRole("button", { name: /^Only people added/ }).click();

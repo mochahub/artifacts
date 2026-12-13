@@ -3,8 +3,8 @@ import { placeSelectionButton } from "./selection.ts";
 
 const line = (left: number, top: number, width = 400) => ({ left, top, width, height: 24 });
 const size = { width: 120, height: 44 };
-const mouse = { width: 1440, touch: false };
-const touch = { width: 390, touch: true };
+const mouse = { page: { left: 0, top: 0, right: 1440 }, touch: false };
+const touch = { page: { left: 0, top: 0, right: 390 }, touch: true };
 
 test("with a mouse it sits just above the first selected line, centred on it", () => {
   // From the screenshot: the selection starts mid-line and runs onto the next one.
@@ -39,4 +39,16 @@ test("on a touch screen it stays below the selection, clear of the system's menu
     left: 16,
     top: 340 + 24 + 54,
   });
+});
+
+test("it stays in the page: under the bar, and off the rail", () => {
+  const page = { left: 300, top: 44, right: 1440 };
+  // Room above the line in the window, but that room is the bar.
+  const high = placeSelectionButton({ first: line(400, 100), last: line(400, 100) }, size, {
+    page,
+    touch: false,
+  });
+  expect(high).toEqual({ above: false, left: 400 + 200 - 60, top: 100 + 24 + 8 });
+  const beside = line(300, 400, 20);
+  expect(placeSelectionButton({ first: beside, last: beside }, size, { page, touch: false }).left).toBe(312);
 });

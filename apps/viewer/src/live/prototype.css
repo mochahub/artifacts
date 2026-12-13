@@ -1,5 +1,5 @@
 /* Free-form pages keep review in sheets on wide screens too. */
-.proto > .panel {
+.proto .panel {
   display: none;
 }
 .proto > .stage {
@@ -60,7 +60,7 @@ button.proto-pin {
 }
 .proto-hint {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 14px);
+  top: 14px;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
