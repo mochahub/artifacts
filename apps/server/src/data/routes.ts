@@ -179,7 +179,9 @@ export function dataRoutes(routes: Routes, deps: Deps) {
     { action: "data.read", resource: artifact },
     async (c) => {
       const name = checkKey(c.req.param("name") as string);
-      const url = await fileUrl(deps, `${prefix(c, true)}${name}`);
+      const url = await fileUrl(deps, `${prefix(c, true)}${name}`, {
+        download: c.req.query("download") !== undefined,
+      });
       // A frame can't follow a redirect it can't see, so the bridge asks for the URL.
       if (c.req.header("accept")?.includes("application/json")) return c.json({ url } satisfies UrlResponse);
       return c.redirect(url, 302);

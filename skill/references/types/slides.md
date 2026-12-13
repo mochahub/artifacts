@@ -106,8 +106,10 @@ and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 Leave the bottom-right 72 × 72 px clear of content and controls for the viewer's
-corner button. Put big files in Nextcloud or another sharing service and show
-plain share links with meaningful names. Keep the files out of the bundle.
+corner button. The viewer adds no tabs: when the artifact has several pages,
+link them from the pages themselves. Put big files in Nextcloud or another
+sharing service and link to them with meaningful names: a link to another site
+opens in a new tab. Keep the files out of the bundle.
 
 ## Pre-publish checklist
 

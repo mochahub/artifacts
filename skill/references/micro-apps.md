@@ -16,6 +16,18 @@ Lint reads the source, and `artifacts render` doesn't run a prototype, so most o
 - **Files:** only files named by a page, a stylesheet, an import or a `fetch("literal")` get published. A path built in JavaScript isn't found, so name those files in the HTML too.
 - **Code:** `eval`, `new Function`, WebAssembly, workers and service workers fail. Compile before you publish; a compiler running in the browser won't work.
 - **Dialogs and forms:** `alert` does nothing and `confirm` returns `false`. `window.open` returns `null`. A form never submits, so handle `submit` in JavaScript and call `preventDefault()`.
+- **Links:** an ordinary `<a href>` works, and the viewer carries it out, so a page owns its navigation. Use plain links, not scripts: `window.open`, `target` and `download` do nothing.
+
+  | The link                                                                                               | What happens                                                                                               |
+  | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+  | `href="process.html"`, another page's file                                                             | The viewer opens that page: its address, comments and Back follow.                                         |
+  | `href="stills"`, the id of a page with no file (canvas, gallery, article)                              | The viewer opens that page.                                                                                |
+  | `href="https://cloud.example/s/abc"`, another site, or `mailto:`                                       | Opens in a new tab.                                                                                        |
+  | `href="/api/artifacts/<id>/files/shared/<name>"`, a file in the file store, from the root with no host | Saves the file, whatever its type.                                                                         |
+  | `href="/project/slug"`, any other path from the root                                                   | Opens that place in the viewer, such as another artifact.                                                  |
+  | `href="#notes"`, or a file of the bundle that is no page                                               | Stays in the frame. A bare image or video opened this way has no way back, so show it on the page instead. |
+
+  A file a page links to is published with it, and lint reports a link to a file that isn't there (`files/missing`). The viewer lists pages only in its More menu, so link every page from the first page and back again.
 - **Layout:** free-form pages (`"kind": "prototype"`, `"device": "none"`) fill the entire viewport (`inset: 0`) on both desktop and phone, with no forced top bar, capsule or 480 px width cap. The viewer places only a small 44 × 44 px corner button in the bottom-right, so keep the bottom-right 72 × 72 px clear of content and controls. `100vh` means the frame's height. Use the full desktop width cleanly (wide tables, comparison grids, side-by-side visuals, charts) and stack cleanly at 393 px phone width.
 - **Time:** the frame's files stop loading 2 hours after it opens, until the viewer reloads it. Load what you need up front.
 - **Comments:** free-form (`prototype`) pages **do** support pinned comments directly on the page via the viewer's corner button (Comment mode). Give every reviewable section, table, row, figure, card or slide a stable `data-anchor="id"` attribute so comments stay attached across versions. Never fall back to or add a Markdown `article` page just to enable comments.

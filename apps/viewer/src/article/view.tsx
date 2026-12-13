@@ -18,7 +18,7 @@ import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
 import { firstChange, markChanges } from "./diff.ts";
-import { markLinkCards } from "./link-cards.ts";
+import { markDownloads, markLinkCards } from "./link-cards.ts";
 import { decorate, quoteFromSelection } from "./marks.ts";
 
 export type ArticlePage = VersionPageOf<"article">;
@@ -226,6 +226,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
         body.current.innerHTML = html;
         changed.value = old === undefined ? null : old === null ? "new" : markChanges(body.current, old);
         markLinkCards(body.current);
+        markDownloads(body.current);
         loaded.value += 1;
       },
       () => {

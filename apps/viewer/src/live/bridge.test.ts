@@ -138,6 +138,49 @@ describe("the bridge's sender check", () => {
     expect(fetched).toEqual([]);
   });
 
+  test("takes links only from its own iframe, and sends back the ones the frame should open", async () => {
+    const frame = windowSpy();
+    const other = windowSpy();
+    const followed: string[] = [];
+    startBridge({
+      iframe: { contentWindow: frame } as unknown as HTMLIFrameElement,
+      artifactId: "art-1",
+      canWrite: false,
+      onLink(href) {
+        followed.push(href);
+        return href.endsWith("notes.html") ? href : undefined;
+      },
+    });
+    await deliver(other, { artifacts: 1, kind: "link.hello" });
+    await deliver(other, { artifacts: 1, kind: "link", href: "https://evil.test/" });
+    expect(other.sent).toEqual([]);
+    expect(followed).toEqual([]);
+
+    await deliver(frame, { artifacts: 1, kind: "link.hello" });
+    expect(frame.sent.at(-1)?.message).toEqual({ artifacts: 1, kind: "link.ready" });
+    await deliver(frame, { artifacts: 1, kind: "link", href: "https://content.test/t/a/v1/process.html" });
+    await deliver(frame, { artifacts: 1, kind: "link", href: 42 });
+    await deliver(frame, { artifacts: 1, kind: "link", href: `https://x.test/${"a".repeat(5000)}` });
+    expect(followed).toEqual(["https://content.test/t/a/v1/process.html"]);
+    expect(frame.sent).toHaveLength(1);
+
+    await deliver(frame, { artifacts: 1, kind: "link", href: "https://content.test/t/a/v1/notes.html" });
+    expect(frame.sent.at(-1)?.message).toEqual({
+      artifacts: 1,
+      kind: "link.go",
+      href: "https://content.test/t/a/v1/notes.html",
+    });
+    expect(fetched).toEqual([]);
+  });
+
+  test("a viewer that takes no links never says it does", async () => {
+    const frame = windowSpy();
+    start(frame);
+    await deliver(frame, { artifacts: 1, kind: "link.hello" });
+    await deliver(frame, { artifacts: 1, kind: "link", href: "https://content.test/t/a/v1/process.html" });
+    expect(frame.sent).toEqual([]);
+  });
+
   test("stops listening when stopped", () => {
     const stop = start(windowSpy());
     expect(listeners).toHaveLength(1);

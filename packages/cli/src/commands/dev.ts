@@ -30,6 +30,8 @@ import {
   type VersionRow,
 } from "@artifacts/schema";
 import type { z } from "zod";
+// The script the content host adds to every page, so links and comment pins behave here as published.
+import anchorScript from "../../../../apps/server/src/content/anchor.js" with { type: "text" };
 import type { Caller, LocalStore } from "../../../sandbox/src/index.js";
 import { BACKEND_BUNDLE, DATA_DIR, LOCAL } from "../bundle/layout.ts";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
@@ -47,6 +49,13 @@ const PERSON: z.input<typeof Person> = {
   email: "you@localhost",
   role: "owner",
 };
+
+const ANCHOR_TAG = '<script src="/_a/anchor.js" defer></script>';
+/** Where the content host puts it: in the head, or first when the page has none. */
+const withAnchors = (html: string) =>
+  /<head[^>]*>/i.test(html)
+    ? html.replace(/<head[^>]*>/i, (head) => head + ANCHOR_TAG)
+    : html.replace(/^(?:\s*<!doctype[^>]*>)?/i, (doctype) => doctype + ANCHOR_TAG);
 
 /** The one person a local backend serves. */
 const LOCAL_CALLER: Caller = { id: "local", name: "You", kind: "owner", canComment: true, isPublisher: true };
@@ -439,10 +448,16 @@ export async function devCommand({ flags: given }: Input<never, { port?: string 
     const url = new URL(request.url);
     const api = new RegExp(`^/${secret}/v\\d+/api/(.*)$`).exec(url.pathname);
     if (api) return backend(request, api[1] as string, url.search);
+    if (url.pathname === "/_a/anchor.js") {
+      return new Response(anchorScript, {
+        headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
     const match = new RegExp(`^/${secret}/v\\d+/(.*)$`).exec(new URL(request.url).pathname);
     const file = match ? built?.files.get(decodeURIComponent(match[1] as string)) : undefined;
     if (!file) return new Response("Not found", { status: 404 });
-    return new Response(Bun.file(file.source), {
+    const html = file.type.startsWith("text/html");
+    return new Response(html ? withAnchors(readFileSync(file.source, "utf8")) : Bun.file(file.source), {
       headers: {
         "Content-Type": file.type,
         "Access-Control-Allow-Origin": "*",

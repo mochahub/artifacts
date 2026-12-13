@@ -38,6 +38,7 @@ function classify(reference: string): "skip" | "absolute" | "relative" {
 
 function htmlRefs(html: string) {
   const refs: string[] = [];
+  const links: string[] = [];
   let inStyle = false;
   const css: string[] = [];
   const scripts: string[] = [];
@@ -46,6 +47,7 @@ function htmlRefs(html: string) {
   const parser = new Parser(
     {
       onopentag(name, attrs) {
+        if ((name === "a" || name === "area") && attrs.href) links.push(attrs.href);
         for (const attr of URL_ATTRS[name] ?? []) {
           const value = attrs[attr];
           if (!value) continue;
@@ -76,7 +78,7 @@ function htmlRefs(html: string) {
   );
   parser.write(html);
   parser.end();
-  return { refs, css, scripts };
+  return { refs, links, css, scripts };
 }
 
 function cssRefs(css: string): string[] {
@@ -199,6 +201,21 @@ export async function crawl(root: string, manifest: Manifest): Promise<Crawled> 
     queue.push({ path, from });
   };
 
+  /**
+   * A link someone follows, not a file the page loads. One to another file of the artifact publishes
+   * that file, so a page can link to pages the manifest doesn't list. Another site, a path from the
+   * viewer's root and a page's own id are the viewer's to open.
+   */
+  const pageIds = new Set(manifest.pages.map((page) => page.id));
+  const addLink = (reference: string, from: string, relativeTo: string) => {
+    if (classify(reference) !== "relative") return;
+    const target = cleanUrl(reference);
+    if (!target) return;
+    const path = normalize(join(relativeTo, target)).split(sep).join("/");
+    if (pageIds.has(path) && !existsSync(join(root, path))) return;
+    add(reference, from, relativeTo);
+  };
+
   for (const page of manifest.pages) {
     if (page.kind === "article" || page.kind === "prototype") add(page.src, MANIFEST, "");
     if (page.kind === "canvas") {
@@ -244,8 +261,9 @@ export async function crawl(root: string, manifest: Manifest): Promise<Crawled> 
     const dir = dirname(path);
     const extension = extname(path).toLowerCase();
     if (extension === ".html" || extension === ".htm") {
-      const { refs, css, scripts } = htmlRefs(readFileSync(absolute, "utf8"));
+      const { refs, links, css, scripts } = htmlRefs(readFileSync(absolute, "utf8"));
       for (const ref of refs) add(ref, path, dir);
+      for (const link of links) addLink(link, path, dir);
       for (const block of css) for (const ref of cssRefs(block)) add(ref, path, dir);
       for (const block of scripts)
         for (const ref of jsRefs(block)) if (ref.startsWith(".")) add(ref, path, dir);

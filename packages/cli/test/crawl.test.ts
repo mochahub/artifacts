@@ -46,6 +46,48 @@ describe("what a bundle may reach", () => {
   });
 });
 
+describe("the links on a page", () => {
+  const linked = (links: string, prepare: (dir: string) => void = () => {}) =>
+    crawlWith(`<div data-frame="one">${links}</div>`, prepare);
+
+  test("a link to another file of the artifact publishes it, and what that file needs", async () => {
+    const { files, problems } = await linked('<a href="../making.html?from=film#cast">Making</a>', (dir) => {
+      writeFileSync(join(dir, "making.html"), '<img src="still.png"><a href="boards/main.html">Back</a>');
+      writeFileSync(join(dir, "still.png"), "png");
+    });
+    expect(problems).toEqual([]);
+    expect(files.has("making.html")).toBe(true);
+    expect(files.has("still.png")).toBe(true);
+  });
+
+  test("a link to nothing is a missing file", async () => {
+    const { problems } = await linked('<a href="../makng.html">Making</a>');
+    expect(problems).toMatchObject([{ rule: "files/missing", file: "boards/main.html" }]);
+  });
+
+  test("a link out of the folder is refused", async () => {
+    const { problems } = await linked('<a href="../../elsewhere.html">Out</a>');
+    expect(problems.map((problem) => problem.rule)).toEqual(["files/outside"]);
+  });
+
+  test("other sites, the viewer's own paths, a page's id and jumps are left to the viewer", async () => {
+    const { files, problems } = await linked(
+      [
+        '<a href="https://cloud.example/s/abc">Folder</a>',
+        '<a href="/api/artifacts/a1/files/shared/Cut.mp4">Download</a>',
+        '<a href="/demo/another">Another artifact</a>',
+        '<a href="mailto:owner@example.test">Write</a>',
+        '<a href="#credits">Credits</a>',
+        '<a href="?speed=2">Faster</a>',
+        '<a href="../mocks">By id</a>',
+        "<a>No address</a>",
+      ].join(""),
+    );
+    expect(problems).toEqual([]);
+    expect([...files.keys()].filter((path) => path.endsWith(".mp4") || path === "mocks")).toEqual([]);
+  });
+});
+
 describe("the references in a script", () => {
   test("named files count, and an import worked out at run time doesn't", async () => {
     await init;

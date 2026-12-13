@@ -1,5 +1,6 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
 import { lazy, useLocation, useRoute } from "preact-iso";
 import { useArtifactAddress } from "../components/artifact-address.ts";
 import { ArtifactNav } from "../components/artifact-nav.tsx";
@@ -9,7 +10,7 @@ import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
-import { artifactApi } from "../paths.ts";
+import { artifactApi, artifactHref } from "../paths.ts";
 import { type Remote, usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
 
@@ -20,7 +21,7 @@ const GalleryView = lazy(() => import("../gallery/view.tsx").then((m) => m.Galle
 
 export function PageRoute() {
   const { params } = useRoute();
-  const { query } = useLocation();
+  const { query, route } = useLocation();
   const remote = usePoll<Artifact>(
     artifactApi({ project: params.project ?? "", slug: params.artifact ?? "" }),
     10_000,
@@ -43,6 +44,12 @@ export function PageRoute() {
   const key = params.page ?? artifact?.pages[0]?.key;
   const page = loaded?.pages.find((entry) => entry.key === key);
   useTitle(page?.title ?? (page ? page.key : null), artifact?.title);
+  // An artifact that folded a page into another keeps its old links alive: the latest version opens
+  // where the artifact itself does. A pinned version never had the page, so that one isn't found.
+  const gone = artifact && loaded && !pinned && params.page && !page ? artifactHref(artifact) : null;
+  useEffect(() => {
+    if (gone) route(gone, true);
+  }, [gone]);
 
   return (
     <Gate from={[remote, detail]}>
@@ -62,11 +69,14 @@ export function PageRoute() {
             <PageView
               artifact={artifact}
               page={page}
+              pages={loaded.pages}
               version={version}
               previous={loaded.previous}
               threads={threads}
               onChanged={remote.refresh}
             />
+          ) : gone ? (
+            <PlaceholderPage />
           ) : (
             <NotFound />
           )
@@ -79,6 +89,7 @@ export function PageRoute() {
 function PageView({
   artifact,
   page,
+  pages: siblings,
   version,
   previous,
   threads,
@@ -86,6 +97,7 @@ function PageView({
 }: {
   artifact: Artifact;
   page: VersionPage;
+  pages: readonly VersionPage[];
   version: number;
   previous: number | null;
   threads: Remote<Thread[]>;
@@ -120,6 +132,7 @@ function PageView({
           key={`${artifact.id}/${version}/${page.key}`}
           artifact={artifact}
           page={page}
+          pages={siblings}
           version={version}
           threads={threads}
           onChanged={onChanged}

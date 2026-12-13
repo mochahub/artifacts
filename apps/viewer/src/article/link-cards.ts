@@ -1,3 +1,13 @@
+import { downloadHref } from "../live/links.ts";
+
+/** A link to a stored file saves it, as the same link does on a free-form page. */
+export function markDownloads(body: HTMLElement) {
+  for (const link of body.querySelectorAll<HTMLAnchorElement>('a[href^="/api/artifacts/"]')) {
+    const save = downloadHref(link.getAttribute("href") ?? "");
+    if (save) link.setAttribute("href", save);
+  }
+}
+
 /** Summarize a URL already in an article. The file and its server are never queried. */
 export function linkCardInfo(href: string, label: string) {
   if (!/^https?:\/\//i.test(href)) return null;
