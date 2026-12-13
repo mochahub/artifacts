@@ -3,7 +3,7 @@ import { safeNext } from "../paths.ts";
 /** What the viewer does with a link someone followed inside a free-form page. */
 export type LinkAction =
   /** Another page of this artifact: the viewer opens it, so the address, comments and Back follow. */
-  | { kind: "page"; key: string }
+  | { kind: "page"; key: string; hash: string }
   /** Another file of this artifact that is no page of its own: the frame opens it itself. */
   | { kind: "frame"; href: string }
   /** A file in an artifact's file store: saved, whatever its type. */
@@ -23,6 +23,12 @@ export type LinkContext = {
   current: string;
   pages: readonly { key: string; path: string | null }[];
 };
+
+/**
+ * Where a page may not send anyone: the rest of the API, the content host's own paths, and the screens
+ * that act on arrival or on an account (a share link redeems itself, an invite joins, a reset resets).
+ */
+const NOT_A_PLACE = /^\/(api|t|_a|s|join|reset|device|sign-in|settings|inbox|wikis)(\/|$)/;
 
 const STORED_FILE = /^\/api\/artifacts\/[^/]+\/files\/(shared|me)\/[^?#]+/;
 
@@ -63,19 +69,58 @@ export function resolveLink(href: string, { base, origin, current, pages }: Link
     } catch {
       return { kind: "refuse" };
     }
-    const page = pages.find((entry) => entry.path === path) ?? pages.find((entry) => entry.key === path);
+    const file = pages.find((entry) => entry.path === path);
+    const page = file ?? pages.find((entry) => entry.key === path);
     if (!page) return { kind: "frame", href: url.href };
-    return page.key === current ? { kind: "frame", href: url.href } : { kind: "page", key: page.key };
+    if (page.key !== current) return { kind: "page", key: page.key, hash: url.hash };
+    // The page already shown. Named by its id there is no such file, so the frame gets the one it is.
+    if (file) return { kind: "frame", href: url.href };
+    if (page.path === null) return { kind: "refuse" };
+    return {
+      kind: "frame",
+      href: `${base}${page.path.split("/").map(encodeURIComponent).join("/")}${url.hash}`,
+    };
   }
 
   if (url.origin === content.origin || url.origin === origin) {
     const path = `${url.pathname}${url.search}${url.hash}`;
     const stored = downloadHref(`${url.pathname}${url.search}`);
     if (stored) return { kind: "download", url: stored };
-    // Nothing else under /api is a place to send someone, and neither are the content host's own paths.
-    if (/^\/(api|t|_a)(\/|$)/.test(url.pathname) || safeNext(path) !== path) return { kind: "refuse" };
+    if (NOT_A_PLACE.test(url.pathname) || safeNext(path) !== path) return { kind: "refuse" };
     return { kind: "route", path };
   }
 
   return { kind: "open", url: url.href };
+}
+
+/** What a link the viewer will carry out looks like to a person: somewhere to go, with words for it. */
+export type Press = { href: string; label: string; outside?: true; download?: true };
+
+/** The press an action stands for, or null when it is the frame's own business or refused. */
+export function pressFor(
+  action: LinkAction,
+  page: (key: string) => { href: string; title: string },
+): Press | null {
+  switch (action.kind) {
+    case "page": {
+      const { href, title } = page(action.key);
+      return { href: `${href}${action.hash}`, label: `Open ${title}` };
+    }
+    case "route":
+      return { href: action.path, label: `Open ${action.path.split(/[?#]/)[0]}` };
+    case "download": {
+      const name = (action.url.split("?")[0] as string).split("/").at(-1) as string;
+      let shown = name;
+      try {
+        shown = decodeURIComponent(name);
+      } catch {}
+      return { href: action.url, label: `Download ${shown}`, download: true };
+    }
+    case "open": {
+      const url = new URL(action.url);
+      return { href: action.url, label: `Open ${url.host || url.pathname}`, outside: true };
+    }
+    default:
+      return null;
+  }
 }

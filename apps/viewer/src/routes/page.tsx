@@ -46,7 +46,23 @@ export function PageRoute() {
   useTitle(page?.title ?? (page ? page.key : null), artifact?.title);
   // An artifact that folded a page into another keeps its old links alive: the latest version opens
   // where the artifact itself does. A pinned version never had the page, so that one isn't found.
-  const gone = artifact && loaded && !pinned && params.page && !page ? artifactHref(artifact) : null;
+  // A remembered answer can be older than the page, so the address is only given up on a fresh one.
+  const missing =
+    artifact && loaded && !pinned && params.page && !page
+      ? `${artifact.id}/${artifact.latestVersion}/${params.page}`
+      : null;
+  const confirmed = useSignal<string | null>(null);
+  useEffect(() => {
+    if (!missing) return;
+    let current = true;
+    remote.refresh().then(() => {
+      if (current) confirmed.value = missing;
+    });
+    return () => {
+      current = false;
+    };
+  }, [missing]);
+  const gone = artifact && missing && confirmed.value === missing ? artifactHref(artifact) : null;
   useEffect(() => {
     if (gone) route(gone, true);
   }, [gone]);
@@ -70,12 +86,13 @@ export function PageRoute() {
               artifact={artifact}
               page={page}
               pages={loaded.pages}
+              pinned={pinned}
               version={version}
               previous={loaded.previous}
               threads={threads}
               onChanged={remote.refresh}
             />
-          ) : gone ? (
+          ) : missing && !remote.error.value ? (
             <PlaceholderPage />
           ) : (
             <NotFound />
@@ -90,6 +107,7 @@ function PageView({
   artifact,
   page,
   pages: siblings,
+  pinned,
   version,
   previous,
   threads,
@@ -98,6 +116,7 @@ function PageView({
   artifact: Artifact;
   page: VersionPage;
   pages: readonly VersionPage[];
+  pinned: number | null;
   version: number;
   previous: number | null;
   threads: Remote<Thread[]>;
@@ -133,6 +152,7 @@ function PageView({
           artifact={artifact}
           page={page}
           pages={siblings}
+          pinned={pinned}
           version={version}
           threads={threads}
           onChanged={onChanged}
@@ -148,7 +168,14 @@ function PageView({
       ) : page.kind === "article" ? (
         <ArticleView artifact={artifact} page={page} version={version} previous={previous} {...chrome} />
       ) : (
-        <CanvasView artifact={artifact} page={page} version={version} {...chrome} />
+        <CanvasView
+          artifact={artifact}
+          page={page}
+          pages={siblings}
+          pinned={pinned}
+          version={version}
+          {...chrome}
+        />
       )}
       {page.kind !== "prototype" && pages.value && (
         <ArtifactSheet

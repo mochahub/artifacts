@@ -284,8 +284,14 @@ export async function devCommand({ flags: given }: Input<never, { port?: string 
     }
     if (request.method === "GET") {
       if (!existsSync(path)) return fail(404, "not_found", "Not found.");
-      if (kind === "files")
-        return answer<typeof UrlResponse>({ url: `${viewerOrigin}/__data/${scope}/${key}` });
+      if (kind === "files") {
+        const url = `${viewerOrigin}/__data/${scope}/${key}`;
+        // As the server does: the bridge asks for the address, and a link someone followed is sent to it.
+        if (request.headers.get("accept")?.includes("application/json"))
+          return answer<typeof UrlResponse>({ url });
+        const download = new URL(request.url).searchParams.has("download") ? "?download=1" : "";
+        return Response.redirect(`${url}${download}`, 302);
+      }
       return answer<typeof DataValue>({
         value: JSON.parse(readFileSync(path, "utf8")),
         etag: etagIfAny(path),
@@ -404,7 +410,10 @@ export async function devCommand({ flags: given }: Input<never, { port?: string 
       const name = decodeURIComponent(path.slice("/__data/".length));
       if (!isDataKey(name)) return fail(404, "not_found", "Not found.");
       const file = join(dataDir, "files", name);
-      return existsSync(file) ? new Response(Bun.file(file)) : fail(404, "not_found", "Not found.");
+      if (!existsSync(file)) return fail(404, "not_found", "Not found.");
+      return new Response(Bun.file(file), {
+        headers: url.searchParams.has("download") ? { "Content-Disposition": "attachment" } : {},
+      });
     }
     if (path.startsWith("/api/")) return fail(404, "not_found", "That isn't available locally.");
     const asset = assets.get(path) ?? assets.get("/index.html");

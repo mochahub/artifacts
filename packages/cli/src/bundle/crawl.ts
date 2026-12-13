@@ -201,20 +201,48 @@ export async function crawl(root: string, manifest: Manifest): Promise<Crawled> 
     queue.push({ path, from });
   };
 
+  const inFolder = (relativeTo: string, reference: string) =>
+    normalize(join(relativeTo, cleanUrl(reference)))
+      .split(sep)
+      .join("/");
+
   /**
-   * A link someone follows, not a file the page loads. One to another file of the artifact publishes
-   * that file, so a page can link to pages the manifest doesn't list. Another site, a path from the
-   * viewer's root and a page's own id are the viewer's to open.
+   * A link someone follows, not a file the page loads. Only a free-form page's links are followed, and
+   * those of the files it links to: a board is a picture of a product, and its links go nowhere. A link
+   * to another file of the artifact publishes that file. Another site, a path from the viewer's root, the
+   * backend and a page's own id are not files. A link to nothing is a warning, since the page still works.
    */
   const pageIds = new Set(manifest.pages.map((page) => page.id));
+  const linked = new Set(
+    manifest.pages.flatMap((page) => (page.kind === "prototype" ? [inFolder("", page.src)] : [])),
+  );
+  const followed = new Set<string>();
   const addLink = (reference: string, from: string, relativeTo: string) => {
-    if (classify(reference) !== "relative") return;
-    const target = cleanUrl(reference);
-    if (!target) return;
-    const path = normalize(join(relativeTo, target)).split(sep).join("/");
-    if (pageIds.has(path) && !existsSync(join(root, path))) return;
-    add(reference, from, relativeTo);
+    if (classify(reference) !== "relative" || /^(\.\/)?api\//.test(reference.trim())) return;
+    if (!cleanUrl(reference)) return;
+    const path = inFolder(relativeTo, reference);
+    const absolute = join(root, path);
+    const outside = path.startsWith("../") || path === "..";
+    if (outside || !existsSync(absolute) || !statSync(absolute).isFile()) {
+      if (!outside && pageIds.has(path)) return;
+      problems.push({
+        rule: "links/missing",
+        severity: "warning",
+        file: from,
+        message: `${from} links to ${reference}, which is no file or page of this artifact, so the link opens nothing.`,
+      });
+      return;
+    }
+    linked.add(path);
+    if (files.has(path)) follow(path);
+    else queue.push({ path, from });
   };
+  function follow(path: string) {
+    if (followed.has(path) || !/\.html?$/i.test(path)) return;
+    followed.add(path);
+    const { links } = htmlRefs(readFileSync(join(root, path), "utf8"));
+    for (const link of links) addLink(link, path, dirname(path));
+  }
 
   for (const page of manifest.pages) {
     if (page.kind === "article" || page.kind === "prototype") add(page.src, MANIFEST, "");
@@ -261,9 +289,9 @@ export async function crawl(root: string, manifest: Manifest): Promise<Crawled> 
     const dir = dirname(path);
     const extension = extname(path).toLowerCase();
     if (extension === ".html" || extension === ".htm") {
-      const { refs, links, css, scripts } = htmlRefs(readFileSync(absolute, "utf8"));
+      const { refs, css, scripts } = htmlRefs(readFileSync(absolute, "utf8"));
       for (const ref of refs) add(ref, path, dir);
-      for (const link of links) addLink(link, path, dir);
+      if (linked.has(path)) follow(path);
       for (const block of css) for (const ref of cssRefs(block)) add(ref, path, dir);
       for (const block of scripts)
         for (const ref of jsRefs(block)) if (ref.startsWith(".")) add(ref, path, dir);

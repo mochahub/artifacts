@@ -22,13 +22,23 @@ type Props = {
   page: PrototypePage;
   /** Every page of this version: a link in the page to one of them opens it. */
   pages: readonly VersionPage[];
+  /** The version in the address, when it isn't simply the latest. */
+  pinned?: number | null;
   version: number;
   threads: Remote<Thread[]>;
   onChanged(): void;
 };
 
 /** A free-form page fills the window, with review controls behind its corner button. */
-export function PrototypeView({ artifact, page, pages: siblings, version, threads, onChanged }: Props) {
+export function PrototypeView({
+  artifact,
+  page,
+  pages: siblings,
+  pinned: pinnedVersion,
+  version,
+  threads,
+  onChanged,
+}: Props) {
   const scope = useSignal<DataScope | null>(null);
   const pages = useSignal<HTMLButtonElement | null>(null);
   const title = page.title ?? page.key;
@@ -82,6 +92,7 @@ export function PrototypeView({ artifact, page, pages: siblings, version, thread
           path={page.meta.livePath ?? ""}
           page={page.key}
           pages={siblings}
+          pinned={pinnedVersion}
           onUse={(used) => {
             scope.value = used;
           }}

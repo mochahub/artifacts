@@ -1,4 +1,4 @@
-import type { Artifact, CanvasFrame, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
+import type { Artifact, CanvasFrame, DataScope, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
@@ -21,6 +21,9 @@ export type CanvasPage = VersionPageOf<"canvas" | "deck">;
 type Props = {
   artifact: Artifact;
   page: CanvasPage;
+  /** Every page of this version, and the version when the address pins one: a live frame's links use both. */
+  pages?: readonly VersionPage[];
+  pinned?: number | null;
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
@@ -34,12 +37,15 @@ function TryIt({
   frame,
   version,
   engine,
+  page,
+  pages,
+  pinned,
 }: {
   artifact: Artifact;
   frame: CanvasFrame;
   version: number;
   engine: CanvasEngine | null;
-}) {
+} & Pick<Props, "pages" | "pinned"> & { page: string }) {
   const scope = useSignal<DataScope | null>(null);
   const host = useSignal<HTMLElement | null>(null);
   useEffect(() => {
@@ -55,6 +61,9 @@ function TryIt({
             artifact={artifact}
             version={version}
             path={frame.livePath as string}
+            page={page}
+            pages={pages}
+            pinned={pinned}
             width={frame.w}
             height={frame.h}
             onUse={(used) => {
@@ -92,6 +101,8 @@ export function CanvasView(props: Props) {
 function FrameCanvas({
   artifact,
   page,
+  pages,
+  pinned: pinnedVersion,
   version,
   latest,
   threads,
@@ -304,7 +315,15 @@ function FrameCanvas({
         />
       )}
       {trying.value && (
-        <TryIt artifact={artifact} frame={trying.value} version={version} engine={engine.current} />
+        <TryIt
+          artifact={artifact}
+          frame={trying.value}
+          version={version}
+          engine={engine.current}
+          page={page.key}
+          pages={pages}
+          pinned={pinnedVersion}
+        />
       )}
       {commenting.value && (
         <div class="pick-hint">

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { downloadHref, type LinkAction, type LinkContext, resolveLink } from "./links.ts";
+import { downloadHref, type LinkAction, type LinkContext, pressFor, resolveLink } from "./links.ts";
 
 const base = "https://content.test/t/tok/v7/";
 const context: LinkContext = {
@@ -16,14 +16,18 @@ const context: LinkContext = {
 const follow = (href: string) => resolveLink(href, context);
 
 describe("a link to one of the artifact's own files", () => {
-  test("opens the page that file is", () => {
-    expect(follow(`${base}process.html`)).toEqual({ kind: "page", key: "process" });
-    expect(follow(`${base}process.html?x=1#cast`)).toEqual({ kind: "page", key: "process" });
-    expect(follow(`${base}extras/behind%20the%20scenes.html`)).toEqual({ kind: "page", key: "extras" });
+  test("opens the page that file is, and keeps the place on it the link names", () => {
+    expect(follow(`${base}process.html`)).toEqual({ kind: "page", key: "process", hash: "" });
+    expect(follow(`${base}process.html?x=1#cast`)).toEqual({ kind: "page", key: "process", hash: "#cast" });
+    expect(follow(`${base}extras/behind%20the%20scenes.html`)).toEqual({
+      kind: "page",
+      key: "extras",
+      hash: "",
+    });
   });
 
   test("opens a page with no file of its own by its id", () => {
-    expect(follow(`${base}stills`)).toEqual({ kind: "page", key: "stills" });
+    expect(follow(`${base}stills`)).toEqual({ kind: "page", key: "stills", hash: "" });
   });
 
   test("is the frame's own when it is the page already shown, or no page at all", () => {
@@ -32,6 +36,13 @@ describe("a link to one of the artifact's own files", () => {
       kind: "frame",
       href: `${base}notes/appendix.html`,
     });
+    // By its id there is no such file to load: the frame gets the file the page is.
+    expect(follow(`${base}film#cast`)).toEqual({ kind: "frame", href: `${base}film.html#cast` });
+    expect(resolveLink(`${base}extras`, { ...context, current: "extras" })).toEqual({
+      kind: "frame",
+      href: `${base}extras/behind%20the%20scenes.html`,
+    });
+    expect(resolveLink(`${base}stills`, { ...context, current: "stills" })).toEqual({ kind: "refuse" });
   });
 
   test("is refused when its path can't be read", () => {
@@ -73,6 +84,16 @@ describe("a link from the site root", () => {
       "/t/other-token/v7/film.html",
       "/_a/anchor.js",
       "//evil.test/x",
+      // These act on arrival, or on the account of whoever arrives.
+      "/s/share-token",
+      "/join/invite-token",
+      "/reset/reset-token",
+      "/device",
+      "/device/connect?code=ABCD",
+      "/sign-in?next=/",
+      "/settings/people",
+      "/inbox/share",
+      "/wikis/handbook/proposals/7",
     ]) {
       expect(follow(`https://content.test${path}`)).toEqual({ kind: "refuse" });
     }
@@ -97,6 +118,44 @@ describe("a link to somewhere else", () => {
     ]) {
       expect(follow(href)).toEqual({ kind: "refuse" });
     }
+  });
+});
+
+describe("what a link looks like when someone has to press it", () => {
+  const page = (key: string) => ({
+    href: `/demo/film/${key}`,
+    title: key === "process" ? "How we made it" : key,
+  });
+
+  test("a page by its title, a place by its path, a file by its name, a site by its host", () => {
+    expect(pressFor({ kind: "page", key: "process", hash: "#cast" }, page)).toEqual({
+      href: "/demo/film/process#cast",
+      label: "Open How we made it",
+    });
+    expect(pressFor({ kind: "route", path: "/demo/another?x=1" }, page)).toEqual({
+      href: "/demo/another?x=1",
+      label: "Open /demo/another",
+    });
+    expect(
+      pressFor({ kind: "download", url: "/api/artifacts/a1/files/shared/The%20Cut.mp4?download=1" }, page),
+    ).toEqual({
+      href: "/api/artifacts/a1/files/shared/The%20Cut.mp4?download=1",
+      label: "Download The Cut.mp4",
+      download: true,
+    });
+    expect(pressFor({ kind: "open", url: "https://cloud.example/s/abc" }, page)).toEqual({
+      href: "https://cloud.example/s/abc",
+      label: "Open cloud.example",
+      outside: true,
+    });
+    expect(pressFor({ kind: "open", url: "mailto:owner@example.test" }, page)).toMatchObject({
+      label: "Open owner@example.test",
+    });
+  });
+
+  test("nothing for what the frame opens itself, or what is refused", () => {
+    expect(pressFor({ kind: "frame", href: "https://content.test/t/tok/v7/notes.html" }, page)).toBeNull();
+    expect(pressFor({ kind: "refuse" }, page)).toBeNull();
   });
 });
 
