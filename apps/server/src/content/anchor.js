@@ -67,8 +67,36 @@
     }
   }
 
+  // Links. A sandboxed frame can't open a site, save a file or change the viewer's address, so a followed
+  // link goes to the viewer, once it says it takes them. Until then a link is the browser's.
+  let takesLinks = false;
+  send("link.hello");
+  doc.addEventListener("click", (e) => {
+    if (!takesLinks || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+      return;
+    const a = e.target?.closest?.("a[href]");
+    const href = a?.getAttribute("href");
+    // An SVG link's href isn't text, and "#top" is a jump within this page.
+    if (typeof href !== "string" || typeof a.href !== "string" || /^\s*(#|$)/.test(href)) return;
+    let url;
+    try {
+      url = new URL(href, doc.baseURI);
+    } catch {
+      return;
+    }
+    const at = window.location;
+    if (!/^(https?|mailto):$/.test(url.protocol)) return;
+    if (url.hash && url.origin === at.origin && url.pathname === at.pathname && url.search === at.search)
+      return;
+    e.preventDefault();
+    send("link", { href: url.href });
+  });
+
   window.addEventListener("message", ({ source, data }) => {
     if (source !== parent || data?.artifacts !== 1) return;
+    if (data.kind === "link.ready") takesLinks = true;
+    // A link to one of this artifact's own files comes back: the frame opens it.
+    if (data.kind === "link.go" && typeof data.href === "string") window.location.assign(data.href);
     if (data.kind === "anchor.pick") send(data.kind, { id: data.id, anchor: pick(data.at) });
     if (data.kind === "anchor.locate" && Array.isArray(data.anchors)) {
       const marked = new Map();

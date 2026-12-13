@@ -1,0 +1,11 @@
+{
+  "project": "demo",
+  "slug": "linked",
+  "title": "The lighthouse film",
+  "summary": "Fixture: a film page that links to its own making-of page, a notes page, a stored file and another site.",
+  "pages": [
+    { "id": "film", "title": "Film", "kind": "prototype", "src": "index.html", "device": "none" },
+    { "id": "making", "title": "How it was made", "kind": "prototype", "src": "making.html", "device": "none" },
+    { "id": "notes", "title": "Notes", "kind": "article", "src": "notes.md" }
+  ]
+}

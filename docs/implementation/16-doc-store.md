@@ -8,7 +8,7 @@
 
 ## Principles
 
-- **Every item opens full window.** The viewer's only chrome on a page is the corner button (06, "Artifact sheet"). Never clamp a page's width, and never float chrome over its content.
+- **Every item opens full window.** The viewer's only chrome on a page is the corner button (06, "Artifact sheet"). Never clamp a page's width, and never float chrome over its content. Getting between an artifact's pages is the artifact's own design, made of its own links (08, "Links"); the corner sheet's page list is only the fallback.
 - **A type is a label plus a design guide.** It isn't a viewer. The types are `docs`, `slides`, `sheets`, `design`, `data` and `whiteboard`. Null is a plain page. People and agents can change it.
 - **Works with or without T3.** Without T3, "+ New" copies a prompt, and agents pick up comments with `artifacts status`, as today.
 - **Big files are links.** Agents paste Nextcloud (or any) links, and the viewer shows them as cards. The server never fetches, stores or streams them.

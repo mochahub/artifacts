@@ -6,6 +6,9 @@ export const projectHref = (slug: string) => `/${slug}`;
 export const teamHref = (slug: string) => `/settings/teams/${slug}`;
 export const artifactHref = ({ project, slug }: Ref, page?: string | null) =>
   `/${project}/${slug}${page ? `/${page}` : ""}`;
+/** A page of the latest version, or of one version when someone is looking at that one. */
+export const pageHref = (ref: Ref, page: string, pinned?: number | null) =>
+  pinned ? `${artifactHref(ref)}/v/${pinned}/${page}` : artifactHref(ref, page);
 /** Opens a page at one of its comments (06, "URL state"). */
 export const threadHref = (ref: Ref, page: string, n: number) => `${artifactHref(ref, page)}?c=${n}`;
 /** Opens a canvas page at one of its frames. */

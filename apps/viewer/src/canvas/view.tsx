@@ -1,10 +1,9 @@
-import type { Artifact, CanvasFrame, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
+import type { Artifact, CanvasFrame, DataScope, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { Images, Play } from "lucide-preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
-import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { LiveFrame, SavedNotice } from "../live/frame.tsx";
@@ -22,6 +21,9 @@ export type CanvasPage = VersionPageOf<"canvas" | "deck">;
 type Props = {
   artifact: Artifact;
   page: CanvasPage;
+  /** Every page of this version, and the version when the address pins one: a live frame's links use both. */
+  pages?: readonly VersionPage[];
+  pinned?: number | null;
   version: number;
   latest: boolean;
   threads: Remote<Thread[]>;
@@ -35,12 +37,15 @@ function TryIt({
   frame,
   version,
   engine,
+  page,
+  pages,
+  pinned,
 }: {
   artifact: Artifact;
   frame: CanvasFrame;
   version: number;
   engine: CanvasEngine | null;
-}) {
+} & Pick<Props, "pages" | "pinned"> & { page: string }) {
   const scope = useSignal<DataScope | null>(null);
   const host = useSignal<HTMLElement | null>(null);
   useEffect(() => {
@@ -56,6 +61,9 @@ function TryIt({
             artifact={artifact}
             version={version}
             path={frame.livePath as string}
+            page={page}
+            pages={pages}
+            pinned={pinned}
             width={frame.w}
             height={frame.h}
             onUse={(used) => {
@@ -93,6 +101,8 @@ export function CanvasView(props: Props) {
 function FrameCanvas({
   artifact,
   page,
+  pages,
+  pinned: pinnedVersion,
   version,
   latest,
   threads,
@@ -266,55 +276,54 @@ function FrameCanvas({
         </div>
       )}
       {!draft.value && !commenting.value && (
-        <>
-          <ArtifactPages
-            artifact={artifact}
-            current={page.key}
-            variant="float"
-            onCanvas
-            hasActions={Boolean(trying.value || editKey)}
-          />
-          <CornerButton
-            title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
-            open={openCount}
-            onClick={(anchor) =>
-              onPages(anchor, {
-                tools: [
-                  {
-                    label: "Frames",
-                    Icon: Images,
-                    count: page.frames.length,
-                    onClick() {
-                      framesOpen.value = true;
-                    },
+        <CornerButton
+          title={`${page.title ?? page.key}, ${artifact.title}, v${version}`}
+          open={openCount}
+          onClick={(anchor) =>
+            onPages(anchor, {
+              tools: [
+                {
+                  label: "Frames",
+                  Icon: Images,
+                  count: page.frames.length,
+                  onClick() {
+                    framesOpen.value = true;
                   },
-                  ...(frame?.live && !trying.value
-                    ? [
-                        {
-                          label: "Try it",
-                          Icon: Play,
-                          onClick: () => {
-                            trying.value = frame;
-                          },
-                        },
-                      ]
-                    : []),
-                ],
-                onComment: canComment
-                  ? () => {
-                      commenting.value = true;
-                    }
-                  : undefined,
-                onComments: () => {
-                  listOpen.value = true;
                 },
-              })
-            }
-          />
-        </>
+                ...(frame?.live && !trying.value
+                  ? [
+                      {
+                        label: "Try it",
+                        Icon: Play,
+                        onClick: () => {
+                          trying.value = frame;
+                        },
+                      },
+                    ]
+                  : []),
+              ],
+              onComment: canComment
+                ? () => {
+                    commenting.value = true;
+                  }
+                : undefined,
+              onComments: () => {
+                listOpen.value = true;
+              },
+            })
+          }
+        />
       )}
       {trying.value && (
-        <TryIt artifact={artifact} frame={trying.value} version={version} engine={engine.current} />
+        <TryIt
+          artifact={artifact}
+          frame={trying.value}
+          version={version}
+          engine={engine.current}
+          page={page.key}
+          pages={pages}
+          pinned={pinnedVersion}
+        />
       )}
       {commenting.value && (
         <div class="pick-hint">

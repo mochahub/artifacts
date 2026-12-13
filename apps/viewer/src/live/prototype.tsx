@@ -1,7 +1,6 @@
-import type { Artifact, DataScope, Thread, VersionPageOf } from "@artifacts/schema";
+import type { Artifact, DataScope, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useMemo } from "preact/hooks";
-import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { CornerButton } from "../components/corner.tsx";
 import type { Remote } from "../poll.ts";
@@ -21,13 +20,25 @@ export type PrototypePage = VersionPageOf<"prototype">;
 type Props = {
   artifact: Artifact;
   page: PrototypePage;
+  /** Every page of this version: a link in the page to one of them opens it. */
+  pages: readonly VersionPage[];
+  /** The version in the address, when it isn't simply the latest. */
+  pinned?: number | null;
   version: number;
   threads: Remote<Thread[]>;
   onChanged(): void;
 };
 
 /** A free-form page fills the window, with review controls behind its corner button. */
-export function PrototypeView({ artifact, page, version, threads, onChanged }: Props) {
+export function PrototypeView({
+  artifact,
+  page,
+  pages: siblings,
+  pinned: pinnedVersion,
+  version,
+  threads,
+  onChanged,
+}: Props) {
   const scope = useSignal<DataScope | null>(null);
   const pages = useSignal<HTMLButtonElement | null>(null);
   const title = page.title ?? page.key;
@@ -79,6 +90,9 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
           artifact={artifact}
           version={version}
           path={page.meta.livePath ?? ""}
+          page={page.key}
+          pages={siblings}
+          pinned={pinnedVersion}
           onUse={(used) => {
             scope.value = used;
           }}
@@ -106,16 +120,13 @@ export function PrototypeView({ artifact, page, version, threads, onChanged }: P
         />
       )}
       {!pins.picking && !review.draft.value && (
-        <>
-          <ArtifactPages artifact={artifact} current={page.key} variant="float" />
-          <CornerButton
-            open={open}
-            title={`${artifact.title}, v${version}: share, comments and versions`}
-            onClick={(anchor) => {
-              pages.value = anchor;
-            }}
-          />
-        </>
+        <CornerButton
+          open={open}
+          title={`${artifact.title}, v${version}: pages, share and versions`}
+          onClick={(anchor) => {
+            pages.value = anchor;
+          }}
+        />
       )}
       {pages.value && (
         <ArtifactSheet

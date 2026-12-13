@@ -85,6 +85,9 @@ function TappedNotifications() {
   return null;
 }
 
+/** The router leaves the API's addresses to the browser: a link to a stored file is a download, not a page. */
+const APP_LINKS = /^(?!(?:https?:\/\/[^/]+)?\/api\/)/;
+
 function App() {
   if (!ready.value) return null;
   if (bootFailed.value) {
@@ -97,7 +100,7 @@ function App() {
   // In setup mode, every route renders the same page (06).
   if (!meta.value?.orgName) return <AlmostReady />;
   return (
-    <LocationProvider>
+    <LocationProvider scope={APP_LINKS}>
       <ErrorBoundary>
         <Router>
           <Route path="/" component={Home} />

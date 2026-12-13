@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The lighthouse film</title>
+    <style>
+      body { font: 17px/1.5 system-ui, sans-serif; margin: 0; padding: 32px 20px 96px; max-width: 640px; }
+      a { display: block; min-height: 44px; }
+      #far { margin-top: 1400px; }
+    </style>
+  </head>
+  <body>
+    <h1 data-anchor="title">The lighthouse film</h1>
+    <nav aria-label="Behind the film" data-anchor="behind">
+      <a href="making.html">How it was made</a>
+      <a href="making.html#method">The method</a>
+      <a href="notes">Notes</a>
+      <a href="appendix.html">Appendix</a>
+      <a href="#far">Jump to the credits</a>
+    </nav>
+    <a id="stored" href="/api/artifacts/unknown/files/shared/cut.mp4">Download the cut</a>
+    <a id="outside" href="http://outside.test/folder">Open the shared folder</a>
+    <p id="far" data-anchor="credits">Credits</p>
+    <script>
+      // Opened at #pushy, this page sends the viewer a link by itself, with no press, then says so in
+      // the console: a test can wait for that without looking into the page.
+      if (location.hash === "#pushy") {
+        addEventListener("load", () => {
+          const href = new URL("making.html#method", location.href).href;
+          setTimeout(() => {
+            parent.postMessage({ artifacts: 1, kind: "link", href }, "*");
+            setTimeout(() => console.log("pushy: sent"), 150);
+          }, 200);
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -1,13 +1,21 @@
-import type { Artifact, ContentToken, DataScope } from "@artifacts/schema";
+import type { Artifact, ContentToken, DataScope, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useLocation } from "preact-iso";
 import { message, post } from "../api.ts";
+import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
+import { type Press, pressFor, resolveLink } from "./links.ts";
 
 type Props = {
   artifact: Artifact;
   version: number;
   path: string;
+  /** The page this frame shows and the pages beside it, so a link to one of them opens it here. */
+  page?: string;
+  pages?: readonly VersionPage[];
+  /** The version in the address, when it isn't simply the latest: links between pages stay in it. */
+  pinned?: number | null;
   width?: number;
   height?: number;
   onUse?(scope: DataScope): void;
@@ -16,18 +24,63 @@ type Props = {
 };
 
 /** A live page in its sandbox: only allow-scripts, never allow-same-origin (04). */
-export function LiveFrame({ artifact, version, path, width, height, ...events }: Props) {
+export function LiveFrame({ artifact, version, path, page, pages, pinned, width, height, ...events }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const src = useSignal<string | null>(null);
   const error = useSignal<string | null>(null);
+  const offer = useSignal<Press | null>(null);
+  const { route } = useLocation();
   // Keep the bridge attached while its handlers change.
   const handlers = useRef(events);
   handlers.current = events;
+  const base = useRef("");
+  const followed = useRef(Number.NEGATIVE_INFINITY);
+
+  /** The page owns its navigation (08): the viewer only carries out what a link there names. */
+  const follow = useRef((_href: string): string | undefined => undefined);
+  follow.current = (href) => {
+    const action = resolveLink(href, {
+      base: base.current,
+      origin: location.origin,
+      current: page ?? "",
+      pages: (pages ?? []).map((entry) => ({
+        key: entry.key,
+        path: entry.kind === "prototype" ? (entry.meta.livePath ?? null) : null,
+      })),
+    });
+    if (action.kind === "frame") return action.href;
+    const press = pressFor(action, (key) => ({
+      href: pageHref(artifact, key, pinned),
+      title: pages?.find((entry) => entry.key === key)?.title ?? key,
+    }));
+    if (!press) return undefined;
+    // Only a press counts. A page can say "link" whenever it likes, so one it sends with nobody
+    // pressing, or right behind another, moves nobody: it becomes a link the person can press.
+    const now = performance.now();
+    const pressed = (navigator.userActivation?.isActive ?? true) && now - followed.current > FOLLOW_GAP_MS;
+    followed.current = now;
+    if (!pressed) offer.value = press;
+    else if (press.download) saveFile(press.href);
+    else if (!press.outside) route(press.href);
+    // A browser that won't open a tab for a click it didn't see gets the same link to press.
+    else if (!openTab(press.href)) offer.value = press;
+    return undefined;
+  };
+  useEffect(() => {
+    if (!offer.value) return;
+    const timer = setTimeout(() => {
+      offer.value = null;
+    }, OFFER_MS);
+    return () => clearTimeout(timer);
+  }, [offer.value]);
 
   useEffect(() => {
     post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version })
-      .then(({ base }) => {
-        src.value = `${base}${path.split("/").map(encodeURIComponent).join("/")}`;
+      .then((token) => {
+        base.current = token.base;
+        // A link to another page can name a place on it, and so can the address someone was sent.
+        const at = page && !location.hash.startsWith("#frame=") ? location.hash : "";
+        src.value = `${token.base}${path.split("/").map(encodeURIComponent).join("/")}${at}`;
       })
       .catch((failure) => {
         error.value = message(failure, "Live previews aren't available.");
@@ -44,24 +97,68 @@ export function LiveFrame({ artifact, version, path, width, height, ...events }:
       canWrite: artifact.permissions.comment,
       onUse: (scope) => handlers.current.onUse?.(scope),
       onAnchor: (message) => handlers.current.onAnchor?.(message),
+      onLink: (href) => follow.current(href),
     });
   }, [src.value, artifact.id, artifact.permissions.comment]);
 
   if (error.value) return <p class="err">{error.value}</p>;
   if (!src.value) return null;
   return (
-    <iframe
-      ref={iframe}
-      onLoad={(event) => events.onFrameLoad?.(event.currentTarget)}
-      class="live"
-      title="Live preview"
-      sandbox="allow-scripts"
-      allow="fullscreen"
-      referrerpolicy="no-referrer"
-      src={src.value}
-      style={{ width: width ? `${width}px` : "100%", height: height ? `${height}px` : "100%" }}
-    />
+    <>
+      <iframe
+        ref={iframe}
+        onLoad={(event) => events.onFrameLoad?.(event.currentTarget)}
+        class="live"
+        title="Live preview"
+        sandbox="allow-scripts"
+        allow="fullscreen"
+        referrerpolicy="no-referrer"
+        src={src.value}
+        style={{ width: width ? `${width}px` : "100%", height: height ? `${height}px` : "100%" }}
+      />
+      {offer.value && (
+        <a
+          class="notice link-out"
+          href={offer.value.href}
+          {...(offer.value.outside ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          {...(offer.value.download ? { download: "" } : {})}
+          onClick={() => {
+            offer.value = null;
+          }}
+        >
+          {offer.value.label}
+        </a>
+      )}
+    </>
   );
+}
+
+/** Two links can't be followed closer together than this: a press is one link. */
+const FOLLOW_GAP_MS = 400;
+const OFFER_MS = 10_000;
+
+/** False when the browser refused: it only opens a tab for a click it counts as the person's own. */
+function openTab(url: string) {
+  if (url.startsWith("mailto:")) {
+    location.href = url;
+    return true;
+  }
+  const tab = window.open(url, "_blank");
+  if (!tab) return false;
+  // Asking for no opener up front hides whether the tab opened at all, so it is cut here instead.
+  tab.opener = null;
+  return true;
+}
+
+/** Starts a download without leaving the page: the server sends a stored file as an attachment. */
+function saveFile(url: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
 }
 
 /** Where a frame's saves go, once it first saves or reads. */

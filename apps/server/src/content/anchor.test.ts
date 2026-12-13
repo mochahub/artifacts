@@ -25,6 +25,7 @@ function frame(selection: unknown = "Selected text") {
     ["[data-anchor]", [anchor]],
   ]);
   const document = {
+    baseURI: "https://content.test/t/tok/v3/film.html",
     documentElement: { scrollTop: 450, scrollHeight: 1800 },
     elementFromPoint: () => hit,
     querySelectorAll: (selector: string) => selectors.get(selector) ?? [],
@@ -35,8 +36,15 @@ function frame(selection: unknown = "Selected text") {
   let frames: (() => void)[] = [];
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => sent.push(message) };
+  const went: string[] = [];
   const window = {
     parent,
+    location: {
+      origin: "https://content.test",
+      pathname: "/t/tok/v3/film.html",
+      search: "",
+      assign: (href: string) => went.push(href),
+    },
     addEventListener: (kind: string, listener: (event: unknown) => void) => listeners.set(kind, listener),
     requestAnimationFrame: (callback: () => void) => frames.push(callback),
     getSelection: () => selection,
@@ -44,6 +52,7 @@ function frame(selection: unknown = "Selected text") {
   runInNewContext(script, {
     window,
     document,
+    URL,
     CSS: { escape: (s: string) => s },
     ResizeObserver: class {
       observe() {}
@@ -52,6 +61,27 @@ function frame(selection: unknown = "Selected text") {
   return {
     hit,
     anchor,
+    went,
+    /** Clicks a link with this href, and returns whether the page kept the click and what the viewer heard. */
+    click(href: string | object, event: Record<string, unknown> = {}) {
+      const before = sent.length;
+      let prevented = false;
+      const link = { getAttribute: () => href, href: typeof href === "string" ? href : { baseVal: "x" } };
+      listeners.get("document.click")?.({
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        defaultPrevented: false,
+        target: { closest: () => link },
+        preventDefault() {
+          prevented = true;
+        },
+        ...event,
+      });
+      return { prevented, sent: sent.length > before ? sent.at(-1) : undefined };
+    },
     /** Fires a page event, then runs the next frame, and returns what the viewer heard. */
     fire(kind: string) {
       listeners.get(kind)?.({});
@@ -62,8 +92,9 @@ function frame(selection: unknown = "Selected text") {
       return sent.slice(before);
     },
     send(data: object, source: unknown = parent) {
+      const before = sent.length;
       listeners.get("message")?.({ source, data: { artifacts: 1, ...data } });
-      return sent.at(-1);
+      return sent.length > before ? sent.at(-1) : undefined;
     },
     keydown(event: Record<string, unknown>) {
       const before = sent.length;
@@ -87,6 +118,14 @@ function frame(selection: unknown = "Selected text") {
     },
   };
 }
+
+test("asks the viewer whether it takes links, as soon as it runs", () => {
+  const { fire } = frame();
+  expect(fire("none")[0]).toBeDefined();
+  const { send } = frame();
+  // Nothing is sent back for a message that asks for nothing.
+  expect(send({ kind: "link.ready" })).toBeUndefined();
+});
 
 test("picks a short CSS path with an ID and sibling index, normalizes the hit, and records scroll and text", () => {
   const { send } = frame();
@@ -170,4 +209,45 @@ test("reports the selection's text and first and last lines, but not while the m
   expect(fire("scroll").at(-1)).toEqual(selected);
   text = " ";
   expect(fire("document.selectionchange").at(-1)).toEqual({ artifacts: 1, kind: "anchor.select" });
+});
+
+test("hands a followed link to the viewer, whole, once the viewer takes links", () => {
+  const { click, send } = frame();
+  // Before the viewer answers, a link is the browser's: an older viewer would never open it.
+  expect(click("process.html")).toEqual({ prevented: false, sent: undefined });
+  send({ kind: "link.ready" });
+  const handed = (href: string) => ({ prevented: true, sent: { artifacts: 1, kind: "link", href } });
+  expect(click("process.html")).toEqual(handed("https://content.test/t/tok/v3/process.html"));
+  expect(click("../v3/media/cut.mp4")).toEqual(handed("https://content.test/t/tok/v3/media/cut.mp4"));
+  expect(click("/api/artifacts/a1/files/shared/Cut.mp4")).toEqual(
+    handed("https://content.test/api/artifacts/a1/files/shared/Cut.mp4"),
+  );
+  expect(click("https://cloud.example/s/abc")).toEqual(handed("https://cloud.example/s/abc"));
+  expect(click("mailto:owner@example.test")).toEqual(handed("mailto:owner@example.test"));
+});
+
+test("leaves the page its own clicks: jumps within it, handled clicks, new-tab clicks and odd links", () => {
+  const { click, send } = frame();
+  send({ kind: "link.ready" });
+  const own = { prevented: false, sent: undefined };
+  expect(click("#files")).toEqual(own);
+  expect(click("#")).toEqual(own);
+  expect(click("film.html#files")).toEqual(own);
+  expect(click("javascript:void 0")).toEqual(own);
+  expect(click("http://[bad")).toEqual(own);
+  // An SVG link's href is an object, not text.
+  expect(click({})).toEqual(own);
+  expect(click("process.html", { defaultPrevented: true })).toEqual(own);
+  expect(click("process.html", { metaKey: true })).toEqual(own);
+  expect(click("process.html", { button: 1 })).toEqual(own);
+  expect(click("process.html", { target: { closest: () => null } })).toEqual(own);
+});
+
+test("opens a file itself when the viewer sends the link back, and only for the viewer", () => {
+  const { send, went } = frame();
+  send({ kind: "link.go", href: "https://content.test/t/tok/v3/notes.html" }, {});
+  expect(went).toEqual([]);
+  send({ kind: "link.go", href: 7 });
+  send({ kind: "link.go", href: "https://content.test/t/tok/v3/notes.html" });
+  expect(went).toEqual(["https://content.test/t/tok/v3/notes.html"]);
 });

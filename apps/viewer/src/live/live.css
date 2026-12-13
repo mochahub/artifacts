@@ -67,6 +67,13 @@
   border: 1px solid var(--sep);
   color: var(--tx);
 }
+/* A link the browser wouldn't open for the page: one press opens it. */
+.notice.link-out {
+  text-decoration: none;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
 
 /* Contextual actions sit beside the corner button. */
 .page-actions {

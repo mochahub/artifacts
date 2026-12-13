@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { init } from "es-module-lexer";
@@ -43,6 +43,74 @@ describe("what a bundle may reach", () => {
   test("a stray % in a reference is a missing file, not a crash", async () => {
     const { problems } = await crawlWith('<div data-frame="one"><img src="../100%.png"></div>');
     expect(problems.map((problem) => problem.rule)).toEqual(["files/missing"]);
+  });
+});
+
+describe("the links on a page", () => {
+  /** A free-form film page beside the fixture's board, which gets the same links. */
+  async function linked(links: string, prepare: (dir: string) => void = () => {}) {
+    const dir = copyFixture(fixture("small"));
+    const manifest = JSON.parse(readFileSync(join(dir, "artifact.json"), "utf8"));
+    manifest.pages.push({ id: "film", kind: "prototype", src: "film.html", device: "none" });
+    writeFileSync(join(dir, "artifact.json"), JSON.stringify(manifest));
+    writeFileSync(join(dir, "film.html"), `<h1>Film</h1>${links}`);
+    prepare(dir);
+    const loaded = loadManifest(dir);
+    return crawl(dir, loaded.manifest as NonNullable<typeof loaded.manifest>);
+  }
+
+  test("a link to another file of the artifact publishes it, what it needs, and what it links to", async () => {
+    const { files, problems } = await linked('<a href="making.html?from=film#cast">Making</a>', (dir) => {
+      writeFileSync(
+        join(dir, "making.html"),
+        '<img src="still.png"><a href="film.html">Back</a><a href="notes/more.html">More</a>',
+      );
+      writeFileSync(join(dir, "still.png"), "png");
+      mkdirSync(join(dir, "notes"));
+      writeFileSync(join(dir, "notes/more.html"), '<a href="../making.html">Up</a>');
+    });
+    expect(problems).toEqual([]);
+    for (const path of ["film.html", "making.html", "still.png", "notes/more.html"]) {
+      expect(files.has(path)).toBe(true);
+    }
+  });
+
+  test("a link to nothing, or out of the folder, is a warning and publishes nothing", async () => {
+    const { files, problems } = await linked(
+      '<a href="makng.html">Making</a><a href="../../elsewhere.html">Out</a>',
+    );
+    expect(problems).toMatchObject([
+      { rule: "links/missing", severity: "warning", file: "film.html" },
+      { rule: "links/missing", severity: "warning", file: "film.html" },
+    ]);
+    expect([...files.keys()].some((path) => path.includes("elsewhere"))).toBe(false);
+  });
+
+  test("other sites, the viewer's own paths, the backend, a page's id and jumps are not files", async () => {
+    const { files, problems } = await linked(
+      [
+        '<a href="https://cloud.example/s/abc">Folder</a>',
+        '<a href="/api/artifacts/a1/files/shared/Cut.mp4">Download</a>',
+        '<a href="/demo/another">Another artifact</a>',
+        '<a href="mailto:owner@example.test">Write</a>',
+        '<a href="#credits">Credits</a>',
+        '<a href="?speed=2">Faster</a>',
+        '<a href="api/export">Export</a>',
+        '<a href="mocks">By id</a>',
+        "<a>No address</a>",
+      ].join(""),
+    );
+    expect(problems).toEqual([]);
+    expect([...files.keys()].filter((path) => /mp4|mocks$|export/.test(path))).toEqual([]);
+  });
+
+  test("a board's links are a picture of a product: never followed, never a problem", async () => {
+    const { files, problems } = await crawlWith(
+      '<div data-frame="one"><a href="pricing.html">Pricing</a><a href="../secret.html">Other</a></div>',
+      (dir) => writeFileSync(join(dir, "secret.html"), "not linked from a page"),
+    );
+    expect(problems).toEqual([]);
+    expect(files.has("secret.html")).toBe(false);
   });
 });
 

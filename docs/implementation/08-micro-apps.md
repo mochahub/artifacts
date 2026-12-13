@@ -53,6 +53,27 @@ type Res = { artifacts: 1, id: string, ok: true, result: unknown }
 3. **Map to the API:** translate the op to the data API (03) with the viewer's own credentials (session or guest cookie), and post the result back to `event.source` with `targetOrigin "*"`. The data is the frame's own, so nothing leaks.
 4. **Limit:** cap in-flight requests at 8 per frame and drop the rest with `rate_limited`.
 
+**Links.** A sandboxed frame can't open another site, start a download or change the viewer's address, so a page's links go through the bridge too, and the page owns its navigation:
+
+```ts
+// frame → viewer, from the script the content host adds to every page
+{ artifacts: 1, kind: "link.hello" }               // once, when it runs
+{ artifacts: 1, kind: "link", href: string }       // a followed link, resolved to a whole address
+// viewer → frame
+{ artifacts: 1, kind: "link.ready" }               // the answer to hello: this viewer takes links
+{ artifacts: 1, kind: "link.go", href: string }    // a file of the frame's own: open it yourself
+```
+
+- **The frame** hands over a click on an `<a href>` only after `link.ready`, so a viewer that doesn't take links leaves them to the browser. It keeps what is the page's own: a click the page handled, a modified click, a jump within the page, and anything that isn't `http`, `https` or `mailto`.
+- **The viewer** (`live/links.ts`) reads the address where the frame resolved it:
+  - under the frame's own files: another page of the artifact, by its file or its id, is routed to; the page already shown, or a file that is no page, goes back as `link.go`;
+  - a path from the root, on the content host or the viewer's: `/api/artifacts/:id/files/:scope/:name` is saved, by a same-origin navigation with `?download` (the server then sends it as an attachment whatever its type); the rest of `/api`, `/t` and `/_a` is refused; anything else is a route in the viewer;
+  - another site: `window.open`, with the opener cut. A browser that won't open a tab for a click it didn't see gets a link the person can press.
+- **Only a press counts.** A page can post `link` whenever it likes, so the viewer acts only while the browser says someone pressed (`navigator.userActivation.isActive`, which a press in the frame also gives its parent), and not within 400 ms of the last link. Anything else becomes a link the person can press, shown for 10 seconds, and so does a tab the browser refused to open.
+- **Places a page can't send anyone:** `/s`, `/join`, `/reset`, `/device`, `/sign-in`, `/settings`, `/inbox` and `/wikis`, which act on arrival or on an account.
+- A link between pages keeps its fragment (the next frame's address gets it, as does a page opened at an address with one) and the pinned version, when the address has one.
+- The sandbox and the content host's CSP are unchanged: the frame gains nothing, and the viewer only does what a link in an article could already do.
+
 **Kit API** (`@artifacts/kit/data`): `data.shared` and `data.me`, each with:
 - `get(key)` → `{ value, etag } | null`
 - `put(key, value, { ifMatch })`, which throws `Conflict` on 412

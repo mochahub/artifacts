@@ -26,6 +26,11 @@ type Options = {
   /** The first time a frame saves or reads, so the viewer can say where it goes. */
   onUse?(scope: DataScope): void;
   onAnchor?(message: AnchorMessage): void;
+  /**
+   * Someone followed a link in the frame, resolved to a whole address. Returns an address for the frame
+   * to open itself, when the link is to one of its own files.
+   */
+  onLink?(href: string): string | undefined;
 };
 
 const path = (encoded: string) => encoded.split("/").map(encodeURIComponent).join("/");
@@ -34,7 +39,7 @@ const path = (encoded: string) => encoded.split("/").map(encodeURIComponent).joi
  * The viewer's side of the bridge (08). The artifact id comes from the iframe this viewer made, never
  * from the message, and only that iframe's window is listened to.
  */
-export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor }: Options) {
+export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor, onLink }: Options) {
   let inFlight = 0;
   const base = `/api/artifacts/${artifactId}`;
 
@@ -84,6 +89,16 @@ export function startBridge({ iframe, artifactId, canWrite, onUse, onAnchor }: O
     // equals null, so that case is refused outright.
     if (!event.source || event.source !== iframe.contentWindow || event.data?.artifacts !== 1) return;
     const { kind } = event.data;
+    if (kind === "link.hello" || kind === "link") {
+      if (!onLink) return;
+      const frame = event.source as Window;
+      if (kind === "link.hello") frame.postMessage({ artifacts: 1, kind: "link.ready" }, "*");
+      else if (typeof event.data.href === "string" && event.data.href.length <= 4096) {
+        const go = onLink(event.data.href);
+        if (go) frame.postMessage({ artifacts: 1, kind: "link.go", href: go }, "*");
+      }
+      return;
+    }
     if (
       kind === "anchor.pick" ||
       kind === "anchor.locate" ||

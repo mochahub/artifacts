@@ -69,8 +69,9 @@ describe("the content host", () => {
     expect(script.headers.get("x-content-type-options")).toBe("nosniff");
     const code = await script.text();
     expect(code).toContain("anchor.pick");
-    // Every free-form page loads it. 5 KB since it reports the selection, so the viewer can offer Comment.
-    expect(Buffer.byteLength(code)).toBeLessThan(5120);
+    // Every free-form page loads it. 6 KB since it hands a page's links to the viewer (08, "Links").
+    expect(code).toContain("link.hello");
+    expect(Buffer.byteLength(code)).toBeLessThan(6144);
   });
 
   test("answers byte ranges, which Safari needs for media", async () => {

@@ -171,10 +171,11 @@ export const inlineType = (type: string) => {
   return INLINE.test(essence) ? essence : null;
 };
 
-export async function fileUrl(deps: Deps, objectKey: string) {
+/** `download` saves the file whatever its type: a link on a page that says Download must not open a player. */
+export async function fileUrl(deps: Deps, objectKey: string, { download = false } = {}) {
   const head = await deps.bucket.head(objectKey);
   if (!head) throw new ApiError("not_found", "Not found.");
-  const inline = inlineType(head.contentType ?? "");
+  const inline = download ? null : inlineType(head.contentType ?? "");
   return deps.bucket.presignGet(objectKey, {
     responseContentType: inline ?? "application/octet-stream",
     responseContentDisposition: inline ? undefined : "attachment",

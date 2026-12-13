@@ -4,7 +4,6 @@ import { useSignal } from "@preact/signals";
 import { ALargeSmall, Diff, List, ShieldAlert } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
-import { ArtifactPages } from "../components/artifact-pages.tsx";
 import { CornerButton, type PageMenu } from "../components/corner.tsx";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
@@ -19,7 +18,7 @@ import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
 import { firstChange, markChanges } from "./diff.ts";
-import { markLinkCards } from "./link-cards.ts";
+import { markDownloads, markLinkCards } from "./link-cards.ts";
 import { decorate, quoteFromSelection } from "./marks.ts";
 
 export type ArticlePage = VersionPageOf<"article">;
@@ -227,6 +226,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
         body.current.innerHTML = html;
         changed.value = old === undefined ? null : old === null ? "new" : markChanges(body.current, old);
         markLinkCards(body.current);
+        markDownloads(body.current);
         loaded.value += 1;
       },
       () => {
@@ -256,7 +256,6 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
 
   return (
     <div class={review.docked ? "reader has-panel" : "reader"}>
-      {!editing.editing && <ArtifactPages artifact={artifact} current={page.key} variant="bar" />}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: picking a block is a touch shortcut; selecting text works by keyboard */}
       <article
         class={`article${changes.value ? " show-changes" : ""}${picking.value ? " picking" : ""}`}

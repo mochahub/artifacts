@@ -45,6 +45,8 @@ This example holds a plan as a free-form HTML page (`"kind": "prototype"`, `"dev
 
 **Page kinds:** `prototype` (free-form responsive HTML page, with `"device": "none"` and optional `title`; **the default for `docs`, `slides`, `sheets`, `design` and `data`**, full-bleed on desktop and phone with `data-anchor` comment pinning — read "The sandbox" in `micro-apps.md`), `canvas` (HTML boards with `data-frame`), `gallery` (optional `title`, and `items` with `src` and `caption`; images or video), and `article` (Markdown rendered in a narrow reading column; use for wiki pages or simple plain-text notes, not for rich reports, wide tables or visual comparisons).
 
+**Several pages:** each page has its own address, and the viewer puts no tabs over them, so the pages link to each other (see "Links" in `micro-apps.md`). A page that was removed keeps its old address working: it opens the artifact's first page.
+
 **Canvas boards:** every screen is an element with `data-frame="id"`, and optionally `data-device` (`iphone`, `ipad`, `watch`, `mac`, `browser`, `none`), `data-title`, and `data-live` to offer Try it.
 
 A note on a board is a frame with `data-device="none"`, placed beside the screen it explains: a line or two, not a page of prose.

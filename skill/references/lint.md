@@ -5,6 +5,7 @@
 | `manifest/schema`       | Fix the field it names in `artifact.json`.                                                        |
 | `manifest/summary`      | Add `summary` to `artifact.json`: what it holds and why it mattered, up to 280 characters.        |
 | `files/missing`         | Add the file, or fix the path.                                                                    |
+| `links/missing`         | A warning: a link on a free-form page names no file or page of the artifact. Fix the path.        |
 | `files/absolute`        | Ship the font or image in the bundle and use a relative path.                                     |
 | `files/outside`         | Move the file inside the folder that holds `artifact.json`.                                       |
 | `frames/ids`            | Give every frame a unique `data-frame` of `a-z`, `0-9` and `-`.                                   |
