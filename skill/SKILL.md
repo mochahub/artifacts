@@ -99,7 +99,7 @@ Use `@artifacts/kit/data` for anything that must persist, and add a backend only
 1. `artifacts lint`
 2. `artifacts render`
 3. **Look at what you made.** This step isn't optional.
-   - Free-form HTML pages (`prototype`): `artifacts render` captures a cover image, not interactive states or every viewport. Check the page at both desktop width (e.g. 1280–1440 px) and phone width (393 px) via `artifacts dev` (see `references/micro-apps.md`) to confirm tables don't clip, images load at full clarity, desktop width is used cleanly, and the bottom-right 72 × 72 px stays clear of the viewer's corner button.
+   - Free-form HTML pages (`prototype`): `artifacts render` captures a cover image, not interactive states or every viewport. Check the page at both desktop width (e.g. 1280–1440 px) and phone width (393 px) via `artifacts dev` (see `references/micro-apps.md`) to confirm tables don't clip, images load at full clarity, desktop width is used cleanly, the bottom-right 72 × 72 px stays clear of the viewer's corner button, the top 64 px stays clear of its breadcrumb, and every link goes where it says.
    - Canvas frames: read `.artifacts/contact-sheet.png`. With 0 frames there's no sheet.
 4. Fix what's wrong and repeat.
 
