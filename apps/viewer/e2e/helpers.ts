@@ -145,3 +145,9 @@ export async function tap(page: Page, x: number, y: number) {
   await pointer(page, "pointerdown", x, y);
   await pointer(page, "pointerup", x, y);
 }
+
+/**
+ * Two links can't be followed within 400 ms of each other (08): a press is one link. The next page is
+ * here sooner than that, so a test waits as long as a person's next press takes to come.
+ */
+export const nextPress = (page: Page) => page.waitForTimeout(450);

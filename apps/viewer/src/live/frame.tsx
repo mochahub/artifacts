@@ -6,6 +6,7 @@ import { message, post } from "../api.ts";
 import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
 import { type Press, pressFor, resolveLink } from "./links.ts";
+import { type FrameBase, frameBase, usable } from "./token.ts";
 
 type Props = {
   artifact: Artifact;
@@ -23,7 +24,15 @@ type Props = {
   onFrameLoad?(iframe: HTMLIFrameElement): void;
 };
 
-/** A live page in its sandbox: only allow-scripts, never allow-same-origin (04). */
+/**
+ * A live page in its sandbox: only allow-scripts, never allow-same-origin (04).
+ *
+ * The frame is kept while `path` changes: it navigates to the next page under the same base. The address
+ * is the viewer's to change, so a link, Back, Forward and the menu all arrive here as a new `path`, and
+ * the frame follows it with `location.replace`. That is why a link between pages isn't answered with
+ * `link.go`: the frame would navigate by itself and leave a second entry in the tab's history beside the
+ * viewer's own, and Back would need two presses.
+ */
 export function LiveFrame({ artifact, version, path, page, pages, pinned, width, height, ...events }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const src = useSignal<string | null>(null);
@@ -33,14 +42,17 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
   // Keep the bridge attached while its handlers change.
   const handlers = useRef(events);
   handlers.current = events;
-  const base = useRef("");
+  const base = useRef<FrameBase | null>(null);
+  /** Sent to another page that hasn't loaded yet: what is on screen is still the page before. */
+  const moving = useRef(false);
   const followed = useRef(Number.NEGATIVE_INFINITY);
 
   /** The page owns its navigation (08): the viewer only carries out what a link there names. */
   const follow = useRef((_href: string): string | undefined => undefined);
   follow.current = (href) => {
+    if (!base.current) return undefined;
     const action = resolveLink(href, {
-      base: base.current,
+      base: base.current.url,
       origin: location.origin,
       current: page ?? "",
       pages: (pages ?? []).map((entry) => ({
@@ -48,7 +60,8 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
         path: entry.kind === "prototype" ? (entry.meta.livePath ?? null) : null,
       })),
     });
-    if (action.kind === "frame") return action.href;
+    // A second press on the link just followed, before its page is here, would send the frame there again.
+    if (action.kind === "frame") return moving.current ? undefined : action.href;
     const press = pressFor(action, (key) => ({
       href: pageHref(artifact, key, pinned),
       title: pages?.find((entry) => entry.key === key)?.title ?? key,
@@ -75,17 +88,41 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
   }, [offer.value]);
 
   useEffect(() => {
-    post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version })
-      .then((token) => {
-        base.current = token.base;
-        // A link to another page can name a place on it, and so can the address someone was sent.
-        const at = page && !location.hash.startsWith("#frame=") ? location.hash : "";
-        src.value = `${token.base}${path.split("/").map(encodeURIComponent).join("/")}${at}`;
-      })
-      .catch((failure) => {
-        error.value = message(failure, "Live previews aren't available.");
-      });
-  }, [artifact.id, version, path, src, error]);
+    let current = true;
+    error.value = null;
+    offer.value = null;
+    const open = ({ url }: FrameBase) => {
+      // A link to another page can name a place on it, and so can the address someone was sent.
+      const at = page && !location.hash.startsWith("#frame=") ? location.hash : "";
+      const href = `${url}${path.split("/").map(encodeURIComponent).join("/")}${at}`;
+      const frame = iframe.current?.contentWindow;
+      if (!frame) {
+        src.value = href;
+        return;
+      }
+      // `src` keeps the first address: changing it would add an entry to the tab's history.
+      moving.current = true;
+      frame.location.replace(href);
+    };
+    const of = `${artifact.id}/${version}`;
+    if (usable(base.current, of, Date.now())) open(base.current);
+    else
+      post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version }).then(
+        (token) => {
+          if (!current) return;
+          base.current = frameBase(token, of);
+          open(base.current);
+        },
+        (failure) => {
+          if (!current) return;
+          src.value = null;
+          error.value = message(failure, "Live previews aren't available.");
+        },
+      );
+    return () => {
+      current = false;
+    };
+  }, [artifact.id, version, path, src, error, offer, page]);
 
   // Before paint: a cached page can run and post while a plain effect is still waiting, and a request
   // nobody heard is never answered.
@@ -107,7 +144,10 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     <>
       <iframe
         ref={iframe}
-        onLoad={(event) => events.onFrameLoad?.(event.currentTarget)}
+        onLoad={(event) => {
+          moving.current = false;
+          events.onFrameLoad?.(event.currentTarget);
+        }}
         class="live"
         title="Live preview"
         sandbox="allow-scripts"

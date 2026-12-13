@@ -99,7 +99,7 @@ a shape only if it expresses a missing relationship. Leave people space
 to place their own notes where a workshop or review will continue.
 
 For an HTML cover, make the entry point and the board question easy to
-find. Give linked views clear names and leave the viewer corner open.
+find. Give linked views clear names.
 
 ## Viewer rules
 
@@ -109,15 +109,15 @@ frosted glass, gradient washes and middle dots between text. Use sentence case
 and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
-Leave the bottom-right 72 × 72 px clear of content and controls for the viewer's
-corner button. The viewer adds no tabs: when the artifact has several pages,
-link them from the pages themselves. Put big files in Nextcloud or another
+The viewer's bar sits above the page and nothing of the viewer's lies over it, so
+the whole frame is the page's. The viewer lists no pages: when the artifact has
+several, link them from the pages themselves. Put big files in Nextcloud or another
 sharing service and link to them with meaningful names: a link to another site
 opens in a new tab. Keep the files out of the bundle.
 
 ## Pre-publish checklist
 
 - Read the latest draft, check that groups and arrows make sense at both widths, and confirm the checkpoint before marking feedback fixed.
-- Check stable comment anchors, file links and the clear viewer corner.
+- Check stable comment anchors and file links.
 - Check the page at 393 px and desktop width, then run `artifacts lint` and
   `artifacts render`.

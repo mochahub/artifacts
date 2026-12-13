@@ -9,7 +9,7 @@ import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
-import { CornerButton, type PageMenu } from "../components/corner.tsx";
+import { MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -405,7 +405,7 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
         has everything on this board.
       </p>
       {!draft.value && !commenting.value && (
-        <CornerButton
+        <MoreButton
           title={`${page.title ?? artifact.title}, v${version}${agents.length ? `, drawn with ${agents.map((a) => a.agent ?? a.name).join(", ")}` : ""}`}
           open={review.openCount}
           onClick={(anchor) =>

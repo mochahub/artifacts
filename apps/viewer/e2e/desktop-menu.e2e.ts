@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { DeliveryState } from "@artifacts/schema";
 import { expect, type Page, test } from "@playwright/test";
-import { moreItem, openMore } from "./helpers.ts";
+import { moreItem, openMore, token } from "./helpers.ts";
+import { publishCopy } from "./seed.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -28,9 +29,9 @@ test("desktop More is anchored, keyboard navigable and dismissible", async ({ pa
   assert(trigger && panel);
   expect(panel.width).toBeGreaterThanOrEqual(280);
   expect(panel.width).toBeLessThanOrEqual(320);
-  expect(panel.y).toBeGreaterThanOrEqual(8);
+  expect(panel.y + panel.height).toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) - 8);
   expect(panel.x).toBeGreaterThanOrEqual(8);
-  expect(trigger.y - (panel.y + panel.height)).toBeCloseTo(6, 0);
+  expect(panel.y - (trigger.y + trigger.height)).toBeCloseTo(6, 0);
   expect(panel.x + panel.width).toBeCloseTo(trigger.x + trigger.width, 0);
 
   await page.keyboard.press("ArrowDown");
@@ -174,7 +175,9 @@ test("desktop C shortcut starts commenting, Escape cancels, and Cmd/Ctrl+Enter p
   page,
 }, info) => {
   test.skip(info.project.name !== "desktop");
-  await page.goto(artifactPath);
+  // Its own copy: the comment it posts puts a number in the heading other tests read.
+  publishCopy("shortcut", token());
+  await page.goto("/camerabuddy/shortcut/plan");
   const block = page.locator("[data-block]").first();
   await expect(block).toBeVisible();
 

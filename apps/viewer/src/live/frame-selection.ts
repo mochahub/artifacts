@@ -37,3 +37,7 @@ export function frameSelection(
       : { x: first.left + first.width / 2, y: frame.height / 2 },
   };
 }
+
+/** Whether a point in the frame is on its screen. */
+export const inFrame = ({ x, y }: Point, { width, height }: { width: number; height: number }) =>
+  x >= 0 && x < width && y >= 0 && y < height;

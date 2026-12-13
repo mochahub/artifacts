@@ -6,7 +6,6 @@ import {
   FileText,
   Folder,
   History,
-  House,
   Images,
   Info,
   MessageCircle,
@@ -18,19 +17,20 @@ import { artifactHref, projectHref } from "../paths.ts";
 import { DecideSheet } from "../review/sheets.tsx";
 import { me } from "../session.ts";
 import { StatusWord } from "./cards.tsx";
-import type { PageTool } from "./corner.tsx";
 import { DeliveryRows } from "./deliveries.tsx";
 import { useDesktop } from "./desktop.ts";
 import { DesktopMenu } from "./desktop-menu.tsx";
 import { DetailsRows } from "./details.tsx";
 import { ArchivedBanner, ArtifactMenu } from "./manage.tsx";
+import type { PageTool } from "./more-button.tsx";
+import { listsPages } from "./page-list.ts";
 import { ShareSheet } from "./share.tsx";
 import { Sheet } from "./sheet.tsx";
 import { VersionSheet } from "./version-sheet.tsx";
 
 type Open = "menu" | "share" | "decide" | "versions" | "more" | "details";
 
-/** The artifact's page switcher, actions and routing, opened from the viewer corner. */
+/** The artifact's actions and routing, and its pages when they can't link to each other. Opened from More. */
 export function ArtifactSheet({
   anchor,
   artifact,
@@ -90,7 +90,7 @@ export function ArtifactSheet({
   const content = (
     <>
       <ArchivedBanner menu={desktop} artifact={artifact} onChanged={onChanged} />
-      {artifact.pages.length > 1 &&
+      {listsPages(artifact.pages) &&
         [...groups.entries()].map(([group, pages]) => (
           <>
             {group && (
@@ -259,12 +259,6 @@ export function ArtifactSheet({
             <div class="tt">Details</div>
           </div>
         </button>
-        <a class="li" {...item} href="/" onClick={onClose}>
-          <House />
-          <div class="grow">
-            <div class="tt">Home</div>
-          </div>
-        </a>
         <a class="li" {...item} href={projectHref(artifact.project)} onClick={onClose}>
           <Folder />
           <div class="grow">

@@ -101,7 +101,7 @@ test("with a mouse, Comment waits for the drag to end, and C comments on the sel
   await expect(button).toHaveCount(0);
   await page.mouse.up();
   await expect(button).toBeVisible();
-  // The heading is near the top, under the breadcrumb, so Comment goes below it.
+  // The heading is just under the bar, so Comment goes below it.
   await expect(button).toHaveAttribute("data-place", "below");
 
   // Focus is in the frame after the drag: its C reaches the viewer, which comments on the words.

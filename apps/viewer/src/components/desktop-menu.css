@@ -6,11 +6,11 @@
 
 .desktop-menu {
   position: fixed;
-  right: var(--anchor-right, 14px);
-  bottom: var(--anchor-bottom, 64px);
+  top: var(--anchor-top, 50px);
+  right: var(--anchor-right, 8px);
   z-index: 45;
   width: 308px;
-  max-height: calc(100dvh - var(--anchor-bottom, 64px) - 8px);
+  max-height: calc(100dvh - var(--anchor-top, 50px) - 8px);
   padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;

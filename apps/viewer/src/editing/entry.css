@@ -35,7 +35,7 @@
   font-size: 16px;
 }
 
-/* The reader's side: the author popover by a passage, and the Edit key beside the corner. */
+/* The reader's side: the author popover by a passage, and the Edit key in the corner of the page. */
 .author-pop {
   position: fixed;
   z-index: 30;

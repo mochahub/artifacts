@@ -25,8 +25,8 @@ export function DesktopMenu({
     const menu = ref.current;
     if (!menu) return;
     function position() {
-      const { top, right } = anchor.getBoundingClientRect();
-      menu?.style.setProperty("--anchor-bottom", `${innerHeight - top + 6}px`);
+      const { bottom, right } = anchor.getBoundingClientRect();
+      menu?.style.setProperty("--anchor-top", `${bottom + 6}px`);
       menu?.style.setProperty("--anchor-right", `${Math.max(8, innerWidth - right)}px`);
     }
     position();

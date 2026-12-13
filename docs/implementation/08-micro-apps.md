@@ -66,12 +66,13 @@ type Res = { artifacts: 1, id: string, ok: true, result: unknown }
 
 - **The frame** hands over a click on an `<a href>` only after `link.ready`, so a viewer that doesn't take links leaves them to the browser. It keeps what is the page's own: a click the page handled, a modified click, a jump within the page, and anything that isn't `http`, `https` or `mailto`.
 - **The viewer** (`live/links.ts`) reads the address where the frame resolved it:
-  - under the frame's own files: another page of the artifact, by its file or its id, is routed to; the page already shown, or a file that is no page, goes back as `link.go`;
+  - under the frame's own files: another page of the artifact, by its file or its id, is routed to, and the frame follows (below); the page already shown, or a file that is no page, goes back as `link.go`;
   - a path from the root, on the content host or the viewer's: `/api/artifacts/:id/files/:scope/:name` is saved, by a same-origin navigation with `?download` (the server then sends it as an attachment whatever its type); the rest of `/api`, `/t` and `/_a` is refused; anything else is a route in the viewer;
   - another site: `window.open`, with the opener cut. A browser that won't open a tab for a click it didn't see gets a link the person can press.
 - **Only a press counts.** A page can post `link` whenever it likes, so the viewer acts only while the browser says someone pressed (`navigator.userActivation.isActive`, which a press in the frame also gives its parent), and not within 400 ms of the last link. Anything else becomes a link the person can press, shown for 10 seconds, and so does a tab the browser refused to open.
 - **Places a page can't send anyone:** `/s`, `/join`, `/reset`, `/device`, `/sign-in`, `/settings`, `/inbox` and `/wikis`, which act on arrival or on an account.
 - A link between pages keeps its fragment (the next frame's address gets it, as does a page opened at an address with one) and the pinned version, when the address has one.
+- **The frame stays from one free-form page to the next** of the same artifact and version (`live/frame.tsx`). The viewer changes its own address, then sends the frame to the new page with `location.replace`, under the base it already has; it asks for another content token only when that one has under 10 minutes left. A link isn't answered with `link.go` here, because the frame would then add its own entry to the tab's history and Back would move the frame without the address. Back, Forward and a link all take this one path.
 - The sandbox and the content host's CSP are unchanged: the frame gains nothing, and the viewer only does what a link in an article could already do.
 
 **Kit API** (`@artifacts/kit/data`): `data.shared` and `data.me`, each with:

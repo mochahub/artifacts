@@ -1,6 +1,6 @@
 /* Canvas */
 .cv {
-  position: fixed;
+  position: absolute;
   inset: 0;
   overflow: hidden;
   touch-action: none;

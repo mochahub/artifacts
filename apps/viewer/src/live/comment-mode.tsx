@@ -2,7 +2,7 @@ import { Anchor, type Thread } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { AnchorMessage } from "./bridge.ts";
-import { type FrameSelection, frameSelection } from "./frame-selection.ts";
+import { type FrameSelection, frameSelection, inFrame } from "./frame-selection.ts";
 import type { DomAnchor, Placement, Point } from "./pins.tsx";
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -115,11 +115,10 @@ export function usePrototypeAnchors(
       locate();
     },
     onAnchor(data: AnchorMessage) {
+      // Until this page has loaded, what the frame says is about the page before it.
+      if (!frame.current) return;
       if (data.kind === "anchor.select") {
-        selected.value = frameSelection(
-          data,
-          frame.current?.getBoundingClientRect() ?? { left: 0, top: 0, height: innerHeight },
-        );
+        selected.value = frameSelection(data, frame.current.getBoundingClientRect());
         return;
       }
       if (data.kind === "anchor.layout") locate();
@@ -147,13 +146,18 @@ export function usePrototypeAnchors(
         return;
       }
       const next = new Map<string, Placement>();
+      // Pins lie over the frame, so they share its coordinates. One scrolled out of it isn't placed.
+      const { clientWidth: width, clientHeight: height } = frame.current;
+      const place = (id: string, at: Placement) => {
+        if (inFrame(at, { width, height })) next.set(id, at);
+      };
       for (const [index, { id, anchor }] of threads.entries()) {
         const rect = rects[index] as Partial<DOMRect> | null;
         if (rect && finite(rect.left) && finite(rect.top) && finite(rect.width) && finite(rect.height)) {
-          next.set(id, { x: rect.left + rect.width * anchor.x, y: rect.top + rect.height * anchor.y });
+          place(id, { x: rect.left + rect.width * anchor.x, y: rect.top + rect.height * anchor.y });
         } else if (rect === null) {
           const top = (anchor.scroll ?? 0) * scrollHeight - scrollTop;
-          next.set(id, { x: 32, y: top + window.innerHeight / 2, moved: true });
+          place(id, { x: 32, y: top + height / 2, moved: true });
         }
       }
       positions.value = next;

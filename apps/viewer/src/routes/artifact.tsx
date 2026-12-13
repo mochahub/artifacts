@@ -1,32 +1,73 @@
 import type { Artifact } from "@artifacts/schema";
 import { ChevronLeft } from "lucide-preact";
-import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
 import { useArtifactAddress } from "../components/artifact-address.ts";
+import { ArtifactShell } from "../components/artifact-shell.tsx";
+import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded } from "../components/loaded.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { Shell } from "../components/shell.tsx";
 import { TypeIcon } from "../components/type-icon.tsx";
 import { artifactApi, artifactHref, projectHref } from "../paths.ts";
-import { usePoll } from "../poll.ts";
+import { type Remote, usePoll } from "../poll.ts";
+import { me } from "../session.ts";
 import { useTitle } from "../title.ts";
+
+const PageView = lazyView(() => import("./page.tsx").then((m) => m.PageRoute));
+
+/**
+ * Every address of an artifact: its own, its pages', and a version's. One component for all of them, so
+ * the bar and the rail around the page stay where they are from page to page and from artifact to
+ * artifact, and only the page area waits for what it shows.
+ */
+export function ArtifactRoute() {
+  const { params } = useRoute();
+  const project = params.project ?? "";
+  const slug = params.artifact ?? "";
+  const opening = !params.page && !params.n;
+  const remote = usePoll<Artifact>(artifactApi({ project, slug }), 10_000, { fresh: opening });
+  // Another artifact's answer must not stand in for this one while it loads.
+  const artifact = remote.loading ? null : remote.data.value;
+  useArtifactAddress(artifact, project, slug);
+  // The bar goes on naming what it can while the next artifact loads: the space they share, or both
+  // when this is another address of the same one.
+  const last = useRef<Artifact | null>(null);
+  if (artifact) last.current = artifact;
+  const known = artifact ?? (remote.loading && last.current?.project === project ? last.current : null);
+
+  if (artifact && artifact.pages.length === 0) return <BeingMade artifact={artifact} />;
+  const page = opening ? (
+    <Opening remote={remote} artifact={artifact} project={project} />
+  ) : (
+    <PageView remote={remote} artifact={artifact} />
+  );
+  // Nobody signed in, and no artifact for them: there is nothing to put in a bar.
+  if (!me.value && !artifact && !remote.loading) return page;
+  return (
+    <ArtifactShell
+      place={known && { space: known, title: artifact || known.slug === slug ? known.title : null }}
+      path={artifactHref({ project, slug })}
+    >
+      {page}
+    </ArtifactShell>
+  );
+}
 
 /**
  * An artifact's own address. Like any web page it opens straight onto the work: its first changed page,
- * or its first page, with the other pages, share, decide and versions in the corner sheet. Only an
- * artifact still being made has a screen of its own here.
+ * or its first page.
  */
-export function ArtifactPage() {
-  const { params } = useRoute();
+function Opening({
+  remote,
+  artifact,
+  project,
+}: {
+  remote: Remote<Artifact>;
+  artifact: Artifact | null;
+  project: string;
+}) {
   const { route } = useLocation();
-  const project = params.project ?? "";
-  const remote = usePoll<Artifact>(artifactApi({ project, slug: params.artifact ?? "" }), 10_000, {
-    fresh: true,
-  });
-  // Another artifact's detail must not stand in for this one while it loads: the shape does.
-  const artifact = remote.loading ? null : remote.data.value;
-  useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
   useTitle(artifact?.title);
   const first = artifact?.pages.find((page) => page.changed) ?? artifact?.pages[0];
   const target = artifact?.project === project && first ? artifactHref(artifact, first.key) : null;
@@ -34,25 +75,19 @@ export function ArtifactPage() {
     // Carry the query and fragment so edit links and anchors land on the chosen page.
     if (target) route(`${target}${location.search}${location.hash}`, true);
   }, [target]);
-  if (target) return <PlaceholderPage />;
-  const frame = (inner: ComponentChildren) => (
-    <Shell>
-      <a class="back" href={projectHref(project)}>
-        <ChevronLeft />
-        Back
-      </a>
-      {inner}
-    </Shell>
-  );
   return (
     <Gate from={[remote]}>
       <Loaded
         from={[remote]}
         value={artifact}
         placeholder={<PlaceholderPage />}
-        failed={(retry) => frame(<LoadFailed retry={retry} />)}
+        failed={(retry) => (
+          <main class="screen">
+            <LoadFailed retry={retry} />
+          </main>
+        )}
       >
-        {(artifact) => <BeingMade artifact={artifact} />}
+        {() => <PlaceholderPage />}
       </Loaded>
     </Gate>
   );
@@ -60,6 +95,7 @@ export function ArtifactPage() {
 
 /** Started from a tile, with no version yet: the agent is still making it. */
 function BeingMade({ artifact }: { artifact: Artifact }) {
+  useTitle(artifact.title);
   return (
     <Shell>
       <a class="back" href={projectHref(artifact.project)}>

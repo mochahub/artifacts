@@ -1,6 +1,8 @@
 /** A line of selected text, in the window's coordinates. */
 export type Line = { left: number; top: number; width: number; height: number };
 export type Lines = { first: Line; last: Line };
+/** What the page has of the window: under the bar, and beside the rail. */
+export type PageEdges = { left: number; top: number; right: number };
 export type Placement = { above: boolean; left: number; top: number };
 
 const GAP = 8;
@@ -8,21 +10,21 @@ const EDGE = 12;
 
 /**
  * Where Comment goes for selected text. With a mouse, just above the first selected line, centred on it,
- * unless that would leave the window: then below the last line. On a touch screen always below the
+ * unless that would leave the page: then below the last line. On a touch screen always below the
  * selection, because the system's own menu (Copy, Look Up) opens above it there.
  */
 export function placeSelectionButton(
   { first, last }: Lines,
   size: { width: number; height: number },
-  window: { width: number; touch: boolean },
+  { page, touch }: { page: PageEdges; touch: boolean },
 ): Placement {
-  const above = !window.touch && first.top - GAP - size.height >= EDGE;
+  const above = !touch && first.top - GAP - size.height >= page.top + EDGE;
   const line = above ? first : last;
-  const left = window.touch ? Math.min(first.left, last.left) : line.left + line.width / 2 - size.width / 2;
+  const left = touch ? Math.min(first.left, last.left) : line.left + line.width / 2 - size.width / 2;
   return {
     above,
-    left: Math.max(EDGE, Math.min(left, window.width - size.width - EDGE)),
-    top: above ? first.top - GAP - size.height : last.top + last.height + (window.touch ? 54 : GAP),
+    left: Math.max(page.left + EDGE, Math.min(left, page.right - size.width - EDGE)),
+    top: above ? first.top - GAP - size.height : last.top + last.height + (touch ? 54 : GAP),
   };
 }
 

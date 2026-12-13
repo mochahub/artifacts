@@ -17,7 +17,7 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 **The look:**
 - The canvas is dark (`#1b1d22` with a faint dot grid); pages are light or dark following the system.
 - Titles use the system serif (New York on Apple, `ui-serif`); everything else uses the system UI font.
-- Floating bars and sheets use translucent material, as in the mocks.
+- Sheets use translucent material, as in the mocks. The bar above an artifact's pages is solid.
 
 **Colour has two jobs:**
 - **Yellow `#ffd84d`** is a person's mark: comment pins, highlighted commented text, open counts, the Resolve and Post buttons.
@@ -89,9 +89,17 @@ In setup mode, every route renders the "Almost ready" page (06·1).
    - **"What changed in vN"** as plain text with a blue heading.
    - **"N pages"** list with blue dots for changed pages and yellow counts.
    - **Primary:** "Review changes" (opens the first changed page at its first change). Secondary: Approve.
-5. **Artifact sheet.** Opened from the title bar, or the corner button of a prototype, on any page: every page grouped as in the manifest (when there's more than one), with changed dots and open counts, then Share, Approve or request changes, Version history, Home, the project, and Archive or delete for managers.
+5. **Artifact sheet.** Opened by More in the bar, on any page. A bottom sheet on a phone; on a desktop a menu below the button, right-aligned to it.
+   - **What it holds:** the page's own tools, Comment, View comments, Share, Approve or request changes, Version history, Details, the space, and Archive or delete for managers.
+   - **Pages:** grouped as in the manifest, with changed dots and open counts, when there's more than one and at least one is an article, a canvas or a gallery (`components/page-list.ts`). An artifact made only of free-form pages gets no list: those pages link to each other.
    - **One page opens straight onto it.** An artifact with a single page skips this overview screen (`/:project/:artifact` redirects to the page), like any web page. The artifact sheet carries what the overview offered.
-   - **Prototypes fill the window.** A `prototype` page is a free-form web page: the live frame takes the whole viewport at any width, and the viewer's only chrome is one small solid button in the bottom-right corner, with the open comment count, which opens the artifact sheet. It never sits over the page's own navigation. The page owns that navigation: the viewer draws no page switcher over any page, and carries out the links a page has (08, "Links"). A page key the latest version no longer has opens the artifact's first page, so a page folded into another keeps its address.
+   - **A prototype fills the page area.** A `prototype` page is a free-form web page: the live frame takes everything under the bar and beside the sidebar, at any width. The page owns its navigation: the viewer draws no page switcher over any page, and carries out the links a page has (08, "Links"). A page key the latest version no longer has opens the artifact's first page, so a page folded into another keeps its address.
+   - **The bar and the sidebar** (`components/artifact-shell.tsx`) are around every page of an artifact, whatever its kind. Nothing in them is ever over the page.
+     - **The bar:** 44 px plus the safe area, in normal flow above the page and stuck to the top while an article scrolls. Solid `--bg` with a hairline under it, in the viewer's theme even above a dark canvas. From the left: the sidebar button, then Home / the space / the title, and More at the right with the open comment count. When room runs out the title shortens and then goes; Home and the space stay whole. The page renders its own More button into the bar, because it owns what the menu holds.
+     - **The sidebar** is the rail the lists have (`components/rail.tsx`), with the same width and hidden state. From 900 px wide it sits left of the bar and the page and pushes them. Narrower, it is a drawer over a scrim, closed until asked for and never remembered.
+     - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
+     - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
+     - **Coordinates:** the frame doesn't start at the window's corner. What is placed over a frame sits in a box that covers it exactly and uses the frame's coordinates; what is placed in the window adds the frame's offset and keeps under the bar.
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
 ### Wikis
@@ -104,9 +112,9 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
    - **Layout:** all boards on the canvas; board titles above each; frames as images.
    - **Changed frames:** blue outline.
    - **Pins:** yellow numbered pins.
-   - **Title bar:** a floating capsule with the menu, page and artifact title, "v5" in blue, Share.
+   - **Bar:** the same as on every page (01, "The bar and the sidebar").
    - **Bottom toolbar:** Move, Comment | Frames, Comments (count).
-2. **One frame.** Double-tap fits a frame; swipe for the next. "Try it" (Phase 2) in the title bar swaps in the live frame. Resolved pins turn grey.
+2. **One frame.** Double-tap fits a frame; swipe for the next. "Try it" (Phase 2) in More swaps in the live frame. Resolved pins turn grey.
 3. **Comment.**
    - **Placing a pin:** Comment mode, then tap a spot to place a draft pin.
    - **The sheet:** sits on the keyboard, positioned with `visualViewport`, and never covers the toolbar.

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import { auth, openMore, token, watchErrors } from "./helpers.ts";
+import { auth, nextPress, openMore, token, watchErrors } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 // A free-form page owns its navigation (08): the viewer draws no page switcher over it, and opens what
@@ -25,6 +25,7 @@ test("a page's own links open the artifact's other pages, and Back returns", asy
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making$`));
   await expect(live(page).getByRole("heading", { name: "How it was made" })).toBeVisible();
 
+  await nextPress(page);
   await live(page).getByRole("link", { name: "Back to the film" }).click();
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
   await expect(film(page)).toBeVisible();
@@ -33,6 +34,52 @@ test("a page's own links open the artifact's other pages, and Back returns", asy
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making$`));
   await expect(live(page).getByRole("heading", { name: "How it was made" })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("from one free-form page to the next the frame stays, and so do the bar and the sidebar", async ({
+  page,
+}, info) => {
+  const slug = slugFor(info.project.name);
+  let tokens = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/content-token")) tokens += 1;
+  });
+  await page.goto(`/demo/${slug}/film`);
+  await expect(film(page)).toBeVisible();
+  const frame = await page.locator("iframe.live").elementHandle();
+  const bar = await page.locator(".viewer-bar").elementHandle();
+  const entries = await page.evaluate(() => history.length);
+  const same = async () => ({
+    frame: await page.evaluate((el) => el === document.querySelector("iframe.live"), frame),
+    bar: await page.evaluate((el) => el === document.querySelector(".viewer-bar"), bar),
+  });
+
+  // A link that names a place on the other page still lands there.
+  await live(page).getByRole("link", { name: "The method" }).click();
+  await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making#method$`));
+  await expect(live(page).getByRole("heading", { name: "How it was made" })).toBeVisible();
+  await expect(page).toHaveTitle(/^How it was made – /);
+  expect(await same()).toEqual({ frame: true, bar: true });
+  // One press, one entry: the frame's own navigation adds none, or Back would move it alone.
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
+  await expect(film(page)).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making#method$`));
+  await expect(live(page).getByRole("heading", { name: "How it was made" })).toBeVisible();
+  expect(await same()).toEqual({ frame: true, bar: true });
+  expect(tokens).toBe(1);
+
+  // To a page of another kind the frame goes, and the bar is still the same one.
+  await page.goBack();
+  await expect(film(page)).toBeVisible();
+  await nextPress(page);
+  await live(page).getByRole("link", { name: "Notes" }).click();
+  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+  await expect(page.locator("iframe.live")).toHaveCount(0);
+  expect((await same()).bar).toBe(true);
 });
 
 test("a link reaches a page with no file by its id, and that page's links come back", async ({
@@ -129,7 +176,7 @@ test("a page that was folded into another keeps its old address, and the menu st
   await page.goto(`/demo/${slug}/files`);
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
   await expect(film(page)).toBeVisible();
-  // A page that links nowhere is still reachable: More lists the artifact's pages.
+  // One of its pages is an article, so More lists them all.
   const more = await openMore(page);
   await more.getByText("How it was made", { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/making$`));

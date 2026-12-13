@@ -1,34 +1,27 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { lazy, useLocation, useRoute } from "preact-iso";
-import { useArtifactAddress } from "../components/artifact-address.ts";
-import { ArtifactNav } from "../components/artifact-nav.tsx";
+import { useLocation, useRoute } from "preact-iso";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
-import type { PageMenu } from "../components/corner.tsx";
+import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
+import type { PageMenu } from "../components/more-button.tsx";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
-import { artifactApi, artifactHref } from "../paths.ts";
+import { artifactHref } from "../paths.ts";
 import { type Remote, usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
 
-const PrototypeView = lazy(() => import("../live/prototype.tsx").then((m) => m.PrototypeView));
-const CanvasView = lazy(() => import("../canvas/view.tsx").then((m) => m.CanvasView));
-const ArticleView = lazy(() => import("../article/view.tsx").then((m) => m.ArticleView));
-const GalleryView = lazy(() => import("../gallery/view.tsx").then((m) => m.GalleryView));
+const PrototypeView = lazyView(() => import("../live/prototype.tsx").then((m) => m.PrototypeView));
+const CanvasView = lazyView(() => import("../canvas/view.tsx").then((m) => m.CanvasView));
+const ArticleView = lazyView(() => import("../article/view.tsx").then((m) => m.ArticleView));
+const GalleryView = lazyView(() => import("../gallery/view.tsx").then((m) => m.GalleryView));
 
-export function PageRoute() {
+/** One page of an artifact, in the page area of the shell around it (routes/artifact.tsx). */
+export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; artifact: Artifact | null }) {
   const { params } = useRoute();
   const { query, route } = useLocation();
-  const remote = usePoll<Artifact>(
-    artifactApi({ project: params.project ?? "", slug: params.artifact ?? "" }),
-    10_000,
-  );
-  // Another artifact's answer must not stand in for this one while it loads.
-  const artifact = remote.loading ? null : remote.data.value;
-  useArtifactAddress(artifact, params.project ?? "", params.artifact ?? "");
   const pinned = Number(params.n ?? query.v) || null;
   const version = pinned ?? artifact?.latestVersion ?? null;
   const detail = usePoll<VersionDetail>(
@@ -141,17 +134,10 @@ function PageView({
   };
   return (
     <>
-      {/* A free-form page owns its whole window (08): the way Home is in the corner button's menu. */}
-      {page.kind !== "prototype" && (
-        <ArtifactNav
-          artifact={artifact}
-          variant={page.kind === "article" ? "bar" : "float"}
-          onCanvas={page.kind !== "article"}
-        />
-      )}
       {page.kind === "prototype" ? (
         <PrototypeView
-          key={`${artifact.id}/${version}/${page.key}`}
+          // Not the page: a link to the page beside this one navigates the frame that is already here.
+          key={`${artifact.id}/${version}`}
           artifact={artifact}
           page={page}
           pages={siblings}
