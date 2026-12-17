@@ -20,6 +20,19 @@ export function createApp(log: Logger) {
     const requestId = Bun.randomUUIDv7();
     const started = performance.now();
     c.set("requestId", requestId);
+    // Hono puts routeIndex back when next() returns, so note the deepest route the request reached:
+    // that's the one that answered it.
+    let answered = c.req.routeIndex;
+    let current = answered;
+    Object.defineProperty(c.req, "routeIndex", {
+      configurable: true,
+      enumerable: true,
+      get: () => current,
+      set: (index: number) => {
+        current = index;
+        if (index > answered) answered = index;
+      },
+    });
     await next();
     c.header("Artifacts-Version", VERSION);
     c.header("X-Request-Id", requestId);
@@ -27,7 +40,7 @@ export function createApp(log: Logger) {
     log.info("request", {
       requestId,
       method: c.req.method,
-      route: routePath(c),
+      route: routePath(c, answered),
       status: c.res.status,
       ms: Math.round(performance.now() - started),
     });
