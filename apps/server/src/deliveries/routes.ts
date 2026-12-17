@@ -13,6 +13,7 @@ import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { Routes } from "../http/routes.ts";
 import { connectorRoutes, notFound } from "./connectors.ts";
+import { dispatch } from "./dispatcher.ts";
 import {
   type Delivery,
   latestOrigin,
@@ -48,6 +49,15 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
   startRoutes(routes, deps);
   const { db, clock } = deps;
   const read = { action: "artifact.read", resource: artifactParam(deps) } as const;
+  // Sending now should not wait for the 10-second dispatcher tick: hand the batch to the
+  // connector's long poll straight away. The tick still covers it if this one misses the lock.
+  async function dispatchNow(orgId: string) {
+    try {
+      await dispatch(deps, orgId);
+    } catch (error) {
+      deps.log.error("delivery dispatch failed", { error: String(error) });
+    }
+  }
   const write = { ...read, action: "artifact.comment", writes: true } as const;
 
   async function state(resource: LoadedArtifact, caller: Person): Promise<DeliveryState> {
@@ -314,6 +324,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
           inArray(deliveries.status, ["pending", "waiting"]),
         ),
       );
+    await dispatchNow(c.var.resource.row.orgId);
     return c.json({ ok: true });
   });
 
@@ -362,6 +373,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
           .where(eq(deliveries.id, held.id));
       }
     });
+    await dispatchNow(c.var.resource.row.orgId);
     return c.json({ ok: true });
   });
 
