@@ -177,3 +177,62 @@
   border-radius: 6px;
   font-size: 14px;
 }
+
+/* Comments on desktop: docked to the window's right edge under the bar, as in a document editor. The page
+   stays usable and gives up the column (artifact-shell.css), instead of dimming behind a modal. */
+.sheet.side-sheet {
+  /* The comments panel's width (review.css), so a thread opened from it lands exactly over it. */
+  --side-w: 330px;
+  top: calc(env(safe-area-inset-top, 0px) + 44px);
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: min(var(--side-w), 100vw);
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  gap: 12px;
+  /* Over the docked comments panel (37), beside the bar (38) rather than over it. */
+  z-index: 39;
+  border: 0;
+  border-left: 1px solid var(--sep);
+  border-radius: 0;
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  overflow: auto;
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet.side-sheet {
+    animation: slide-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.side-sheet .shead .t {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.side-sheet .shead .x {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-radius: 6px;
+}
+.side-sheet .shead .x svg {
+  width: 16px;
+  height: 16px;
+}
+.side-sheet :is(.btn, .field) {
+  min-height: 34px;
+  border-radius: 6px;
+  font-size: 14px;
+}

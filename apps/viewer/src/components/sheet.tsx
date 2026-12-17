@@ -11,6 +11,7 @@ export function Sheet({
   children,
   extra,
   className,
+  side,
 }: {
   title: string;
   /** Where the sheet's subject lives, under the title: a page or a frame. */
@@ -19,19 +20,22 @@ export function Sheet({
   children: ComponentChildren;
   extra?: ComponentChildren;
   className?: string;
+  /** On desktop, dock to the window's right edge beside the page, which stays usable, instead of a centered modal. */
+  side?: boolean;
 }) {
   const desktop = useDesktop();
+  const docked = desktop && side;
   const sheet = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   // On touch, the sheet captures Escape as soon as it appears.
   useLayoutEffect(() => {
-    if (desktop) return;
+    if (desktop && !docked) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [desktop, onClose]);
+  }, [desktop, docked, onClose]);
   useLayoutEffect(() => {
     const modal = dialog.current;
     if (modal) {
@@ -45,7 +49,7 @@ export function Sheet({
     return () => {
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [desktop]);
+  }, [desktop, docked]);
 
   const classes = className ? `sheet ${className}` : "sheet";
   const content = (
@@ -64,6 +68,15 @@ export function Sheet({
       {children}
     </>
   );
+
+  if (docked) {
+    return createPortal(
+      <div class={`${classes} side-sheet`} role="dialog" aria-label={title} tabIndex={-1} ref={sheet}>
+        {content}
+      </div>,
+      document.body,
+    );
+  }
 
   if (desktop) {
     return createPortal(
