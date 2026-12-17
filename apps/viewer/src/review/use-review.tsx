@@ -83,7 +83,8 @@ export function useReview<D extends Draft = Draft>({
           }}
         />
       )}
-      {listOpen.value && (
+      {/* One sheet at a time on the right: a thread opened some other way (a pin) takes the list's place. */}
+      {listOpen.value && !openThread && (
         <CommentsSheet
           artifact={artifact}
           threads={all}

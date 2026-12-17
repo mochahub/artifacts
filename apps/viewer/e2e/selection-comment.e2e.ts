@@ -1,5 +1,5 @@
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import { token, watchErrors } from "./helpers.ts";
+import { chooseMore, token, watchErrors } from "./helpers.ts";
 import { publishFixture } from "./seed.ts";
 
 test.describe.configure({ timeout: 120_000 });
@@ -110,4 +110,48 @@ test("with a mouse, Comment waits for the drag to end, and C comments on the sel
   await expect(sheet).toBeVisible();
   await expect(sheet.locator(".quote")).not.toBeEmpty();
   await expect(page.getByText("Tap where your comment goes")).toHaveCount(0);
+});
+
+test("on desktop, comments on a free-form page open on the right, beside the page", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "the side panel is desktop only");
+  const slug = `side-${info.project.name}`;
+  publishFixture("micro-app-poll", slug, token());
+  await page.goto(`/demo/${slug}/poll`);
+  const frame = page.frameLocator("iframe.live");
+  await expect(frame.getByRole("heading", { name: "Which direction?" })).toBeVisible();
+  await selectInFrame(frame);
+  await page.locator(".selbtn").click();
+  const compose = page.getByRole("dialog", { name: "New comment" });
+  await compose.getByLabel("Comment").fill("Off to the side");
+  await compose.getByRole("button", { name: "Post" }).click();
+  await expect(compose).toHaveCount(0);
+
+  await chooseMore(page, "View comments");
+  const list = page.getByRole("dialog", { name: "Comments" });
+  await expect(list.getByText("Off to the side")).toBeVisible();
+  await list.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished)));
+  const width = page.viewportSize()?.width ?? 0;
+  const bar = (await page.locator(".viewer-bar").boundingBox()) as Box;
+  const panel = (await list.boundingBox()) as Box;
+  // Docked to the window's right edge, under the bar, and the page gives it the column: nothing dims it.
+  expect(Math.round(panel.x + panel.width)).toBe(width);
+  expect(Math.round(panel.y)).toBe(Math.round(bar.y + bar.height));
+  const live = (await page.locator("iframe.live").boundingBox()) as Box;
+  expect(live.x + live.width).toBeLessThanOrEqual(panel.x + 1);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("side-comments.png") });
+
+  // A thread opens in the same place, and Escape closes it.
+  await list.getByText("Off to the side").click();
+  const thread = page.getByRole("dialog", { name: /^Comment \d+$/ });
+  await expect(thread).toBeVisible();
+  await thread.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished)));
+  expect(Math.round(((await thread.boundingBox()) as Box).x)).toBe(Math.round(panel.x));
+  await page.keyboard.press("Escape");
+  await expect(thread).toHaveCount(0);
+  expect(Math.round(((await page.locator("iframe.live").boundingBox()) as Box).width)).toBe(
+    width - Math.round(live.x),
+  );
 });

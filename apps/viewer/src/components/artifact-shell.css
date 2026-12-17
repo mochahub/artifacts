@@ -170,6 +170,14 @@
     padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px);
   }
 }
+/* While comments are open on the right (sheet.css), the page gives them the column. A page with the
+   comments panel already has it. */
+@media (min-width: 900px) and (pointer: fine) {
+  body:has(> .side-sheet) .page-area:not(:has(.has-panel)) {
+    --panel-w: 330px;
+    margin-right: var(--panel-w);
+  }
+}
 /* Dragging the rail's edge over a live page mustn't hand the pointer to the page. */
 .viewer[data-resizing] iframe {
   pointer-events: none;

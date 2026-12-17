@@ -225,6 +225,7 @@ export function ThreadSheet({
 
   return (
     <Sheet
+      side
       title={`Comment ${thread.n}`}
       subtitle={subtitle}
       onClose={onClose}
@@ -420,7 +421,7 @@ type ListProps = { artifact: Artifact; threads: Thread[]; onOpen(thread: Thread)
 
 export function CommentsSheet({ onClose, ...list }: ListProps & { onClose(): void }) {
   return (
-    <Sheet title="Comments" onClose={onClose}>
+    <Sheet side title="Comments" onClose={onClose}>
       <ThreadList {...list} />
     </Sheet>
   );
