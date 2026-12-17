@@ -27,7 +27,7 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.12.8",
-    "prosemirror-view": "1.44.1",
+    "prosemirror-view": "1.44.3",
     "remark-directive": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
