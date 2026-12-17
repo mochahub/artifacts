@@ -146,6 +146,8 @@ describe("T3 deliveries", () => {
     });
     expect(await poll(machine)).toEqual([]);
     expect((await api(id, "deliveries/send", "POST")).status).toBe(200);
+    // Handed to the connector at once, not on the next dispatcher tick.
+    expect((await state(id)).pending?.status).toBe("routing");
     const competing = await Promise.all([poll(machine), poll(machine)]);
     expect(competing.flat()).toHaveLength(1);
     const job = competing.flat()[0] as DeliveryJob;
