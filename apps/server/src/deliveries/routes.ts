@@ -25,6 +25,7 @@ import {
   readableMachines,
   setHome,
   startingThread,
+  stillWriting,
   threadLink,
 } from "./service.ts";
 import { startRoutes } from "./start.ts";
@@ -116,6 +117,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
           id: pending.id,
           count: pending.commentCount,
           readyAt: pending.readyAt.toISOString(),
+          hold: pending.status === "pending" && pending.hold,
           status: pending.status,
         }) ||
         null,
@@ -316,7 +318,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
     const now = clock.now();
     await db
       .update(deliveries)
-      .set({ readyAt: now, updatedAt: now })
+      .set({ readyAt: now, hold: false, updatedAt: now })
       .where(
         and(
           eq(deliveries.artifactId, c.var.resource.id),
@@ -325,6 +327,14 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         ),
       );
     await dispatchNow(c.var.resource.row.orgId);
+    return c.json({ ok: true });
+  });
+
+  // An open comment or reply box with text in it (16). Guests' comments wait for a member anyway.
+  routes.post("/api/artifacts/:id/deliveries/writing", write, async (c) => {
+    const caller = c.var.caller;
+    if (caller.kind === "person" && isMemberOrUp(caller.person) && mayComment(caller, c.var.resource, false))
+      await db.transaction((tx) => stillWriting(tx, caller.person.id, c.var.resource.id, clock.now()));
     return c.json({ ok: true });
   });
 
@@ -362,6 +372,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
             commentCount: pending.commentCount + held.commentCount,
             requestedBy: null,
             readyAt: now,
+            hold: false,
             updatedAt: now,
           })
           .where(eq(deliveries.id, pending.id));

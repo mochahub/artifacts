@@ -144,6 +144,7 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
   else if (starting) deliveryTime = "Waiting for the new thread";
   else if (!home) deliveryTime = "Waiting for a thread to be selected";
   else if (!home.online) deliveryTime = `Waiting for ${home.machine ?? "the linked connector"}`;
+  else if (pending?.hold) deliveryTime = "Held until someone presses Send now";
   else if (due && due.getTime() > Date.now())
     deliveryTime = `Sends at ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 

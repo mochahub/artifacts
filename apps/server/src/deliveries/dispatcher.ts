@@ -36,6 +36,8 @@ export async function dispatch(deps: Deps, orgId?: string) {
         and(
           orgId ? eq(deliveries.orgId, orgId) : undefined,
           inArray(deliveries.status, ["pending", "waiting", "routing"]),
+          // Held comments wait for Send now (16).
+          or(ne(deliveries.status, "pending"), eq(deliveries.hold, false)),
           // Once an unlinked review is waiting, check it again when a destination is picked.
           or(
             ne(deliveries.status, "waiting"),
@@ -67,6 +69,7 @@ export async function dispatch(deps: Deps, orgId?: string) {
             eq(deliveries.id, entry.id),
             eq(deliveries.status, entry.status),
             lte(deliveries.readyAt, now),
+            or(ne(deliveries.status, "pending"), eq(deliveries.hold, false)),
             available(now),
           ),
         )

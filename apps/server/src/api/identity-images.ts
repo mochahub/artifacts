@@ -1,9 +1,10 @@
-import { HOUR_MS, type ImageChange, type Profile } from "@artifacts/schema";
-import { isNull, sql } from "drizzle-orm";
+import { CommentDelivery, HOUR_MS, type ImageChange, type Profile } from "@artifacts/schema";
+import { eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { guests, org, people } from "../db/schema.ts";
+import { commentDelivery } from "../deliveries/service.ts";
 import type { Deps } from "../deps.ts";
-import { readLimited } from "../http/body.ts";
+import { parseBody, readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { matchesEtag } from "../http/etag.ts";
 import { isUuid } from "../http/params.ts";
@@ -117,17 +118,32 @@ export function identityImageRoutes(routes: Routes, { bucket, db, limits, log }:
     c.json(await change({ table: org, id: c.var.org.id }, null)),
   );
 
-  routes.get("/api/profile", { action: "profile.manage" }, (c) => {
+  routes.get("/api/profile", { action: "profile.manage" }, async (c) => {
     const caller = c.var.caller;
     const profile: Profile =
       caller.kind === "person"
-        ? { name: caller.person.name, email: caller.person.email, pictureUrl: caller.person.pictureUrl }
+        ? {
+            name: caller.person.name,
+            email: caller.person.email,
+            pictureUrl: caller.person.pictureUrl,
+            commentDelivery: await commentDelivery(db, caller.person.id),
+          }
         : {
             name: caller.links.find((link) => link.active && link.name)?.name ?? "Guest",
             email: null,
             pictureUrl: caller.pictureUrl,
           };
     return c.json(profile);
+  });
+  routes.put("/api/profile/comment-delivery", { action: "profile.manage" }, async (c) => {
+    const caller = c.var.caller;
+    if (caller.kind !== "person") throw new ApiError("forbidden", "Guests' comments wait for a member.");
+    const { hold, minutes } = await parseBody(c, CommentDelivery);
+    await db
+      .update(people)
+      .set({ commentHold: hold, commentSendMinutes: minutes })
+      .where(eq(people.id, caller.person.id));
+    return c.json({ hold, minutes } satisfies CommentDelivery);
   });
   routes.put("/api/profile/picture", { action: "profile.manage" }, async (c) => {
     const caller = c.var.caller;

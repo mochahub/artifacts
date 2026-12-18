@@ -174,8 +174,14 @@ export type DeliveryState = {
   connected: boolean;
   disabled: boolean;
   starting: boolean;
-  /** Members' comments not sent yet, and when they go. */
-  pending: { id: string; count: number; readyAt: string; status: (typeof DELIVERY_STATUSES)[number] } | null;
+  /** Members' comments not sent yet, and when they go. `hold`: only Send now sends them. */
+  pending: {
+    id: string;
+    count: number;
+    readyAt: string;
+    hold: boolean;
+    status: (typeof DELIVERY_STATUSES)[number];
+  } | null;
   /** Guests' comments, waiting for a member. */
   held: { id: string; count: number } | null;
   asking: { id: string; candidates: { threadId: string; title: string; reason: string }[] } | null;

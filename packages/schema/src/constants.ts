@@ -34,8 +34,12 @@ export const DELIVERY_STATUSES = [
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 export const DELIVERY_KINDS = ["comments", "start"] as const;
 export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
-/** Quiet time after the last person's comment before its delivery goes (16). */
+/** Quiet time after the last person's comment before its delivery goes (16), unless they chose another. */
 export const DELIVERY_QUIET_MS = 2 * 60 * 1000;
+/** The waits a person can choose in their profile before their comments go to the agent. */
+export const COMMENT_SEND_MINUTES = [1, 2, 5, 10, 15, 30, 60] as const;
+/** How often an open comment box with text in it tells the server the person is still writing. */
+export const WRITING_PING_MS = 30 * 1000;
 /** A connector that hasn't been heard from for this long is shown as asleep. */
 export const CONNECTOR_STALE_MS = 2 * 60 * 1000;
 export const THREAD_STATUSES = ["open", "fixed", "resolved"] as const;

@@ -7,6 +7,7 @@ import {
   BLOCK_ID_PATTERN,
   CHECKPOINT_KINDS,
   COMMENT_MAX,
+  COMMENT_SEND_MINUTES,
   DATA_SCOPES,
   DECISION_KINDS,
   FILES_MAX,
@@ -138,10 +139,23 @@ export const RecoverResponse = z.object({ resetUrl: z.string() });
 export type RecoverResponse = z.infer<typeof RecoverResponse>;
 
 // Sign-in and account
+/** When a person's comments go to the artifact's agent: after some quiet minutes, or only on Send now. */
+export const CommentDelivery = z.strictObject({
+  hold: z.boolean(),
+  minutes: z
+    .number()
+    .int()
+    .refine((minutes) => (COMMENT_SEND_MINUTES as readonly number[]).includes(minutes), {
+      message: `Choose one of ${COMMENT_SEND_MINUTES.join(", ")} minutes.`,
+    }),
+});
+export type CommentDelivery = z.infer<typeof CommentDelivery>;
 export const Profile = z.object({
   name: z.string(),
   email: z.string().nullable(),
   pictureUrl: z.string().optional(),
+  /** People only: guests' comments always wait for a member. */
+  commentDelivery: CommentDelivery.optional(),
 });
 export type Profile = z.infer<typeof Profile>;
 export const ImageChange = z.object({ url: z.string().nullable() });

@@ -71,6 +71,8 @@
 | `email` | citext not null | Sign-in name; unique per org among rows where `removed_at is null`. Never verified (SPEC §7.3). |
 | `name` | text not null | Display name. |
 | `picture_version` | uuid null | Version of the current profile picture. |
+| `comment_send_minutes` | int, default 2 | Quiet minutes after this person's last comment before it goes to T3 (16). |
+| `comment_hold` | bool, default false | This person's comments wait for Send now instead (16). |
 | `role` | `role` | `outside` = account created by an artifact invite; sees only artifacts in `artifact_access`. |
 | `created_at`, `removed_at` | timestamptz | Removing a person sets `removed_at`, ends their sessions and tokens, revokes the organization tokens and share links they created, keeps their comments with their name. |
 
@@ -233,7 +235,7 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 
 **`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `server_origin` (recognized Artifacts endpoint at last heartbeat, nullable), `projects` jsonb, `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
 
-**`deliveries`**: comments or a start waiting to go to T3 (16). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `payload` jsonb, `requested_by` null, `ready_at`, `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
+**`deliveries`**: comments or a start waiting to go to T3 (16). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `payload` jsonb, `requested_by` null, `ready_at`, `hold` bool (waits for Send now), `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
 
 ### Versions and content
 

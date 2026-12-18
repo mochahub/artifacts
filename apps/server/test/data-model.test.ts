@@ -210,6 +210,7 @@ const SENTENCE_TABLES: Record<string, string[]> = {
     "payload",
     "requested_by",
     "ready_at",
+    "hold",
     "claimed_at",
     "sent_at",
     "result",
