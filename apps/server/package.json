@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun src/index.ts",
     "build": "bun build src/index.ts --target=bun --external sharp --outfile=dist/server.js && cp ../../packages/sandbox/src/child.js ../../packages/sandbox/src/prelude.js dist/",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "bun scripts/generate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.19.0",
