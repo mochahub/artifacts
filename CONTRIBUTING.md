@@ -133,6 +133,8 @@ Don't edit version numbers. They are stamped at build time, and `package.json` s
 
 Schema changes go through `bun run db:generate`, and CI fails if the committed migrations don't match `schema.ts`. Migrations only add: a new table, a nullable column or an index. Never edit a generated migration.
 
+Only the newest snapshot in `apps/server/drizzle/meta` is kept: drizzle-kit diffs against it, and the server reads only `_journal.json` and the SQL. `db:generate` prunes the older ones after each run. Never run `drizzle-kit drop`; undo an unmerged migration with git, which brings back the snapshot before it.
+
 ## Tests
 
 - Every route calls `can()` before it touches data, and a test compares the route list to an allowlist. A new route needs an action in the permission matrix test.
