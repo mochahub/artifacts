@@ -632,4 +632,62 @@ describe("T3 deliveries", () => {
       (await t.server.db.select().from(deliveries).where(eq(deliveries.artifactId, draft.id)))[0]?.status,
     ).toBe("sent");
   });
+
+  test("each person chooses their wait or to hold, and writing keeps the batch back", async () => {
+    const profile = (body?: unknown) =>
+      t.api("/api/profile/comment-delivery", { method: "PUT", json: body, cookie: ownerCookie });
+    const read = () => json<{ commentDelivery?: unknown }>(t.api("/api/profile", { cookie: ownerCookie }));
+    expect((await read()).commentDelivery).toEqual({ hold: false, minutes: DELIVERY_QUIET_MS / MINUTE_MS });
+    expect((await profile({ hold: false, minutes: 7 })).status).toBe(400);
+    try {
+      expect((await profile({ hold: false, minutes: 10 })).status).toBe(200);
+      expect((await read()).commentDelivery).toEqual({ hold: false, minutes: 10 });
+
+      const id = await artifact("chosen-wait-delivery");
+      const machine = await register("chosen");
+      await api(id, "home", "PUT", { environmentId: "chosen", threadId: "thread/one" });
+      await comment(id);
+      expect((await state(id)).pending).toMatchObject({
+        hold: false,
+        readyAt: new Date(t.clock.now().getTime() + 10 * MINUTE_MS).toISOString(),
+      });
+      // Still writing the next one 9 minutes later: the batch waits another 10.
+      t.clock.advance(9 * MINUTE_MS);
+      expect((await api(id, "deliveries/writing", "POST")).status).toBe(200);
+      const pushed = new Date(t.clock.now().getTime() + 10 * MINUTE_MS).toISOString();
+      expect((await state(id)).pending?.readyAt).toBe(pushed);
+      t.clock.advance(2 * MINUTE_MS);
+      await dispatch(t.server.deps);
+      expect((await state(id)).pending?.status).toBe("pending");
+      t.clock.advance(8 * MINUTE_MS + 1);
+      await register("chosen");
+      await dispatch(t.server.deps);
+      const [job] = await poll(machine);
+      expect(job?.message).toContain("1 new comment");
+      const target = { environmentId: "chosen", threadId: "thread/one" };
+      await result(machine, job?.id ?? "", { outcome: "sent", target, delivery: "queued", routedBy: "home" });
+
+      // Holding: nothing goes until Send now, however long it waits, and writing changes nothing.
+      expect((await profile({ hold: true, minutes: 10 })).status).toBe(200);
+      await comment(id);
+      expect((await state(id)).pending).toMatchObject({ hold: true, count: 1 });
+      t.clock.advance(60 * MINUTE_MS);
+      await register("chosen");
+      await dispatch(t.server.deps);
+      expect(await poll(machine)).toEqual([]);
+      expect((await state(id)).pending).toMatchObject({ status: "pending", hold: true });
+      // A second person's comment joins the held batch instead of sending it.
+      const member = await makeAccount(t, owner.orgId, "member");
+      await comment(id, member.cookie);
+      t.clock.advance(DELIVERY_QUIET_MS + 1);
+      await dispatch(t.server.deps);
+      expect((await state(id)).pending).toMatchObject({ status: "pending", hold: true, count: 2 });
+      await register("chosen");
+      expect((await api(id, "deliveries/send", "POST")).status).toBe(200);
+      expect((await state(id)).pending).toMatchObject({ status: "routing", hold: false });
+      expect((await poll(machine))[0]?.message).toContain("2 new comments");
+    } finally {
+      await profile({ hold: false, minutes: DELIVERY_QUIET_MS / MINUTE_MS });
+    }
+  });
 });

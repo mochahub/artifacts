@@ -3,6 +3,7 @@ import {
   CONNECTOR_STALE_MS,
   type Connector,
   DELIVERY_QUIET_MS,
+  MINUTE_MS,
   type T3Ref,
 } from "@artifacts/schema";
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
@@ -137,6 +138,15 @@ export async function setHome(
   });
 }
 
+/** A person's choice of when their comments go (16): the default unless they picked another. */
+export async function commentDelivery(tx: Pick<Tx, "select">, personId: string) {
+  const [row] = await tx
+    .select({ minutes: people.commentSendMinutes, hold: people.commentHold })
+    .from(people)
+    .where(eq(people.id, personId));
+  return { minutes: row?.minutes ?? DELIVERY_QUIET_MS / MINUTE_MS, hold: row?.hold ?? false };
+}
+
 export async function enqueueComment(
   tx: Tx,
   caller: Caller,
@@ -145,11 +155,13 @@ export async function enqueueComment(
   now: Date,
 ) {
   if (caller.kind !== "person" && caller.kind !== "guest") return;
-  const status =
-    caller.kind === "person" && isMemberOrUp(caller.person) && mayComment(caller, artifact, false)
-      ? "pending"
-      : "held";
-  const readyAt = new Date(now.getTime() + DELIVERY_QUIET_MS);
+  const member =
+    caller.kind === "person" && isMemberOrUp(caller.person) && mayComment(caller, artifact, false);
+  const status = member ? "pending" : "held";
+  const choice = member
+    ? await commentDelivery(tx, caller.person.id)
+    : { minutes: DELIVERY_QUIET_MS / MINUTE_MS, hold: false };
+  const readyAt = new Date(now.getTime() + choice.minutes * MINUTE_MS);
   await tx
     .insert(deliveries)
     .values({
@@ -162,6 +174,7 @@ export async function enqueueComment(
       commentCount: 1,
       requestedBy: caller.kind === "person" ? caller.person.id : null,
       readyAt,
+      hold: choice.hold,
       createdAt: now,
       updatedAt: now,
     })
@@ -172,8 +185,31 @@ export async function enqueueComment(
         threadNs: sql`array_append(${deliveries.threadNs}, ${thread.n}::integer)`,
         commentCount: sql`${deliveries.commentCount} + 1`,
         requestedBy: sql`case when ${deliveries.requestedBy} = ${caller.kind === "person" ? caller.person.id : null}::uuid then ${deliveries.requestedBy} else null end`,
-        readyAt,
+        // The longest wait in the batch wins, and one person holding theirs holds the batch:
+        // nobody's comments go before the moment they chose.
+        readyAt: sql`greatest(${deliveries.readyAt}, excluded.ready_at)`,
+        hold: sql`${deliveries.hold} or excluded.hold`,
         updatedAt: now,
       },
     });
+}
+
+/**
+ * A person is still writing a comment or reply (16): push the batch's send time back by
+ * their wait, so the comments already posted don't go without the one in the box.
+ */
+export async function stillWriting(tx: Tx, personId: string, artifactId: string, now: Date) {
+  const { minutes } = await commentDelivery(tx, personId);
+  const later = new Date(now.getTime() + minutes * MINUTE_MS);
+  await tx
+    .update(deliveries)
+    .set({ readyAt: sql`greatest(${deliveries.readyAt}, ${later.toISOString()}::timestamptz)` })
+    .where(
+      and(
+        eq(deliveries.artifactId, artifactId),
+        eq(deliveries.kind, "comments"),
+        eq(deliveries.status, "pending"),
+        eq(deliveries.hold, false),
+      ),
+    );
 }

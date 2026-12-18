@@ -135,6 +135,10 @@ export const people = pgTable(
     name: text("name").notNull(),
     role: role("role").notNull(),
     pictureVersion: uuid("picture_version"),
+    /** Quiet minutes after this person's last comment before it goes to the agent (16). */
+    commentSendMinutes: integer("comment_send_minutes").notNull().default(2),
+    /** This person's comments wait for Send now instead (16). */
+    commentHold: boolean("comment_hold").notNull().default(false),
     createdAt: createdAt(),
     removedAt: time("removed_at"),
   },
@@ -1715,6 +1719,8 @@ export const deliveries = pgTable(
     payload: jsonb("payload").$type<{ prompt: string; t3ProjectId: string; type: string | null }>(),
     requestedBy: uuid("requested_by").references(() => people.id),
     readyAt: time("ready_at").notNull().defaultNow(),
+    /** Pending comments that wait for Send now, because someone in the batch asked to hold theirs. */
+    hold: boolean("hold").notNull().default(false),
     claimedAt: time("claimed_at"),
     sentAt: time("sent_at"),
     result: jsonb("result").$type<DeliveryResult>(),

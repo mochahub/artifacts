@@ -1,5 +1,5 @@
 import type { Anchor, Artifact, Comment, Thread } from "@artifacts/schema";
-import { GUEST_NAME_MAX } from "@artifacts/schema/constants";
+import { GUEST_NAME_MAX, WRITING_PING_MS } from "@artifacts/schema/constants";
 import { type Signal, useSignal } from "@preact/signals";
 import { Check, Copy, X } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
@@ -12,6 +12,21 @@ import { compareHref } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import { me } from "../session.ts";
 import { agentPrompt } from "./prompt.ts";
+
+/**
+ * While a member has text in a comment or reply box, the comments they already posted wait for
+ * this one: the server pushes their batch's send time back on each ping (16).
+ */
+export function useStillWriting(artifact: Artifact, text: string) {
+  const writing = Boolean(text.trim()) && Boolean(me.value) && artifact.permissions.comment;
+  useEffect(() => {
+    if (!writing) return;
+    const ping = () => void post(`/api/artifacts/${artifact.id}/deliveries/writing`).catch(() => {});
+    ping();
+    const timer = setInterval(ping, WRITING_PING_MS);
+    return () => clearInterval(timer);
+  }, [writing, artifact.id]);
+}
 
 /** Keeps a sheet on top of the on-screen keyboard (06). */
 function useKeyboardInset() {
@@ -69,6 +84,7 @@ export function CommentSheet({
 }) {
   useKeyboardInset();
   const body = useSignal("");
+  useStillWriting(artifact, body.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
   const error = useSignal<string | null>(null);
@@ -197,6 +213,7 @@ export function ThreadSheet({
 }) {
   useKeyboardInset();
   const reply = useSignal("");
+  useStillWriting(artifact, reply.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
   const error = useSignal<string | null>(null);
