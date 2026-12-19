@@ -1,4 +1,4 @@
-import { type DeliveryJob, MINUTE_MS } from "@artifacts/schema";
+import { type DeliveryJob, MINUTE_MS, type T3Ref } from "@artifacts/schema";
 import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
@@ -252,7 +252,11 @@ export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {
 
 export async function recordSentHome(tx: Tx, row: Delivery, personId: string, now: Date) {
   const result = row.result;
-  if (result?.outcome !== "sent" || result.routedBy !== "start") return;
+  if (result?.outcome !== "sent") return;
+  if (result.routedBy !== "start") {
+    if (result.title) await nameHome(tx, row.artifactId, result.target, result.title);
+    return;
+  }
   if (await noAgent(tx, row.artifactId)) return;
   await tx
     .update(artifacts)
@@ -271,6 +275,21 @@ export async function recordSentHome(tx: Tx, row: Delivery, personId: string, no
         isNull(artifacts.deletedAt),
         // A destination picked while this delivery was running takes precedence over its receipt.
         isNull(artifacts.home),
+      ),
+    );
+}
+
+/** A home recorded without its thread's title takes the one a delivery to that thread reported. */
+async function nameHome(tx: Tx, artifactId: string, target: T3Ref, title: string) {
+  await tx
+    .update(artifacts)
+    .set({ home: sql`${artifacts.home} || jsonb_build_object('title', ${title}::text)` })
+    .where(
+      and(
+        eq(artifacts.id, artifactId),
+        sql`${artifacts.home}->>'environmentId' = ${target.environmentId}`,
+        sql`${artifacts.home}->>'threadId' = ${target.threadId}`,
+        sql`coalesce(${artifacts.home}->>'title', '') = ''`,
       ),
     );
 }

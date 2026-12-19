@@ -109,17 +109,10 @@
   border-radius: 0;
   background: none;
 }
-.desktop-menu .delivery-destination .grow {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.desktop-menu .delivery-destination .grow > div {
-  display: inline;
-}
-.desktop-menu .delivery-destination .tt::after {
-  content: " ";
-  white-space: pre;
+/* The thread's name wraps under "Comments go to": cut short, it can't say which thread it is. */
+.desktop-menu .delivery-destination .ss {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .desktop-menu .delivery-rows .li {
   flex-wrap: nowrap;

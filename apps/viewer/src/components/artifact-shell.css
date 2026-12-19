@@ -240,3 +240,37 @@ html:has(.drawer[open]) {
     transform: translateX(-100%);
   }
 }
+
+/* A newer version is out (routes/page.tsx). Top left of the page, under the bar: clear of the comment
+   box at the bottom and the comments panel on the right. The reader loads it with Refresh. */
+.new-version {
+  position: fixed;
+  top: calc(var(--bar-h) + 10px);
+  left: calc(var(--page-left) + 10px);
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - var(--page-left) - 20px));
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  color: var(--tx);
+  font: 500 14px / 1.35 var(--ui);
+}
+.new-version button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--tx);
+  color: var(--bg);
+  font: 600 14px var(--ui);
+  cursor: pointer;
+}
+.new-version button:active {
+  transform: scale(0.97);
+}

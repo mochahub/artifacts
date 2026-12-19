@@ -690,4 +690,61 @@ describe("T3 deliveries", () => {
       await profile({ hold: false, minutes: DELIVERY_QUIET_MS / MINUTE_MS });
     }
   });
+
+  const storedHome = async (id: string) =>
+    (await t.server.db.select({ home: artifacts.home }).from(artifacts).where(eq(artifacts.id, id)))[0]?.home;
+
+  test("a home without a title takes it from a later publish from the same thread", async () => {
+    const publish = async (slug: string, t3: { environmentId: string; threadId: string; title?: string }) => {
+      const { result: reply } = await json<{ result: { isError?: boolean; content: { text: string }[] } }>(
+        mcp(t, owner.token, "tools/call", {
+          name: "artifacts_publish_page",
+          arguments: {
+            project: "camerabuddy",
+            slug,
+            title: slug,
+            summary: "A review page.",
+            html: "<h1>Review</h1>",
+            origin: { t3 },
+          },
+        }),
+      );
+      if (reply.isError) throw new Error(reply.content[0]?.text);
+    };
+    const thread = { environmentId: "named-publish", threadId: "thread/unlisted" };
+    await publish("named-home", thread);
+    const { id } = await json<{ id: string }>(
+      t.api("/api/artifacts/by-slug/camerabuddy/named-home", { bearer: owner.token }),
+    );
+    expect((await storedHome(id))?.title).toBeUndefined();
+    // Another thread's title is not this home's.
+    await publish("named-home", { environmentId: "named-publish", threadId: "thread/other", title: "Other" });
+    expect((await storedHome(id))?.title).toBeUndefined();
+    await publish("named-home", { ...thread, title: "Fix the onboarding" });
+    expect(await storedHome(id)).toMatchObject({ ...thread, title: "Fix the onboarding", setBy: "publish" });
+    // A title once known stays.
+    await publish("named-home", { ...thread, title: "Renamed later" });
+    expect((await storedHome(id))?.title).toBe("Fix the onboarding");
+  });
+
+  test("a home without a title takes the one a delivery to it reports", async () => {
+    const id = await artifact("named-delivery");
+    const machine = await register("named-delivery");
+    const home = { environmentId: machine.environmentId, threadId: "thread/unlisted" };
+    expect((await api(id, "home", "PUT", home)).status).toBe(200);
+    expect((await storedHome(id))?.title).toBeUndefined();
+    const deliver = async (title: string) => {
+      await comment(id);
+      expect((await api(id, "deliveries/send", "POST")).status).toBe(200);
+      const [job] = await poll(machine);
+      if (!job) throw new Error("Missing delivery");
+      const sent = { outcome: "sent", target: home, delivery: "queued", routedBy: "home", title } as const;
+      expect((await result(machine, job.id, sent)).status).toBe(200);
+    };
+    await deliver("Polish the review page");
+    expect(await storedHome(id)).toMatchObject({ ...home, title: "Polish the review page", setBy: "person" });
+    expect((await state(id)).home?.title).toBe("Polish the review page");
+    await deliver("Renamed later");
+    expect((await storedHome(id))?.title).toBe("Polish the review page");
+  });
 });

@@ -59,7 +59,12 @@ const emptySnapshot = (page: string): BoardSnapshot => ({
  * Edit on a wiki canvas with no native checkpoint yet: the BoardState says whether it is editable, and
  * the editor chunk loads on the tap. The server seeds the draft from the page's frames on first sync.
  */
-export function useBoardEdit(artifact: Artifact, pageKey: string | false, latest: boolean) {
+export function useBoardEdit(
+  artifact: Artifact,
+  pageKey: string | false,
+  latest: boolean,
+  onLatest?: () => void,
+) {
   const state = useSignal<BoardState | null>(null);
   const editor = useSignal<ComponentType<EditorProps> | null>(null);
   const open = useSignal(false);
@@ -105,6 +110,7 @@ export function useBoardEdit(artifact: Artifact, pageKey: string | false, latest
           authors={[]}
           onClose={() => {
             open.value = false;
+            onLatest?.();
           }}
         />
       ) : null,
@@ -121,9 +127,20 @@ type Props = {
   onVersions?(): void;
   /** No native snapshot for this version (or no server for it yet): the frame canvas reads it as before. */
   onLegacy(): void;
+  /** The reader's own edit is published: show the newest version, not one held back (routes/page.tsx). */
+  onLatest?(): void;
 };
 
-export function BoardReader({ artifact, page, version, latest, threads, onPages, onLegacy }: Props) {
+export function BoardReader({
+  artifact,
+  page,
+  version,
+  latest,
+  threads,
+  onPages,
+  onLegacy,
+  onLatest,
+}: Props) {
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -376,6 +393,7 @@ export function BoardReader({ artifact, page, version, latest, threads, onPages,
         authors={view.value.authors}
         onClose={() => {
           editing.value = false;
+          onLatest?.();
           refreshState();
           api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).then(
             (value) => {

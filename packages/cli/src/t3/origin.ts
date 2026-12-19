@@ -11,9 +11,19 @@ function harness(env: NodeJS.ProcessEnv): string {
   return "other";
 }
 
-const Thread = z.object({ thread: z.object({ parentThreadId: z.string().min(1).max(200).nullish() }) });
+const Thread = z.object({
+  thread: z.object({
+    title: z.string().nullish(),
+    parentThreadId: z.string().min(1).max(200).nullish(),
+  }),
+});
 
-async function rootThread(threadId: string, binary: string, timeout: number): Promise<string> {
+/** The thread an agent's work belongs to, walked up from a subagent's, and its title for the viewer. */
+async function rootThread(
+  threadId: string,
+  binary: string,
+  timeout: number,
+): Promise<{ threadId: string; title?: string }> {
   const run = t3Runner(binary);
   const visited = new Set<string>();
   let current = threadId;
@@ -24,13 +34,16 @@ async function rootThread(threadId: string, binary: string, timeout: number): Pr
         await run(["thread", "show", t3Position(current), "--json", "--messages", "0"], undefined, timeout),
       );
       const parent = response.thread.parentThreadId;
-      if (!parent) return current;
+      if (!parent) {
+        const title = response.thread.title?.trim().slice(0, 200);
+        return title ? { threadId: current, title } : { threadId: current };
+      }
       current = parent;
     }
   } catch {
     // A missing or unresponsive T3 must never stop a publish.
   }
-  return threadId;
+  return { threadId };
 }
 
 export async function detectOrigin(cwd = process.cwd(), env = process.env, timeout = 5_000): Promise<Origin> {
@@ -53,7 +66,10 @@ export async function detectOrigin(cwd = process.cwd(), env = process.env, timeo
   const id = given ? environmentId(env) : undefined;
   if (given && given.length <= 200 && id) {
     const binary = findT3(env);
-    origin.t3 = { environmentId: id, threadId: binary ? await rootThread(given, binary, timeout) : given };
+    origin.t3 = {
+      environmentId: id,
+      ...(binary ? await rootThread(given, binary, timeout) : { threadId: given }),
+    };
   }
   return origin;
 }
