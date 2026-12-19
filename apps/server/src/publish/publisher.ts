@@ -202,6 +202,17 @@ export async function commitVersion(
           personId: by.personId,
         }
       : undefined;
+  // A home set before publishes carried the thread's title learns it from the next one from that thread.
+  const t3 = input.origin?.t3;
+  const named =
+    !home &&
+    current?.home &&
+    !current.home.title &&
+    t3?.title &&
+    t3.environmentId === current.home.environmentId &&
+    t3.threadId === current.home.threadId
+      ? { ...current.home, title: t3.title }
+      : undefined;
   const before = previous ? await hashesOf(tx, previous.id) : NOTHING;
   const after = { frames: frameHashes(input.frames), blocks: blockHashes(input.blocks) };
   await tx
@@ -209,7 +220,7 @@ export async function commitVersion(
     .set({
       latestVersion: n,
       type,
-      home,
+      home: home ?? named,
       title: input.title,
       hasBackend: Boolean(input.backendHash),
       updatedAt: input.now,

@@ -67,6 +67,7 @@ export function PrototypeView({ artifact, page, pages, pinned, version, threads,
           artifact={artifact}
           page={page}
           version={version}
+          pinnedVersion={pinned}
           threads={threads}
           onChanged={onChanged}
         />
@@ -81,9 +82,11 @@ function PageReview({
   artifact,
   page,
   version,
+  pinnedVersion,
   threads,
   onChanged,
 }: Pick<Props, "artifact" | "page" | "version" | "threads" | "onChanged"> & {
+  pinnedVersion?: number | null;
   frame: RefObject<FrameEvents | null>;
 }) {
   const menu = useSignal<HTMLButtonElement | null>(null);
@@ -113,8 +116,12 @@ function PageReview({
       pin: anchor ? point : undefined,
     };
   });
+  // An older version in the address is for reading. One held back from a newer publish while the
+  // reader finishes (routes/page.tsx) is still open for comments.
   const canComment =
-    artifact.permissions.comment && !artifact.archivedAt && version === artifact.latestVersion;
+    artifact.permissions.comment &&
+    !artifact.archivedAt &&
+    (!pinnedVersion || pinnedVersion === artifact.latestVersion);
   const toggleComment = () => {
     if (!canComment || review.draft.value || isModalOpen()) return;
     if (pins.picking) pins.cancel();

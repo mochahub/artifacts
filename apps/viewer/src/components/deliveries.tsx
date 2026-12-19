@@ -4,6 +4,7 @@ import { createPortal } from "preact/compat";
 import { useEffect } from "preact/hooks";
 import { api, message, post } from "../api.ts";
 import { ago, plural } from "../format.ts";
+import { artifactHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { useDesktop } from "./desktop.ts";
@@ -153,9 +154,7 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
       <div class="li delivery-destination">
         <div
           class="grow"
-          title={
-            menu && home ? `Comments go to ${thread}${home.machine ? ` on ${home.machine}` : ""}` : undefined
-          }
+          title={home ? `Comments go to ${thread}${home.machine ? ` on ${home.machine}` : ""}` : undefined}
         >
           <div class="tt">Comments go to</div>
           <div class="ss">
@@ -194,7 +193,13 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
         <div class="li">
           <div class="grow">
             <div class="tt">{plural(pending.count, "new comment")}</div>
-            <div class="ss">{deliveryTime}</div>
+            <div class="ss">
+              {deliveryTime}
+              {" · "}
+              <a {...item} href={`/settings/profile?next=${encodeURIComponent(artifactHref(artifact))}`}>
+                Change when
+              </a>
+            </div>
           </div>
           {canChange && home?.online && pending.status === "pending" && (
             <button
@@ -261,7 +266,13 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
                 <>
                   {" "}
                   to{" "}
-                  <a {...item} href={last.link} target="_blank" rel="noreferrer">
+                  <a
+                    {...item}
+                    href={last.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={last.title ?? undefined}
+                  >
                     {last.title ?? "T3 thread"}
                   </a>
                 </>

@@ -29,6 +29,8 @@ type Props = {
   threads: Remote<Thread[]>;
   onPages(anchor: HTMLButtonElement, menu?: PageMenu): void;
   onVersions?(): void;
+  /** The reader's own edit is published: show the newest version, not the one held back (routes/page.tsx). */
+  onLatest?(): void;
 };
 
 /** Lays the live page over the frame's picture, and puts the picture back on Done (08). */
@@ -84,7 +86,12 @@ export function CanvasView(props: Props) {
   const legacy = useSignal(false);
   // A wiki canvas without a native checkpoint yet: reading stays the frame canvas, and Edit seeds the
   // board draft from its frames (14, "Read compatibility and first edit").
-  const edit = useBoardEdit(props.artifact, props.page.kind === "canvas" && props.page.key, props.latest);
+  const edit = useBoardEdit(
+    props.artifact,
+    props.page.kind === "canvas" && props.page.key,
+    props.latest,
+    props.onLatest,
+  );
   if (props.page.kind === "canvas" && props.page.meta.board && !legacy.value)
     return (
       <BoardReader

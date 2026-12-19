@@ -33,6 +33,8 @@ type Props = {
   threads: Remote<Thread[]>;
   onPages(anchor: HTMLButtonElement, menu?: PageMenu): void;
   onVersions?(): void;
+  /** The reader's own edit is published: show the newest version, not the one held back (routes/page.tsx). */
+  onLatest?(): void;
 };
 
 const SIZES = [17, 19, 21];
@@ -47,7 +49,16 @@ const hostOf = (url: string) => {
   }
 };
 
-export function ArticleView({ artifact, page, version, previous, latest, threads, onPages }: Props) {
+export function ArticleView({
+  artifact,
+  page,
+  version,
+  previous,
+  latest,
+  threads,
+  onPages,
+  onLatest,
+}: Props) {
   const links = useSignal<ArtifactLinks | null>(null);
   const linksFailed = useSignal(false);
   useEffect(() => {
@@ -120,6 +131,7 @@ export function ArticleView({ artifact, page, version, previous, latest, threads
     },
     onRead() {
       attempt.value += 1;
+      onLatest?.();
     },
   });
   useCommentShortcut({

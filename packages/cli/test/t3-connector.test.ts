@@ -36,7 +36,7 @@ const { appendFileSync } = await import("node:fs");
 appendFileSync(path + "/calls.jsonl", JSON.stringify({ args, stdin, schema }) + "\\n");
 if (command === "show" && id === "slow") await Bun.sleep(20000);
 if (command === "show" && id === "broken") process.exit(1);
-if (command === "show") console.log(JSON.stringify({ thread: { parentThreadId: { child: "parent", parent: "root", orphan: "broken", cycle: "cycle" }[id] ?? null } }));
+if (command === "show") console.log(JSON.stringify({ thread: { title: id === "root" ? "Root thread" : "Thread " + id, parentThreadId: { child: "parent", parent: "root", orphan: "broken", cycle: "cycle" }[id] ?? null } }));
 if (command === "send" && id === "offline") {
   console.error("Temporarily offline");
   process.exit(1);
@@ -90,7 +90,7 @@ test("publish origin records the harness, credential-free repo, branch and T3 ro
     harness: "codex",
     repo: "mochahub/artifacts",
     branch: "origin-test",
-    t3: { environmentId: "machine-id", threadId: "root" },
+    t3: { environmentId: "machine-id", threadId: "root", title: "Root thread" },
   });
   expect(calls().map(({ args }) => args)).toEqual(
     ["child", "parent", "root"].map((id) => ["thread", "show", id, "--json", "--messages", "0"]),
@@ -218,6 +218,7 @@ test("the connector registers titles, then reports targeted sends, starts, route
     routedBy: "home",
     target: { environmentId: "machine-id", threadId: "existing" },
     link: "t3://threads/existing",
+    title: "Thread existing",
     claim: baseJob.claim,
   });
   expect(results.get("start")).toMatchObject({
@@ -246,7 +247,10 @@ test("the connector registers titles, then reports targeted sends, starts, route
 
   expect(homeReports).toBe(2);
   const invocations = calls();
-  expect(invocations.filter(({ args }) => args[2] === "existing")).toHaveLength(1);
+  expect(invocations.filter(({ args }) => args[2] === "existing").map(({ args }) => args[1])).toEqual([
+    "send",
+    "show",
+  ]);
   expect(invocations.find(({ args }) => args[2] === "existing")).toEqual({
     args: ["thread", "send", "existing", "-", "--json"],
     stdin: hostileMessage,
@@ -287,6 +291,7 @@ test("router auto-send requires a supplied or registered thread", async () => {
         };
       }
       const threadId = args[2] ?? "";
+      if (args[1] === "show") return { thread: { title: "Selected" } };
       sentTo.push(threadId);
       return { threadId, delivery: "queued" };
     },
