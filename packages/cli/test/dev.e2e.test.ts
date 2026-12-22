@@ -67,6 +67,15 @@ describe("artifacts dev", () => {
     expect(artifact.permissions.comment).toBe(false);
   });
 
+  test("a page runs under the hosted policy: WebAssembly, but no eval", async () => {
+    const page = await fetch(`${content}/v1/boards/main.html`);
+    expect(page.status).toBe(200);
+    const csp = page.headers.get("content-security-policy") as string;
+    expect(csp).toContain(`script-src ${origin} 'unsafe-inline' 'wasm-unsafe-eval';`);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("sandbox allow-scripts");
+  });
+
   test("shows an article", async () => {
     const page = await fetch(`${viewer}/api/artifacts/${ID}/v/1/article/notes`);
     expect(page.status).toBe(200);

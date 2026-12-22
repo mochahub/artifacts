@@ -14,7 +14,22 @@ Lint reads the source, and `artifacts render` doesn't run a prototype, so most o
 - **URL:** the page always starts with no query or hash. Nothing in the viewer's URL reaches it. Don't put a query in `src`: lint passes, but the viewer encodes the `?` into the file name and the page isn't found.
 - **Network:** scripts, styles, fonts, images and `fetch` load only from the artifact's own files. Other hosts are blocked, so ship what you need in the bundle.
 - **Files:** only files named by a page, a stylesheet, an import or a `fetch("literal")` get published. A path built in JavaScript isn't found, so name those files in the HTML too.
-- **Code:** `eval`, `new Function`, WebAssembly, workers and service workers fail. Compile before you publish; a compiler running in the browser won't work.
+- **Code:** `eval`, `new Function`, workers and service workers fail. Compile before you publish; a compiler that writes JavaScript in the browser won't work.
+- **WebAssembly:** works, from a `.wasm` file in the bundle. Many players fetch theirs from a CDN, which is blocked, so copy the file in, point the player at it, and name it in the HTML so it gets published. Threads don't work.
+- **Rive:** `.riv` files play with Rive's own player, embedded pictures included. Copy `rive.js` and `rive.wasm` from the same version of `@rive-app/canvas` (`npm pack @rive-app/canvas`), and name both the `.wasm` and each `.riv` in a `link`:
+
+  ```html
+  <link rel="preload" as="fetch" crossorigin href="vendor/rive/rive.wasm">
+  <link rel="preload" as="fetch" crossorigin href="media/hero.riv">
+  <canvas id="hero" width="600" height="600"></canvas>
+  <script src="vendor/rive/rive.js"></script>
+  <script>
+    rive.RuntimeLoader.setWasmUrl(new URL("vendor/rive/rive.wasm", location.href).href);
+    new rive.Rive({ src: "media/hero.riv", canvas: document.getElementById("hero"), autoplay: true });
+  </script>
+  ```
+
+  Pictures and fonts that a `.riv` loads from Rive's CDN are blocked: export it with them embedded. The library cover is captured as the page loads, before the player draws, so give the canvas a still picture as its CSS background and clear it in `onLoad`.
 - **Dialogs and forms:** `alert` does nothing and `confirm` returns `false`. `window.open` returns `null`. A form never submits, so handle `submit` in JavaScript and call `preventDefault()`.
 - **Links:** an ordinary `<a href>` works, and the viewer carries it out, so a page owns its navigation. Use plain links, not scripts: `window.open`, `target` and `download` do nothing, and the viewer follows a link only when someone pressed it.
 

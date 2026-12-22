@@ -36,7 +36,14 @@ test("publish captures the desktop first screen and refresh restores the cover w
   footer { height: 700px; background: #ffc000; }
 </style><main><h1>Above the fold</h1></main><footer>Below the fold</footer>
 <script>
-  if (!window.__ARTIFACTS_FIXTURES__?.shared?.available) document.querySelector("main").style.background = "#a60010";
+  const fail = () => { document.querySelector("main").style.background = "#a60010"; };
+  if (!window.__ARTIFACTS_FIXTURES__?.shared?.available) fail();
+  // The page policy: WebAssembly runs (this module returns 42), and eval doesn't.
+  try {
+    const bytes = Uint8Array.from(atob("AGFzbQEAAAABBQFgAAF/AwIBAAcFAQFhAAAKBgEEAEEqCw=="), (c) => c.charCodeAt(0));
+    if (new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.a() !== 42) fail();
+  } catch { fail(); }
+  try { new Function("return 1")(); fail(); } catch {}
 </script>`,
     );
     expect(await cliJson(["publish"], env, dir)).toMatchObject({ version: 1 });

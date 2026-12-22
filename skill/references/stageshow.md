@@ -92,7 +92,7 @@ Every scene needs a `poster` that tells the story on its own, because that's wha
 
 ## What the sandbox blocks
 
-Read "The sandbox" in `references/micro-apps.md` if you have it. In short: no `localStorage` or cookies, no `eval`, no workers, no WebAssembly, no fonts in `data:` URLs, and nothing from another host. Ship every font and image in the bundle.
+Read "The sandbox" in `references/micro-apps.md` if you have it. In short: no `localStorage` or cookies, no `eval`, no workers, no fonts in `data:` URLs, and nothing from another host. Ship every font and image in the bundle.
 
 ## The look
 

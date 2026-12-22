@@ -353,7 +353,7 @@ Live frames run in an iframe with only `allow-scripts`, so their document has an
 
 Content-port responses always carry:
 - `Access-Control-Allow-Origin: *` on **every** response, with no credentials. The path token is the permission.
-- `Content-Security-Policy: default-src <CONTENT_URL>; script-src <CONTENT_URL> 'unsafe-inline'; style-src <CONTENT_URL> 'unsafe-inline'; font-src <CONTENT_URL>; img-src <CONTENT_URL> data: blob: <bucket origin>; media-src <CONTENT_URL> blob: <bucket origin>; connect-src <CONTENT_URL>; frame-ancestors <viewer origins>; base-uri 'none'; form-action 'none'; sandbox allow-scripts`. The content origin is named explicitly because `'self'` doesn't match for an opaque-origin document: in spike S8, WebKit refused the frame's own `fetch` under `connect-src 'self'`. With the origin named, module scripts, fonts, images, relative `fetch` and preflighted `api/` calls all worked.
+- `Content-Security-Policy: default-src <CONTENT_URL>; script-src <CONTENT_URL> 'unsafe-inline' 'wasm-unsafe-eval'; style-src <CONTENT_URL> 'unsafe-inline'; font-src <CONTENT_URL>; img-src <CONTENT_URL> data: blob: <bucket origin>; media-src <CONTENT_URL> blob: <bucket origin>; connect-src <CONTENT_URL>; frame-ancestors <viewer origins>; base-uri 'none'; form-action 'none'; sandbox allow-scripts`. The content origin is named explicitly because `'self'` doesn't match for an opaque-origin document: in spike S8, WebKit refused the frame's own `fetch` under `connect-src 'self'`. With the origin named, module scripts, fonts, images, relative `fetch` and preflighted `api/` calls all worked.
 - `Referrer-Policy: no-referrer`
 - `X-Content-Type-Options: nosniff`
 

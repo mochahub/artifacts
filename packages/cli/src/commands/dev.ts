@@ -471,7 +471,7 @@ export async function devCommand({ flags: given }: Input<never, { port?: string 
         "Content-Type": file.type,
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "no-store",
-        "Content-Security-Policy": `default-src ${contentOrigin}; script-src ${contentOrigin} 'unsafe-inline'; style-src ${contentOrigin} 'unsafe-inline'; font-src ${contentOrigin}; img-src ${contentOrigin} data: blob: ${viewerOrigin}; media-src ${contentOrigin} blob:; connect-src ${contentOrigin}; frame-ancestors ${viewerOrigin}; base-uri 'none'; form-action 'none'; sandbox allow-scripts`,
+        "Content-Security-Policy": `default-src ${contentOrigin}; script-src ${contentOrigin} 'unsafe-inline' 'wasm-unsafe-eval'; style-src ${contentOrigin} 'unsafe-inline'; font-src ${contentOrigin}; img-src ${contentOrigin} data: blob: ${viewerOrigin}; media-src ${contentOrigin} blob:; connect-src ${contentOrigin}; frame-ancestors ${viewerOrigin}; base-uri 'none'; form-action 'none'; sandbox allow-scripts`,
       },
     });
   }
