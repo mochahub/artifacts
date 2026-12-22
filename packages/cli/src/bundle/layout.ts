@@ -71,6 +71,7 @@ export const TYPES: Record<string, string> = {
   ".vtt": "text/vtt",
   ".pdf": "application/pdf",
   ".txt": "text/plain",
+  ".wasm": "application/wasm",
 };
 
 export const typeOf = (path: string) => TYPES[extname(path).toLowerCase()] ?? "application/octet-stream";

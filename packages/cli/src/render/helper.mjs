@@ -82,7 +82,7 @@ const server = Bun.serve({
     const headers = { "Content-Type": type };
     if (request.headers.has("x-artifacts-cover")) {
       headers["Content-Security-Policy"] =
-        "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'";
+        "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'";
     }
     return new Response(file, { headers });
   },

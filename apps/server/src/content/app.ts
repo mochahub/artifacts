@@ -76,7 +76,8 @@ export function createContentApp(deps: Deps) {
           const viewers = origins.join(" ");
           return [
             `default-src ${self}`,
-            `script-src ${self} 'unsafe-inline'`,
+            // WebAssembly runs, so players like Rive's work. `eval` and `new Function` still don't.
+            `script-src ${self} 'unsafe-inline' 'wasm-unsafe-eval'`,
             `style-src ${self} 'unsafe-inline'`,
             `font-src ${self}`,
             `img-src ${self} data: blob: ${store}`,

@@ -42,6 +42,9 @@ describe("the content host", () => {
     expect(csp).toContain("frame-ancestors http://viewer.test https://art.example.org");
     expect(csp).toContain("sandbox allow-scripts");
     expect(csp).not.toContain("allow-same-origin");
+    // WebAssembly runs, for players like Rive's. Text still can't become JavaScript.
+    expect(csp).toContain("script-src http://content.test 'unsafe-inline' 'wasm-unsafe-eval';");
+    expect(csp).not.toContain("'unsafe-eval'");
   });
 
   test("injects the anchor script into HTML only and serves it with the content headers", async () => {
