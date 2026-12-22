@@ -21,7 +21,7 @@ Lint reads the source, and `artifacts render` doesn't run a prototype, so most o
   ```html
   <link rel="preload" as="fetch" crossorigin href="vendor/rive/rive.wasm">
   <link rel="preload" as="fetch" crossorigin href="media/hero.riv">
-  <canvas id="hero" width="600" height="600"></canvas>
+  <canvas id="hero" width="600" height="600" style="max-width:100%;height:auto"></canvas>
   <script src="vendor/rive/rive.js"></script>
   <script>
     rive.RuntimeLoader.setWasmUrl(new URL("vendor/rive/rive.wasm", location.href).href);
@@ -29,7 +29,9 @@ Lint reads the source, and `artifacts render` doesn't run a prototype, so most o
   </script>
   ```
 
-  Pictures and fonts that a `.riv` loads from Rive's CDN are blocked: export it with them embedded. The library cover is captured as the page loads, before the player draws, so give the canvas a still picture as its CSS background and clear it in `onLoad`.
+  Pictures and fonts that a `.riv` loads from Rive's CDN are blocked: export it with them embedded. If `rive.wasm` won't load, as on some old browsers, the player tries `rive_fallback.wasm` from a CDN, which is blocked too: to cover those, ship that file the same way and pass its address to `rive.RuntimeLoader.setWasmFallbackUrl`. The library cover is captured as the page loads, before the player draws, so give the canvas a still picture as its CSS background and clear it in `onLoad`.
+
+  Publish it with the CLI, or with `artifacts pack` and `artifacts_publish_prepare`. `artifacts_publish_page` is a poor fit: the player alone is 3.1 MB of its 5 MB, all sent as base64.
 - **Dialogs and forms:** `alert` does nothing and `confirm` returns `false`. `window.open` returns `null`. A form never submits, so handle `submit` in JavaScript and call `preventDefault()`.
 - **Links:** an ordinary `<a href>` works, and the viewer carries it out, so a page owns its navigation. Use plain links, not scripts: `window.open`, `target` and `download` do nothing, and the viewer follows a link only when someone pressed it.
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { init } from "es-module-lexer";
 import { crawl, jsRefs } from "../src/bundle/crawl.ts";
+import { typeOf } from "../src/bundle/layout.ts";
 import { loadManifest } from "../src/bundle/manifest.ts";
 import { copyFixture, fixture } from "./sandbox.ts";
 
@@ -112,6 +113,21 @@ describe("the links on a page", () => {
     expect(problems).toEqual([]);
     expect(files.has("secret.html")).toBe(false);
   });
+});
+
+test("the guide's Rive recipe, word for word, publishes the player and the animation", async () => {
+  const guide = readFileSync(join(import.meta.dir, "../../../skill/references/micro-apps.md"), "utf8");
+  const recipe = /\*\*Rive:\*\*[\s\S]*?```html\n([\s\S]*?)```/.exec(guide)?.[1] as string;
+  const shipped = ["boards/vendor/rive/rive.js", "boards/vendor/rive/rive.wasm", "boards/media/hero.riv"];
+  const { files, problems } = await crawlWith(recipe, (dir) => {
+    mkdirSync(join(dir, "boards/vendor/rive"), { recursive: true });
+    mkdirSync(join(dir, "boards/media"));
+    for (const path of shipped) writeFileSync(join(dir, path), "");
+  });
+  expect(problems).toEqual([]);
+  expect([...files.keys()]).toEqual(expect.arrayContaining(shipped));
+  // Browsers compile WebAssembly while it downloads only when it has this type.
+  expect(typeOf("vendor/rive/rive.wasm")).toBe("application/wasm");
 });
 
 describe("the references in a script", () => {
