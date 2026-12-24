@@ -38,6 +38,8 @@ Commands about one artifact use the nearest `artifact.json` from the current fol
 
 ## Commands
 
+Plain output shows text other people wrote (titles, summaries, wiki text, backend logs), so every line the CLI prints as text has its control characters replaced with spaces: a terminal shows that text and never acts on it. `--json` output is the server's text as sent.
+
 ### Setup and accounts
 
 | Command | Does |

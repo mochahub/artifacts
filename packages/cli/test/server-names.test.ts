@@ -61,7 +61,9 @@ const artifact = {
   permissions: { comment: true, manage: true, share: true, delete: true, purge: true },
 };
 /** Each project's cards and the version numbers its history answers. */
-const projects: Record<string, { slugs: string[]; versions: unknown[] }> = {
+const NOISY = "Plan\u001b]0;x\u0007\u001b[2K\rDone\u009b31m\u007f";
+const projects: Record<string, { slugs: string[]; versions: unknown[]; card?: object }> = {
+  noisy: { slugs: ["plan"], versions: [1], card: { title: NOISY, summary: NOISY } },
   fine: { slugs: ["plan"], versions: [1] },
   outside: { slugs: ["../beside"], versions: [1] },
   climbing: { slugs: ["plan"], versions: ["1/../../x"] },
@@ -98,7 +100,7 @@ const server = Bun.serve({
     if (listed && projects[listed]) {
       project = listed;
       return Response.json({
-        cards: projects[listed].slugs.map((slug) => card(listed, slug)),
+        cards: projects[listed].slugs.map((slug) => ({ ...card(listed, slug), ...projects[listed]?.card })),
         nextCursor: null,
       });
     }
@@ -174,4 +176,13 @@ test("wiki export writes a page whose name agents act on under a name they don't
   expect(summary.pages).toBe(4);
   expect(summary.left).toEqual(["agents.md", "claude.md", "gemini.md"]);
   expect(readdirSync(dir).sort()).toEqual(["agents.page.md", "claude.page.md", "gemini.page.md", "good.md"]);
+});
+
+test("plain output shows no control characters from the server, and --json keeps the text as sent", async () => {
+  const plain = await cli(["list", "noisy"], env);
+  expect(plain.code).toBe(0);
+  expect(plain.stdout).toContain("Plan");
+  expect(plain.stdout.replace(/[\n\t]/g, "")).not.toMatch(/\p{Cc}/u);
+  const json = await cli(["list", "noisy", "--json"], env);
+  expect(JSON.parse(json.stdout).cards[0].title).toBe(NOISY);
 });
