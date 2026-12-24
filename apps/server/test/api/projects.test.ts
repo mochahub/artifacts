@@ -570,6 +570,31 @@ describe("project access", () => {
       expect(access.canShareOutside).toBe(false);
     });
 
+    test("moving work out takes the same, whichever space it goes to", async () => {
+      const project = unique("moves");
+      const id = await put(member.token, project, "stays");
+      await grant(project, `person:${other.id}`, "manage", member.cookie);
+      await restrict(project, member.cookie);
+      await t.api(`/api/projects/${project}/access/person:${member.id}`, { method: "DELETE", cookie: owner });
+      await grant(project, `person:${member.id}`, "publish", other.cookie);
+      const open = unique("open-space");
+      await put(member.token, open, "first");
+      const own = unique("own-space");
+      await put(member.token, own, "first");
+      await restrict(own, member.cookie);
+      const move = (to: string, auth: { cookie?: string; bearer?: string }) =>
+        t.api(`/api/artifacts/${id}`, { method: "PATCH", json: { project: to }, ...auth });
+      for (const to of [open, own]) {
+        // The publisher may publish in both, and manages one of them, but not the one it would leave.
+        expect((await error(await move(to, { cookie: member.cookie }))).code).toBe("forbidden");
+        expect((await error(await move(to, { bearer: member.token }))).code).toBe("forbidden");
+      }
+      expect((await error(await move(open, { bearer: other.token }))).code).toBe("forbidden");
+      expect((await move(open, { cookie: other.cookie })).status).toBe(200);
+      // Out of an open space, and into a restricted one, publishing in both is still enough.
+      expect((await move(project, { bearer: member.token })).status).toBe(200);
+    });
+
     test("restricting says what stays live, and can end it", async () => {
       const project = unique("confirm");
       const id = await put(member.token, project, "shared-out");

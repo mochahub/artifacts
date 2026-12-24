@@ -73,7 +73,7 @@
   - `DELETE /api/folders/:id`. This needs the folder to be empty; items move up first.
   - They need `manage` on the project.
 - **Move, rename and properties:** `PATCH /api/artifacts/:id { title?, type?, folderId?, project?, properties? }`.
-  - Moving to another space needs `publish` on both. The URL changes, and the old path redirects (a `tombstones`-style alias).
+  - Moving to another space needs `publish` on both. Moving out of a restricted one also needs `artifact.share_outside` (04): project `manage`, in a browser. The URL changes, and the old path redirects (a `tombstones`-style alias).
   - `properties` is `Properties` (status, owner, date).
 - **Trash and restore** use the existing delete, purge and restore (07·3).
 - **Viewer:**

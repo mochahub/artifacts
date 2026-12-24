@@ -212,7 +212,7 @@ Project "Can publish" doesn't allow new versions of other people's artifacts: a 
 
 **Tokens stay narrower than their person.** Project `manage` works in a browser session only. A CLI token gets `comment` from it, still manages only what its person published, and can't publish to anyone else's artifact.
 
-**Open and restricted projects.** A project is open to the organization unless `projects.restricted` is set. A restricted project is visible only to admins, its grant holders, publishers of artifacts in it, and people added to one of its artifacts; those last two see only those artifacts. Links and outside invites (`artifact.share_outside`) need project `manage` there, in a browser, or a link would undo the restriction.
+**Open and restricted projects.** A project is open to the organization unless `projects.restricted` is set. A restricted project is visible only to admins, its grant holders, publishers of artifacts in it, and people added to one of its artifacts; those last two see only those artifacts. Links and outside invites (`artifact.share_outside`) need project `manage` there, in a browser, or a link would undo the restriction. So does moving an artifact to another project, open or restricted: it leaves the restriction behind.
 
 **Organization tokens.** `project_ids = null` means every open project, so restricting a project takes it away from broad tokens, and that failure is visible. A restricted project must be named on the token. A token always reaches a project it created itself (`projects.created_by_token`), or CI would fail on its second run when `defaultProjectAccess` is `restricted`. Admins manage those projects, since no person created them.
 
@@ -243,7 +243,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 | `project.access.read` | `manage` on the project, admins, owner; a cliToken with `read` as its person, which gets the grants without addresses or who's in each team |
 | `project.access.write`, `project.update` | `manage` on the project, admins, owner, as people. Never a token. |
 | `artifact.manage`, `artifact.share` | The publisher, admins, owner, and members with `manage` on the project as people; cliToken with `manage` as the publisher. `share` also requires `org.settings.linkSharing` for links. Only these callers can add someone with `publish`, and only organization members can receive it. |
-| `artifact.share_outside` | Links, outside invites, adding an outside person, and sharing with a team that has one in it. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
+| `artifact.share_outside` | Links, outside invites, adding an outside person, sharing with a team that has one in it, and moving an artifact out of a restricted project. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
 | `artifact.archive`, `artifact.delete` | Same as `manage` (archive and delete are undoable) |
 | `artifact.purge` | The publisher or an admin, as a **person** with `recentAuth`. Never a token, and not a project manager, who can delete but not erase. |
 | `deleted.read` | People, and cliTokens with `manage`: their own deletions; admins: all. Agents can undelete, so they need to find what they deleted. |
