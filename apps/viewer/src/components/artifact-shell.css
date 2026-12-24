@@ -69,6 +69,10 @@
 }
 .viewer-note > .vchip {
   flex: none;
+  /* A link and a button alike, level with the words. */
+  display: flex;
+  align-items: center;
+  line-height: 1.35;
   min-height: 43px;
   text-decoration: none;
 }
