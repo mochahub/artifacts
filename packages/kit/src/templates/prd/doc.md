@@ -20,12 +20,13 @@ Name what's out of scope, and why. This section prevents more arguments than any
 
 ## What it does
 
+:::compare
 | Requirement         | Why                | Priority |
 | ------------------- | ------------------ | -------- |
 | Someone can do this | The need behind it | Must     |
 | Someone can do that | The need behind it | Should   |
+:::
 
 ## Open questions
 
-> [!IMPORTANT]
-> The decision you need from the reviewer, and by when.
+**The decision you need from the reviewer, and by when.**

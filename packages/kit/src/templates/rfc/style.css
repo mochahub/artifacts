@@ -1,3 +1,4 @@
+/* A phone shows the cover at about a quarter of its size, so nothing on it is under 32px. */
 .cover {
   position: relative;
   width: 1200px;
@@ -16,9 +17,9 @@
 .cover .head {
   display: flex;
   justify-content: space-between;
-  font: 17px var(--art-ui);
+  font: 32px var(--art-ui);
   color: var(--art-tx2);
-  padding-bottom: 12px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--art-tx);
 }
 .cover .no {
@@ -35,13 +36,13 @@
   display: grid;
   grid-template-columns: repeat(3, auto);
   justify-content: space-between;
-  font: 17px var(--art-ui);
+  font: 32px var(--art-ui);
   color: var(--art-tx2);
 }
 .cover .seal {
   position: absolute;
   right: 76px;
-  top: 118px;
+  top: 146px;
   width: 92px;
   height: 92px;
   border-radius: 50%;

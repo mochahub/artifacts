@@ -1,3 +1,4 @@
+/* A phone shows the cover at about a quarter of its size, so nothing on it is under 32px. */
 .cover {
   position: relative;
   width: 1200px;
@@ -20,24 +21,24 @@
   position: absolute;
   top: 56px;
   right: 60px;
-  width: 500px;
+  width: 520px;
   margin: 0;
-  font: 400 50px / 1.08 var(--art-display);
+  font: 400 62px / 1.06 var(--art-display);
 }
 .cover p {
   position: absolute;
   right: 60px;
   bottom: 56px;
-  width: 500px;
+  width: 520px;
   margin: 0;
-  padding-top: 14px;
+  padding-top: 18px;
   border-top: 1px solid var(--art-tx);
-  font: 19px / 1.4 var(--art-ui);
+  font: 32px / 1.3 var(--art-ui);
   color: var(--art-tx2);
 }
 .cover small {
   position: absolute;
   top: 60px;
   left: 60px;
-  font: 600 16px var(--art-ui);
+  font: 600 32px var(--art-ui);
 }
