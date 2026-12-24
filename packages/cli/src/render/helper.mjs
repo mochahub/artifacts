@@ -305,6 +305,17 @@ async function renderBoard(browser, board, problems) {
     if (scale === 1) {
       info = await page.evaluate(inspect, TOP_FRAMES);
       problems.push(...info.problems);
+      // The page's script can add frames after lint has read the file: only checked ids reach a selector or path.
+      info.frames = info.frames.filter((frame) => {
+        if (typeof frame.id === "string" && /^[a-z0-9-]+$/.test(frame.id)) return true;
+        problems.push({
+          rule: "frames/ids",
+          severity: "error",
+          file: board.src,
+          message: `Frame id ${JSON.stringify(frame.id)} must use only a-z, 0-9 and -.`,
+        });
+        return false;
+      });
     }
     for (const frame of info.frames) {
       const png = await page.locator(frameAt(frame.id)).screenshot({ animations: "disabled" });

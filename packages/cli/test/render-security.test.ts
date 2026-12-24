@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { asBun } from "../src/bun.ts";
 import { cli, copyFixture, fixture, sandbox } from "./sandbox.ts";
 
@@ -114,5 +114,25 @@ new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
     } finally {
       listener.stop(true);
     }
+  }, 120_000);
+
+  test("writes a frame only under its own id when the page's script adds frames", async () => {
+    const box = sandbox();
+    const dir = copyFixture(fixture("small"));
+    const name = `marker-${Date.now()}`;
+    writeFileSync(
+      join(dir, "boards/main.html"),
+      `<div data-frame="one" data-device="none" class="box"><p>One</p></div>
+<script>
+for (const id of ["../../../${name}", "added"]) {
+  document.body.insertAdjacentHTML("beforeend", '<div data-frame="' + id + '" data-device="none" class="box"><p>Added</p></div>');
+}
+</script>`,
+    );
+    const result = await cli(["render", "--json"], box.env, dir);
+    const problems = JSON.parse(result.stdout).problems as { rule: string }[];
+    expect(problems.map((p) => p.rule)).toContain("frames/ids");
+    expect(existsSync(join(dirname(dir), `${name}.1x.png`))).toBe(false);
+    expect(existsSync(join(dir, ".artifacts/render/added.1x.png"))).toBe(true);
   }, 120_000);
 });
