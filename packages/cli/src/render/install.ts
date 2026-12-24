@@ -17,6 +17,10 @@ export function helperInstalled(dir = helperDir()) {
   return existsSync(marker(dir)) && readFileSync(marker(dir), "utf8") === PACKAGES.join("\n");
 }
 
+/** Playwright's own command for a person to run. It starts in the helper folder, for the reason `asBun` does. */
+export const playwrightCommand = (args: string, root = false) =>
+  `  cd ${helperDir()} && ${root ? "sudo " : ""}env BUN_BE_BUN=1 ${process.execPath} node_modules/playwright-core/cli.js ${args}`;
+
 /** Installs Playwright, sharp, Mermaid and the helper on first use. */
 export function ensureHelper(out: Output): string {
   const dir = helperDir();
@@ -42,7 +46,7 @@ export function ensureHelper(out: Output): string {
   if (!browser.success) {
     const hint =
       process.platform === "linux"
-        ? `\nWebKit needs system libraries, once, as root:\n  sudo env BUN_BE_BUN=1 ${process.execPath} ${dir}/node_modules/playwright-core/cli.js install-deps webkit`
+        ? `\nWebKit needs system libraries, once, as root:\n${playwrightCommand("install-deps webkit", true)}`
         : "";
     throw new CliError(`Installing WebKit failed:\n${browser.stderr.toString()}${hint}`);
   }

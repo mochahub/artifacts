@@ -34,7 +34,7 @@ import {
 import { sha256 } from "../hash.ts";
 import type { Problem } from "../lint/problem.ts";
 import { CliError, type Output } from "../output.ts";
-import { ensureHelper } from "./install.ts";
+import { ensureHelper, playwrightCommand } from "./install.ts";
 
 const GAP = 80;
 /** Who a backend serves during a render: a member who can't write, so renders never depend on saved data. */
@@ -167,7 +167,16 @@ function runHelper<T = HelperResult>(job: Record<string, unknown>, out: Output):
   const jobPath = join(job.out as string, "job.json");
   writeFileSync(jobPath, JSON.stringify(job));
   const result = asBun([join(dir, "render.mjs"), jobPath]);
-  if (!result.success) throw new CliError(`Rendering failed:\n${result.stderr.toString()}`);
+  if (!result.success) {
+    const error = result.stderr.toString();
+    // Playwright's own advice would install another version's browser, somewhere else.
+    if (error.includes("Executable doesn't exist")) {
+      throw new CliError(
+        `WebKit isn't where it was installed. Put it back with:\n${playwrightCommand("install webkit")}`,
+      );
+    }
+    throw new CliError(`Rendering failed:\n${error}`);
+  }
   return JSON.parse(readFileSync(join(job.out as string, "result.json"), "utf8"));
 }
 

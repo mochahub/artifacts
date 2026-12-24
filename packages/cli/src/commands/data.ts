@@ -41,6 +41,8 @@ export async function dataCommand(
 ) {
   const scope = flags.scope ?? "shared";
   if (!DataScope.safeParse(scope).success) throw new UsageError("--scope is shared or me.");
+  if (!["ls", "get", "export", "clear"].includes(sub ?? "")) throw usage();
+  if (sub === "get" && !key) throw usage(1);
   // A key with a ".." part would climb out of the data/ path in the URL.
   if (sub === "get" && key && !isDataKey(key)) throw new UsageError(`"${key}" isn't a valid data key.`);
   const client = await signedIn(flags.server);
@@ -61,7 +63,6 @@ export async function dataCommand(
       });
     }
     case "get": {
-      if (!key) throw usage(1);
       const { value } = await client.get<DataValue>(`${base}/data/${scope}/${key}`);
       return out.result(value, () => out.say(JSON.stringify(value, null, 2)));
     }

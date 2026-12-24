@@ -1,4 +1,4 @@
-import { TEMPLATE_SUMMARY } from "@artifacts/kit/templates";
+import { TEMPLATE_SUMMARY, TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
 import { type Manifest, type Origin, PublishPrepared, PublishResult, SUMMARY_MAX } from "@artifacts/schema";
 import { detectAgent } from "./agent.ts";
 import { type LocalBrand, loadBrand } from "./brand/cache.ts";
@@ -54,6 +54,15 @@ export async function collect(
   return { manifest, problems, rendered };
 }
 
+/** What `init` writes as a summary, for any starter. */
+const STARTER_SUMMARIES = new Set([
+  TEMPLATE_SUMMARY,
+  ...[...Object.values(TEMPLATES), ...Object.values(TYPE_STARTERS)].map(
+    (files) => JSON.parse(files["artifact.json"] as string).summary as string,
+  ),
+]);
+export const isStarterSummary = (summary: string | undefined) => STARTER_SUMMARIES.has(summary ?? "");
+
 /** The gate everything published goes through, with a sign-in or (for artifacts pack) without. */
 export async function collectForPublish(root: string, out: Output, brand?: LocalBrand, client?: Client) {
   const { manifest, problems, rendered } = await collect(root, out, { lint: true, brand, covers: true });
@@ -69,7 +78,7 @@ export async function collectForPublish(root: string, out: Output, brand?: Local
       })),
     );
   }
-  if (manifest.summary === TEMPLATE_SUMMARY) {
+  if (isStarterSummary(manifest.summary)) {
     problems.push({
       rule: "manifest/summary",
       severity: "warning",
