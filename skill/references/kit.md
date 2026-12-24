@@ -30,7 +30,7 @@
 
 **Templates:** older starters, for canvases and Markdown articles. `artifacts init --template <name>` copies one: `design-review`, `presentation`, `case-study`, `prd`, `rfc`, `research-report` or `weekly-status`, each with a guide in `references/templates/`. Start from `--type` unless you want one of these.
 
-**Article components** work from Markdown. A plain table is cut at the edge of a phone and scrolls sideways; inside `:::compare` it wraps to fit:
+**Article components** work from Markdown. A plain table wraps its words, and scrolls sideways on a phone when its columns still don't fit; inside `:::compare` it always fits:
 
 ```markdown
 :::stats
