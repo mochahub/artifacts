@@ -370,7 +370,7 @@ The migration is `apps/server/drizzle/0018_*.sql`, and it only adds.
    - attribution: every inserted text range carries `author.a` equal to this connection's key, and no update changes the `author` of existing text;
    - sizes.
 
-   An invalid update closes the socket with 4400, and it is never persisted.
+   An invalid update closes the socket with 4400, and it is never persisted. One that builds on content the server doesn't have can't be checked, so it isn't persisted either: the socket closes with 1011, and the client sends it again with what it builds on (see "As built").
 2. **Coalesce.** A connection's updates are merged with `Y.mergeUpdates` for `EDIT_COALESCE_MS`.
 3. **Persist.** In one transaction:
    - `UPDATE edit_docs SET seq = seq + 1, updated_at = now(), dirty_since = coalesce(dirty_since, now()), last_actor_person_id = … RETURNING seq` (the row lock orders writers per page);
@@ -392,12 +392,13 @@ The migration is `apps/server/drizzle/0018_*.sql`, and it only adds.
 ### Loading
 
 - `snapshot`, plus `edit_updates` where `seq > snapshot_seq` in `seq` order, in the current epoch.
+- Content that still waits for something the draft never got is left out. A replica that finds some while it holds the draft for an editor also compacts it, so that content leaves the rows as well.
 - If there is no `edit_docs` row, seed it: insert the row with `ON CONFLICT DO NOTHING`, then read it back, so two replicas seeding at once agree on one.
 
 ### Compaction
 
 At each checkpoint, and whenever more than `EDIT_COMPACT_UPDATES` updates or `EDIT_COMPACT_BYTES` bytes have built up since the snapshot:
-1. Merge the snapshot and the updates into a new snapshot.
+1. Merge the snapshot and the updates into a new snapshot, without content that never landed.
 2. Set `snapshot_seq`.
 3. Delete the `edit_updates` rows at or below it.
 
@@ -576,7 +577,8 @@ These refine the rules above. The code is in `apps/server/src/realtime/sync.ts`,
 - **Presence** starts in mode `write` until the client's `control mode` arrives. The provider sends it right after `hello`.
 - **Modes and agents.** The opening row and a switch to Write or Pair are written under the page's `content` lock, which an agent's operation holds while it applies. The operation reads presence again under that lock, so none lands after the switch is saved. Writes to one connection's row go in order. An agent sees the new mode once it is saved, so a test waits for `agents` in a page read, never for a fixed time.
 - **Checking authors.** Every inserted text range must carry an `author` mark, with a `t` no more than 10 minutes ahead. The check is on the authorship that results, not on which ops set it. A change to the author of existing text is allowed when it sets a known key, and it may never remove the author. y-prosemirror diffs text by characters, so typing a letter equal to the one after the caret marks the old letter as the typist's and inserts the new one with the old author. Text may carry another author's key only up to the most characters that key has had in the document. So a forged key that gains words is still refused with 4400. A writer can claim existing words as their own; that costs no one their words. A move, a change of block type and an undo re-insert others' words, so "only the connection's own key" would refuse them. Pastes carry no authors: `authorPlugin` strips them, so a paste is the paster's.
-- **Shadow document.** Each client update is applied first to a copy of the document. Only an update that passes all checks reaches the document editors see. A refused one closes with 4400, and the copy is rebuilt.
+- **Shadow document.** Each client update is applied first to a copy of the document. Only an update that passes all checks reaches the document editors see. A refused one closes with 4400, and the copy is rebuilt from the document editors see and every checked update not saved yet, the batches being saved included.
+- **Nothing waits unchecked.** Yjs parks an update that builds on content it hasn't seen, and applies it when that content arrives, after the check. So no document on the server keeps parked content. An `update` that parks is refused with 1011, not 4400: an honest client can send one in the moment between `hello` and its step 2, and its step 2 on the next connection holds the change and what it builds on. A connection's first step 2 is that whole answer, so what parks there was parked on the client too, where no editor showed it. The server keeps the rest of the step 2 and drops that part. A batch is saved only if everything it builds on is saved, so rows always replay in `seq` order. When a save fails, the batches queued behind it on that connection aren't saved either.
 - **Nothing unsaved is shown.** A checked update waits in the shadow until it is persisted. Only then does it reach the document other editors and new connections see, along with any id fix it needs. If the write fails, the shadow forgets it, and the socket closes with 1011. The client still has the change and sends it again on reconnect.
 - **`saved`.** After each persisted batch, the server sends the writer a sync message with sub-type 100, `saved`, carrying `n`: the count of that connection's step 2s and updates now persisted. The client keeps every change (in memory and in its store) until a `saved` covers it. That replaces the earlier "1.5 seconds open" rule.
 - **Seqs.** A replica moves `lastSeq` only by reading `edit_updates` in seq order, never from its own commits. So an agent's commit just before a socket's flush is never skipped.

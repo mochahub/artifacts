@@ -47,7 +47,7 @@ import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { legacyBlockIds } from "./legacy-ids.ts";
 import { docToY, markdownToDoc, contentHash as nodeHash, topBlocks } from "./model.ts";
-
+import { dropParked } from "./parked.ts";
 import { afterCommit, captureSnapshot } from "./transaction.ts";
 
 export type DocRow = typeof editDocs.$inferSelect;
@@ -573,13 +573,14 @@ export async function ensureDocLocked(deps: Deps, lock: DocLock, artifact: Loade
 
 /**
  * The draft as a Y.Doc: the snapshot, then every update after it in this epoch, in order (13, "Loading").
- * Seeds first if needed. Pass a lock to read inside it.
+ * Seeds first if needed. Pass a lock to read inside it. `parked`: the rows held content that never landed,
+ * which the document leaves out.
  */
 export async function loadDoc(
   deps: Deps,
   artifactId: string,
   lock?: DocLock,
-): Promise<{ ydoc: Y.Doc; row: DocRow }> {
+): Promise<{ ydoc: Y.Doc; row: DocRow; parked: boolean }> {
   let row: DocRow;
   if (lock) {
     const artifact = lock.row?.snapshot.length
@@ -618,7 +619,7 @@ export async function loadDoc(
     last = page.at(-1)?.seq ?? last;
     if (page.length < PAGE) break;
   }
-  return { ydoc, row: { ...row, seq: Math.max(row.seq, last) } };
+  return { ydoc, row: { ...row, seq: Math.max(row.seq, last) }, parked: dropParked(ydoc) };
 }
 
 async function orgOf(deps: Deps, artifactId: string) {
@@ -724,8 +725,11 @@ async function maybeCompact(
   await compact(tx, artifactId);
 }
 
-/** Folds the updates since the snapshot into it, and deletes them (13, "Compaction"). Under the row lock. */
-export async function compact(tx: Tx, artifactId: string) {
+/**
+ * Folds the updates since the snapshot into it, and deletes them (13, "Compaction"). Under the row lock.
+ * `rewrite` writes the snapshot again even with no updates, to take parked content out of it.
+ */
+export async function compact(tx: Tx, artifactId: string, rewrite = false) {
   const [row] = await tx
     .select({
       seq: editDocs.seq,
@@ -748,12 +752,13 @@ export async function compact(tx: Tx, artifactId: string) {
       ),
     )
     .orderBy(asc(editUpdates.seq));
-  if (updates.length === 0) return;
+  if (updates.length === 0 && !rewrite) return;
   // Through a document, not Y.mergeUpdates: merging keeps deleted text, and a document collects it, so
   // what someone deleted (a pasted secret, say) doesn't live on in the snapshot.
   const folded = new Y.Doc({ gc: true });
   Y.applyUpdate(folded, row.snapshot);
   for (const entry of updates) Y.applyUpdate(folded, entry.update);
+  dropParked(folded);
   const snapshot = Y.encodeStateAsUpdate(folded);
   folded.destroy();
   const upTo = updates.at(-1)?.seq ?? row.seq;
