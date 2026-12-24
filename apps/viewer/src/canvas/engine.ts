@@ -345,6 +345,8 @@ export class CanvasEngine {
       const entry = this.imgs.get(key);
       if (!frame || !entry) continue;
       entry.level = "thumb";
+      // Safari doesn't ask again for a picture that failed while its address stays the same.
+      entry.el.removeAttribute("src");
       entry.el.src = this.options.renderUrl(frame.renders.thumb);
     }
     this.apply();

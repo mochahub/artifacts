@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BoardRenders } from "@artifacts/schema/boards";
-import { captureVersion } from "./capture.ts";
+import { captureVersion, uploadImages } from "./capture.ts";
 
 // A canvas stand-in isolates ticket/attachment semantics; real browser coverage lives in e2e.
 test("version capture uses the fenced ticket and retains existing immutable thumbnail for new crops", async () => {
@@ -47,5 +47,41 @@ test("version capture uses the fenced ticket and retains existing immutable thum
     globalThis.fetch = fetchBefore;
     if (documentBefore) Object.defineProperty(globalThis, "document", documentBefore);
     else Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("two uploads of the same picture at once send it once, and one that is already there is no failure", async () => {
+  const fetchBefore = globalThis.fetch;
+  const image = { hash: "b".repeat(64), type: "image/png" as const, bytes: 1, width: 10, height: 10 };
+  const file = { image, bytes: new Blob(["x"]) };
+  let stored = false;
+  let status = 200;
+  let puts = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const path = String(input);
+    await Bun.sleep(1);
+    if (path.endsWith("/assets/prepare"))
+      return Response.json({ images: [{ hash: image.hash, url: stored ? null : "/put", headers: {} }] });
+    if (path.endsWith("/assets/commit")) {
+      stored = true;
+      return Response.json({ images: [image] });
+    }
+    puts++;
+    return new Response(null, { status });
+  }) as typeof fetch;
+  try {
+    const both = await Promise.all([uploadImages("artifact", [file]), uploadImages("artifact", [file])]);
+    expect(both).toEqual([[image], [image]]);
+    expect(puts).toBe(1);
+
+    stored = false;
+    status = 412;
+    expect(await uploadImages("artifact", [file])).toEqual([image]);
+
+    stored = false;
+    status = 403;
+    await expect(uploadImages("artifact", [file])).rejects.toThrow("upload failed");
+  } finally {
+    globalThis.fetch = fetchBefore;
   }
 });
