@@ -7,7 +7,7 @@
 - **Ids** are UUIDv7 (`uuid` columns), generated in the app with `Bun.randomUUIDv7()`. They're time-ordered, so they index well and sort by creation.
 - **Every table has `org_id`**, not null and referencing `org`, except `org` itself (SPEC §14), even though one deployment is one organization, so multi-tenancy never needs a migration. That includes child tables that could reach it through a parent. Every query filters on it. The test in `apps/server/test/data-model.test.ts` enforces this.
 - **Timestamps** are `timestamptz`. Soft-delete and lifecycle columns are nullable timestamps (`archived_at`, `deleted_at`, `revoked_at`).
-- **Secrets are stored hashed.** Session tokens, invite tokens, reset tokens, CLI tokens, share-link tokens and device codes are stored as SHA-256 hex of the secret (`*_hash`); the secret itself appears only once, in the response that creates it. Passwords use argon2id via `Bun.password`.
+- **Secrets are stored hashed.** Session tokens, invite tokens, reset tokens, CLI tokens, share-link tokens and device codes are stored as SHA-256 hex of the secret (`*_hash`); the secret itself appears only once, in the response that creates it. The main share link is the exception: its token is also kept encrypted (`share_links.token_enc`), so the Share sheet can show it again. Passwords use argon2id via `Bun.password`.
 - **Migrations** are Drizzle (`apps/server/src/db/schema.ts` → `apps/server/drizzle/`), run at boot. They only add: new tables, new nullable columns, new indexes. A column is dropped only two releases after the code stops reading it, so `artifacts upgrade --to <previous>` keeps working (SPEC §7.4).
 - **Enums** are Postgres enums named below.
 
@@ -54,7 +54,7 @@
 | `vapid_public` | text null | Phase 2. Generated the first time push needs it, not at boot, because there's no `org` row on first boot. |
 | `vapid_private` | text null | Phase 2. Stored as is: anyone who can read this table can already read everything else, and tying it to `SESSION_SECRET` would stop that secret being rotated. |
 | `last_digest_at` | timestamptz null | Phase 2. When the daily push digest last went out, so a restart doesn't send it again. |
-| `google_client_id`, `google_client_secret` | text null | The Google client. Stored as is, like `vapid_private`, and outside `settings`, so `/api/org` never returns it. Not encrypted with `SESSION_SECRET`, which 04 promises only touches sessions and content tokens. |
+| `google_client_id`, `google_client_secret` | text null | The Google client. Stored as is, like `vapid_private`, and outside `settings`, so `/api/org` never returns it. Not encrypted with `SESSION_SECRET`, so that secret can be rotated. |
 | `google_enabled` | boolean not null default false | Whether people can use it. |
 | `google_tested_by` | uuid null FK people | Who finished a round trip with these credentials. Only they can turn it on, and new credentials clear it. |
 | `brand` | jsonb null | The applied brand: `{ name, theme, fonts: [{ family, weight, style, format, hash }] }`. Null means the default look. Only a person changes it (04). |

@@ -45,14 +45,14 @@ Pin exact Bun and `quickjs-emscripten` versions in the repo (`.bun-version`, the
 | `MORE_URLS` | no | `https://art.zahin.ca` | Comma-separated extra viewer origins |
 | `CONTENT_URL` | yes, for Live previews | `https://artifacts-content-production.up.railway.app` | The Live previews origin. On Railway no variable holds the second generated domain (`RAILWAY_PUBLIC_DOMAIN` is only the first; spike S1), so `artifacts setup` reads it with `railway domain list --json` and sets it with `railway variable set` before claiming. The server starts without it: Live previews are off and `GET /api/meta` reports `contentUrl: null` until it's set. Setup mode still means only "no `org` row" (04). |
 | `SETUP_TOKEN` | yes | 32+ random chars | Template variable function; not sealed (SPEC §7.4) |
-| `SESSION_SECRET` | yes | 64 random chars | Keys for content tokens (HKDF, info `"content"`). Caller pseudonyms use `org.pseudonym_key` instead (02). |
+| `SESSION_SECRET` | yes | 64 random chars | Keys for content tokens (HKDF, info `"content"`) and for the stored copy of each main share link (info `"share-link"`). Caller pseudonyms use `org.pseudonym_key` instead (02). |
 | `OPS_SECRET` | yes | 64 random chars | For `/internal/jobs/*` |
 | `PORT`, `CONTENT_PORT`, `INTERNAL_PORT` | no | 8080, 8081, 8082 | Must differ (boot refuses otherwise). A viewer URL that is plain http away from localhost, or an `OPS_SECRET` reused as another secret, is logged as a warning. |
 | `LOG_LEVEL` | no | `info` | JSON logs to stdout |
 | `GITHUB_RELEASES_REPO` | no | `mochahub/artifacts` | For the "new version available" notice in Settings. `none` turns it off. A private repo: no notice. |
 
 
-**Rotating `SESSION_SECRET`** signs everyone out and invalidates open content tokens (short-lived). Nothing stored depends on it, so it's safe to rotate after a suspected leak. `org.pseudonym_key`, in Postgres, is never rotated, because `me` data is keyed by pseudonym.
+**Rotating `SESSION_SECRET`** invalidates open content tokens (short-lived) and publishes under way. It signs nobody out. Main share links made before it keep working, but the Share sheet can't show them again until someone presses Reset. After a suspected leak, rotate it and also reset or remove the share links: with the old secret and a copy of the database, someone could read them. `org.pseudonym_key`, in Postgres, is never rotated, because `me` data is keyed by pseudonym.
 
 **Google sign-in** is optional, and needs no environment variables: the client is set during `artifacts setup` or in Settings, and stored in `org` (02). There's one redirect URI per viewer origin, including the home domain, because session cookies are host-only and Google matches exactly, with no wildcards: `<origin>/api/auth/google/callback`. Settings lists them. `artifacts domain add` prints the new one when Google is on: until it's added to the client, sign-in on that domain fails with a redirect mismatch. Live previews never get one. Google requires a public suffix and refuses raw IP addresses, with an exception for localhost, so a LAN address won't work.
 

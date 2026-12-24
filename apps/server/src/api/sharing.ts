@@ -384,15 +384,21 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     if (!row.tokenEnc || (row.permission !== "view" && row.permission !== "comment")) {
       throw new Error("Invalid primary share link");
     }
-    const token = decryptProviderKey(JSON.parse(row.tokenEnc) as KeyEnvelope, linkContext(row), 1, ring);
+    const envelope = JSON.parse(row.tokenEnc) as KeyEnvelope;
+    let token: Buffer | null = null;
+    try {
+      token = decryptProviderKey(envelope, linkContext(row), 1, ring);
+    } catch {
+      // Stored under an earlier SESSION_SECRET. The link still opens, but only a reset can show one again.
+    }
     try {
       return {
-        url: `${env.publicUrl}/s/${token.toString()}`,
+        url: token && `${env.publicUrl}/s/${token.toString()}`,
         permission: row.permission,
         expiresAt: row.expiresAt?.toISOString() ?? null,
       };
     } finally {
-      token.fill(0);
+      token?.fill(0);
     }
   }
 

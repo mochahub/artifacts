@@ -505,6 +505,12 @@ export function ShareSheet({
         {(error.value || links.error.value || access.error.value) && (
           <p class="err">{error.value ?? links.error.value?.message ?? access.error.value?.message}</p>
         )}
+        {link?.url === null && (
+          <p class="fn">
+            This link still works for anyone who has it, but it can't be shown again. Reset it to get a new
+            link.
+          </p>
+        )}
         {resetting.value ? (
           <>
             <p class="fn">Reset this link? The old link will stop working.</p>
@@ -539,7 +545,7 @@ export function ShareSheet({
             <button
               type="button"
               class="btn ink"
-              disabled={!links.data.value || busy.value}
+              disabled={!links.data.value || link?.url === null || busy.value}
               onClick={() => {
                 const href = link?.url ?? new URL(artifactHref(artifact), location.origin).href;
                 url.value = href;

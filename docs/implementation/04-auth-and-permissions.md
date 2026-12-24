@@ -22,7 +22,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 
 - **Session cookie** `art_session`: 32 random bytes, base64url. `HttpOnly; Secure; SameSite=Lax; Path=/` (`Secure` is left off only on a plain-http viewer origin, where browsers would drop the cookie: local Compose, dev and e2e), host-only on the viewer domain that set it, `Max-Age` 30 days, refreshed when `last_seen_at` is more than a day old.
 - **Guest cookie** `art_guest`: same format and flags, `Max-Age` 90 days.
-- **Tokens** (`art_` + base32 of 32 bytes), **invite**, **reset** and **share link** secrets (32 bytes base64url), and **device codes**: stored as SHA-256 hex. Compared by hash lookup, which avoids timing leaks.
+- **Tokens** (`art_` + base32 of 32 bytes), **invite**, **reset** and **share link** secrets (32 bytes base64url), and **device codes**: stored as SHA-256 hex. Compared by hash lookup, which avoids timing leaks. An artifact's main share link is also stored encrypted, with key = HKDF(`SESSION_SECRET`, info `"share-link"`), so it can be shown again (16).
 - **`SETUP_TOKEN`**: compared with `crypto.timingSafeEqual` on equal-length buffers.
 - **Content tokens** (path capability, SPEC §7.3):
   - **Format:** `base64url(payload).base64url(HMAC-SHA256(key, payload))`, with key = HKDF(`SESSION_SECRET`, info `"content"`).
@@ -32,7 +32,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
   - **Scope:** only valid on `/t/<token>/v<v>/` for that artifact.
 - **`OPS_SECRET`**: a template-generated random string on the app only, for `/internal/jobs/*`.
 - **Backend sandboxes** hold no secrets: they run in child processes with no secrets in their environment (just `BUN_BE_BUN=1`), and their `env.DATA` calls are scoped by the app to the request in flight ([08](08-micro-apps.md#backends-the-sandbox-appsserversrcsandbox)).
-- **Rotating `SESSION_SECRET`** signs everyone out and invalidates open content tokens, and nothing else. Caller pseudonyms use `org.pseudonym_key` (02).
+- **Rotating `SESSION_SECRET`** invalidates open content tokens and publishes under way, and nobody can be shown a main share link made before it. Those links keep working until each is reset. Sessions and tokens are stored as plain hashes, so nobody is signed out. Caller pseudonyms use `org.pseudonym_key` (02).
 
 ## Passwords
 

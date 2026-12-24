@@ -90,7 +90,7 @@
   - **Copy link** always copies the same URL. When a link is live, that's the link URL; otherwise it's the item's own URL. **Reset** revokes the link and makes a new one.
 - **Server:**
   - The primary link's token is kept encrypted (`share_links.token_enc`, the server's existing encryption helper) so it can be shown again. `share_links.primary`, at most one live per artifact.
-  - `GET /api/artifacts/:id/link` returns `ShareLinkState`.
+  - `GET /api/artifacts/:id/link` returns `ShareLinkState`. `link.url` is null when the stored token can't be read, because `SESSION_SECRET` has changed since. The link still opens and its settings can still change; the sheet says that only **Reset** gives one that can be copied.
   - `PUT /api/artifacts/:id/link { permission, expiresIn }` creates or updates it.
   - `POST /api/artifacts/:id/link/reset`.
   - `DELETE /api/artifacts/:id/link`.
