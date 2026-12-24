@@ -45,6 +45,7 @@
   font-size: 14px;
   line-height: 1.45;
   color: var(--tx2);
+  overflow-wrap: anywhere;
 }
 .gh {
   font-size: 15px;
@@ -198,6 +199,11 @@ button.li:active::after,
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A long value wraps before it squeezes its label. */
+.li > .grow + .ss {
+  max-width: 65%;
+  overflow-wrap: anywhere;
+}
 .tt {
   font-size: 17px;
   font-weight: 500;
@@ -271,7 +277,7 @@ button.li:active::after,
   min-height: 52px;
   border: 0;
   border-radius: 99px;
-  padding: 0 22px;
+  padding: 4px 22px;
   font: 600 17px var(--ui);
   color: inherit;
   background: none;

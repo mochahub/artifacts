@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { type APIRequestContext, expect, test } from "@playwright/test";
-import { auth, chooseMore, overflowsSideways, token } from "./helpers.ts";
+import { auth, chooseMore, OWNER, overflowsSideways, token } from "./helpers.ts";
 import { publishFixture, publishPreparedCopy } from "./seed.ts";
+import { BASE_URL } from "./stack.ts";
 
 test.use({ serviceWorkers: "block", colorScheme: "light" });
 
@@ -100,6 +101,40 @@ test("a space name of one long word breaks or shortens, and nothing runs over", 
   const bar = await page.getByRole("navigation", { name: "Artifact navigation" }).boundingBox();
   const link = await space.boundingBox();
   expect((link?.x ?? 0) + (link?.width ?? 0)).toBeLessThanOrEqual((bar?.x ?? 0) + (bar?.width ?? 0) + 1);
+});
+
+test("a person's long team name wraps, and its label stays whole", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const headers = { Origin: BASE_URL };
+  const created = await page.request.post("/api/teams", {
+    headers,
+    data: { name: `Field optics and calibration ${info.project.name}` },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { team } = await created.json();
+  try {
+    const { person } = await (await page.request.get("/api/me")).json();
+    const added = await page.request.put(`/api/teams/${team.slug}/members/${person.id}`, {
+      headers,
+      data: { role: "member" },
+    });
+    expect(added.ok(), await added.text()).toBe(true);
+    await page.goto("/settings/people");
+    await page.locator(".li", { hasText: OWNER.email }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("link", { name: team.name })).toBeVisible();
+    const lines = await sheet.locator(".li > .grow .tt").evaluateAll((labels) =>
+      labels.map((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return `${label.textContent}: ${range.getClientRects().length}`;
+      }),
+    );
+    expect(lines).toContain("Teams: 1");
+    expect(lines.filter((line) => !line.endsWith(": 1"))).toEqual([]);
+  } finally {
+    await page.request.delete(`/api/teams/${team.slug}`, { headers });
+  }
 });
 
 test("a link with no style of its own takes the colour of the words around it", async ({ page }) => {

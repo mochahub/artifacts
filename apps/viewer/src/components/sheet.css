@@ -53,9 +53,14 @@
   align-items: center;
   gap: 12px;
 }
+/* A full-width button can hold a name of one long word. */
+.sheet > .btn {
+  overflow-wrap: anywhere;
+}
 .shead .t {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 20px;
   font-weight: 700;
 }
@@ -145,7 +150,6 @@
 }
 .desktop-dialog .shead .t {
   font-size: 17px;
-  overflow-wrap: anywhere;
 }
 .desktop-dialog .shead .x {
   flex: none;
@@ -217,7 +221,6 @@
 }
 .side-sheet .shead .t {
   font-size: 17px;
-  overflow-wrap: anywhere;
 }
 .side-sheet .shead .x {
   flex: none;

@@ -300,7 +300,7 @@ its legacy fixture setup.
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
 sync provider included in each cold load. Their limits remain 120 KB and 160 KB. The final November
-2026 build measures 53.96 KB for the entry, 119.51 KB for article Edit and 53.09 KB for board Edit.
+2026 build measures 53.98 KB for the entry, 119.50 KB for article Edit and 53.09 KB for board Edit.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished
 review data after returning to the board; it passes in native Linux acceptance.
