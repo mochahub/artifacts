@@ -1,15 +1,19 @@
 ALTER TABLE "threads" ADD COLUMN IF NOT EXISTS "moved_from_versions" integer[] DEFAULT '{}'::int[] NOT NULL;--> statement-breakpoint
 -- Threads moved before this column existed recorded only their last removed version. The opening comment
--- still says which version a thread was made on, so every version from there to the last one is listed.
+-- still says which version a thread was made on, so those two are listed. Versions it may have sat on in
+-- between were never recorded and stay unlisted: nothing is erased on a guess.
 UPDATE "threads" AS t
 SET "moved_from_versions" = ARRAY(
-  SELECT generate_series(
-    least(coalesce((SELECT min(c."version") FROM "comments" AS c WHERE c."thread_id" = t."id"), t."moved_from_version"), t."moved_from_version"),
+  SELECT DISTINCT origin.n
+  FROM unnest(ARRAY[
+    least((SELECT min(c."version") FROM "comments" AS c WHERE c."thread_id" = t."id"), t."moved_from_version"),
     t."moved_from_version"
-  )
+  ]) AS origin(n)
+  WHERE origin.n IS NOT NULL
+  ORDER BY origin.n
 )
 WHERE t."moved_from_version" IS NOT NULL AND t."moved_from_versions" = '{}'::int[];--> statement-breakpoint
--- A moved thread that passed through a version already purged loses its words and crop now, as that purge
+-- A moved thread listed on a version already purged loses its words and crop now, as that purge
 -- would have done. Version numbers have no gaps, so a listed version with no row was purged. The sweep
 -- deletes crops no thread points at.
 UPDATE "threads" AS t

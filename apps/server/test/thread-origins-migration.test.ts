@@ -8,10 +8,10 @@ import { runMigrations } from "../src/db/migrate.ts";
 import { createDatabase } from "./helpers.ts";
 
 /**
- * Threads moved before every removed version was recorded: the migration lists each one, and scrubs a
- * thread whose quote or crop came from a version that is already purged.
+ * Threads moved before every removed version was recorded: the migration lists the two it can be sure of,
+ * and scrubs a thread whose quote or crop came from one that is already purged.
  */
-test("thread origins migration lists every removed version and scrubs purged ones", async () => {
+test("thread origins migration lists the versions it is sure of and scrubs purged ones", async () => {
   const database = await createDatabase({ empty: true });
   const sql = postgres(database.url, { max: 1, onnotice: () => {} });
   const scratchRoot = join(import.meta.dir, "../../../.artifacts");
@@ -80,6 +80,9 @@ test("thread origins migration lists every removed version and scrubs purged one
     const pending = await thread(kept, text, 1, 2, 3);
     const once = await thread(kept, dom, 2, 2, 3);
     const never = await thread(kept, text, 3, null, 3);
+    // Opened on v1 and last moved off v4, both still there. v2 and v3 are purged, and were never its own.
+    const between = await artifact("between", [5], [1, 4]);
+    const skipped = await thread(between, text, 1, 4, 5);
 
     await runMigrations(database.url);
     const rows = await sql`select id, anchor, crop_key, moved_from_versions from threads`;
@@ -104,6 +107,7 @@ test("thread origins migration lists every removed version and scrubs purged one
     expect(row(pending)).toEqual({ anchor: text, crop: `crops/${pending}.webp`, versions: [1, 2] });
     expect(row(once)).toEqual({ anchor: dom, crop: `crops/${once}.webp`, versions: [2] });
     expect(row(never)).toEqual({ anchor: text, crop: `crops/${never}.webp`, versions: [] });
+    expect(row(skipped)).toEqual({ anchor: text, crop: `crops/${skipped}.webp`, versions: [1, 4] });
   } finally {
     await sql.end();
     await database.drop();
