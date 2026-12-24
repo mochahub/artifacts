@@ -210,7 +210,7 @@ Reviewers and outside people stop at `comment`, however a grant was made, includ
 
 Project "Can publish" doesn't allow new versions of other people's artifacts: a new version can carry a backend, and a backend can read every person's `me` data. On one artifact it counts as a comment. Project grants never reach `me` artifacts. Purging stays with the publisher and admins, and so does `data.export`.
 
-**Tokens stay narrower than their person.** Project `manage` works in a browser session only. A CLI token gets `comment` from it, still manages only what its person published, and can't publish to anyone else's artifact.
+**Tokens stay narrower than their person.** Project `manage` works in a browser session only. A CLI token gets `comment` from it, still manages only what its person published, and can't publish to anyone else's artifact. One exception: a token with `publish` may turn a project its person manages into a wiki (12), so an agent can set one up where the work already is. That can't be undone, and "Can publish" on the project then also means editing its pages.
 
 **Open and restricted projects.** A project is open to the organization unless `projects.restricted` is set. A restricted project is visible only to admins, its grant holders, publishers of artifacts in it, and people added to one of its artifacts; those last two see only those artifacts. Links and outside invites (`artifact.share_outside`) need project `manage` there, in a browser, or a link would undo the restriction. So does moving an artifact to another project, open or restricted: it leaves the restriction behind.
 
