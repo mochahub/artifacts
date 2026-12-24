@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
@@ -87,7 +87,7 @@ export async function submissionCaller(deps: Deps, orgId: string, id: string): P
   const [person] = await deps.db
     .select()
     .from(people)
-    .where(and(eq(people.orgId, orgId), eq(people.id, id)));
+    .where(and(eq(people.orgId, orgId), eq(people.id, id), isNull(people.removedAt)));
   if (!person) throw new Error("submission_unavailable");
   return { kind: "person", person, sessionId: "librarian-ingestion", recentAuth: false };
 }
