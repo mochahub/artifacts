@@ -102,7 +102,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     if (ids.length === 0) return c.json(empty);
     const result = (id: string) => {
       const { row, project } = known.get(id) as LoadedArtifact;
-      return { id, project: project.slug, slug: row.slug, title: row.title };
+      return { id, project: project.slug, projectName: project.name, slug: row.slug, title: row.title };
     };
     const idsSql = searchIds(ids);
     const like = containing(q);
@@ -402,7 +402,6 @@ export function listRoutes(routes: Routes, deps: Deps) {
       : [];
     const body: Artifact = {
       ...card,
-      projectName: project.name,
       ownerName: owner?.name ?? null,
       projectKind: project.kind,
       visibility: row.visibility,

@@ -43,7 +43,7 @@ test("filter sheets, clear buttons and quoted tokens refine the same search", as
   const filters = page.getByRole("group", { name: "Filters" });
   const input = page.getByRole("textbox", { name: "Search", exact: true });
   const artifactLinks = page.locator(`a[href="/camerabuddy/${slug}"]`);
-  const result = artifactLinks.and(page.getByRole("link", { name: `${title} camerabuddy`, exact: true }));
+  const result = artifactLinks.and(page.getByRole("link", { name: `${title} Camera Buddy`, exact: true }));
   await expect(filters.getByRole("button")).toHaveText(["Type", "Tag", "Space", "Owner", "Status"]);
   await filters.getByRole("button", { name: "Tag", exact: true }).click();
   await page.getByRole("dialog", { name: "Tag" }).getByRole("button", { name: "Release notes" }).click();

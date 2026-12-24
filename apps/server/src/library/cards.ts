@@ -394,6 +394,7 @@ export async function buildCards(
         {
           id: row.id,
           project: project.slug,
+          projectName: project.name,
           slug: row.slug,
           title: row.title,
           cover: { title: row.title },
@@ -447,6 +448,7 @@ export async function buildCards(
       {
         id: row.id,
         project: project.slug,
+        projectName: project.name,
         slug: row.slug,
         title: row.title,
         type: row.type,

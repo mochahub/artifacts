@@ -178,6 +178,9 @@ describe("lists", () => {
     expect(brief((await home(named)).waiting)).toEqual([plan]);
     expect(await home(owner, "?type=slides")).toEqual({ waiting: [], recent: [], frontPage: [] });
 
+    const place = admin.waiting.find((card) => card.slug === "colours");
+    expect([place?.project, place?.projectName]).toEqual(["studio", "A studio"]);
+    expect(theirs.recent[0]).toMatchObject({ slug: "draft", projectName: "open" });
     expect(admin.waiting.at(-1)).toMatchObject({
       id: roadmap,
       cover: { renderHash: hash(`render-${hash("two")}`), w: 393, h: 852 },

@@ -267,7 +267,9 @@ function Hits({
         <>
           <h2 class="gh">Artifacts</h2>
           <div class="group">
-            {results.artifacts.map((hit) => row(artifactHref(hit), hit.title, hit.project, hit.id))}
+            {results.artifacts.map((hit) =>
+              row(artifactHref(hit), hit.title, hit.projectName ?? hit.project, hit.id),
+            )}
           </div>
         </>
       )}

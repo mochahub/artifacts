@@ -133,6 +133,17 @@ describe("viewer search filters", () => {
   });
   afterAll(() => t.stop());
 
+  test("every kind of result names its space as people see it", async () => {
+    const { artifacts: titles, content } = await search({ q: "winter release" });
+    expect(titles).toEqual([]);
+    expect(content[0]).toMatchObject({ project: "studio", projectName: "Product Studio", slug: "brief" });
+    const [brief] = (await search({ q: "test brief" })).artifacts;
+    expect(brief).toMatchObject({ project: "studio", projectName: "Product Studio", slug: "brief" });
+    const pages = (await search({ q: "mocks" })).pages.map((page) => page.projectName);
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages).not.toContain(undefined);
+  });
+
   test("type filters before the 20-result limit", async () => {
     expect(await slugs({ q: "filter test" })).not.toContain("brief");
     expect((await slugs({ q: "filter test", type: "docs" })).sort()).toEqual(["brief", "private"]);
