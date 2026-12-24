@@ -23,15 +23,37 @@
 }
 .level {
   flex: none;
-  width: 132px;
+  color: var(--tx2);
+}
+.level select {
   min-height: 44px;
-  padding: 0;
+  padding: 0 24px 0 0;
   border: 0;
   background: none;
-  color: var(--tx2);
+  color: inherit;
   font: 16px var(--ui);
 }
+.level svg {
+  right: 2px;
+}
+/* A phone has no room for a name beside its level, so the level goes under the name. */
+@media (max-width: 480px) {
+  .li:has(> .level) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    row-gap: 0;
+    padding-bottom: 6px;
+  }
+  .li > .level {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+}
 .linkish {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -44,8 +66,6 @@
 
 .sheet:has(> .share-item) {
   background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .share-item {
@@ -61,10 +81,6 @@
 
 .share-item .group {
   background: var(--card);
-}
-
-.share-item .level {
-  max-width: 38%;
 }
 
 .share-item .grow {
@@ -113,6 +129,11 @@
 
 .share-link-actions > .ink {
   flex: 1;
+}
+
+.share-link-actions > .soft {
+  flex: none;
+  width: auto;
 }
 
 .share-url {

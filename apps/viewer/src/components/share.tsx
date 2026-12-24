@@ -19,6 +19,7 @@ import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
 import { Avatar } from "./cards.tsx";
 import { useAction } from "./reauth.tsx";
+import { Select } from "./select.tsx";
 import { Sheet } from "./sheet.tsx";
 
 type Level = ProjectPermission;
@@ -49,8 +50,8 @@ function LevelSelect({
   onChange(level: Level): void;
 }) {
   return (
-    <select
-      class="level"
+    <Select
+      wrap="level"
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.currentTarget.value as Level)}
@@ -60,7 +61,7 @@ function LevelSelect({
           {LEVELS[level]}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -473,7 +474,7 @@ export function ShareSheet({
                   </button>
                 ))}
               </fieldset>
-              <select
+              <Select
                 class="field"
                 aria-label="Link expiry"
                 disabled={busy.value}
@@ -494,7 +495,7 @@ export function ShareSheet({
                 <option value="1d">Expires in 1 day</option>
                 <option value="7d">Expires in 7 days</option>
                 <option value="30d">Expires in 30 days</option>
-              </select>
+              </Select>
             </div>
           )}
         </div>
@@ -636,8 +637,8 @@ function RestrictConfirm({
       </p>
       {impact.tokens > 0 && (
         <p class="sub">
-          {plural(impact.tokens, "organization token", "organization tokens")} over all projects will stop
-          reaching it. Name this project on a token to keep it working.
+          {plural(impact.tokens, "organization token", "organization tokens")} over all spaces will stop
+          reaching it. Name this space on a token to keep it working.
         </p>
       )}
       {live > 0 && (

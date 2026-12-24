@@ -3,6 +3,7 @@ import { useSignal } from "@preact/signals";
 import { lazy } from "preact-iso";
 import { message, post } from "../api.ts";
 import { usePoll } from "../poll.ts";
+import { Select } from "./select.tsx";
 import { Sheet } from "./sheet.tsx";
 import { TYPES, TypeIcon, TypeTiles } from "./type-icon.tsx";
 
@@ -137,9 +138,10 @@ export function NewSheet({
               }}
             />
           </label>
-          <label>
+          <label for="new-item-space">
             Save to
-            <select
+            <Select
+              id="new-item-space"
               value={selected?.slug ?? ""}
               onChange={(event) => {
                 space.value = event.currentTarget.value;
@@ -153,12 +155,13 @@ export function NewSheet({
                   {project.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {makers.length > 0 && (
-            <label>
+            <label for="new-item-maker">
               Made by
-              <select
+              <Select
+                id="new-item-maker"
                 value={by?.key ?? "other"}
                 onChange={(event) => {
                   maker.value = event.currentTarget.value;
@@ -171,7 +174,7 @@ export function NewSheet({
                   </option>
                 ))}
                 <option value="other">Any other agent</option>
-              </select>
+              </Select>
             </label>
           )}
           {remote.error.value && remote.error.value.status !== 404 && (
