@@ -81,4 +81,38 @@ document.getElementById("answer").textContent = asked.responseText;
     const commit = JSON.parse(readFileSync(join(dir, ".artifacts/pack/files", payload.sha256), "utf8"));
     expect(commit.frames[0].title).toBe("yes-three-votes");
   }, 120_000);
+
+  test("lets a board connect to nothing but the bundle, from the page or a worker", async () => {
+    const received: string[] = [];
+    const listener = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request, server) => (server.upgrade(request) ? undefined : new Response("no")),
+      websocket: { message: (_socket, message) => void received.push(String(message)) },
+    });
+    try {
+      const box = sandbox();
+      const dir = copyFixture(fixture("small"));
+      const at = `ws://127.0.0.1:${listener.port}`;
+      writeFileSync(
+        join(dir, "boards/main.html"),
+        `<div data-frame="one" data-device="none" class="box"><p>One</p></div>
+<script>
+const page = new WebSocket("${at}/page");
+page.onopen = () => page.send("page");
+const code = 'const s = new WebSocket("${at}/worker"); s.onopen = () => s.send("worker");';
+new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+</script>`,
+      );
+      const result = await cli(["render", "--json"], box.env, dir);
+      expect(result.code).toBe(0);
+      const problems = JSON.parse(result.stdout).problems as { rule: string; message: string }[];
+      expect(received).toEqual([]);
+      expect(
+        problems.some((p) => p.rule === "files/missing" && p.message.includes(`127.0.0.1:${listener.port}`)),
+      ).toBe(true);
+    } finally {
+      listener.stop(true);
+    }
+  }, 120_000);
 });

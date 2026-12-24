@@ -74,7 +74,7 @@ Files are collected by a crawler that parses HTML (htmlparser2), CSS (postcss) a
 ## Rendering canvases (CLI, Playwright WebKit)
 
 For each canvas page and each board:
-1. **Build the board page.** Start from a minimal HTML shell, add the page's `styles` and `scripts`, then the board's HTML. A local static server rooted at the bundle (`http://127.0.0.1:<port>/`) serves it beside the board's own file, as `__board-<id>.html`, so the board's relative paths work. All other network requests are blocked (`page.route("**", …)`), so a missing file fails here rather than in the viewer.
+1. **Build the board page.** Start from a minimal HTML shell, add the page's `styles` and `scripts`, then the board's HTML. A local static server rooted at the bundle (`http://127.0.0.1:<port>/`) serves it beside the board's own file, as `__board-<id>.html`, so the board's relative paths work. All other network requests are blocked (`page.route("**", …)`; WebSockets by `routeWebSocket`, and a `connect-src 'self'` policy on the board page that its workers inherit) and reported, so a missing file fails here rather than in the viewer.
 2. **Make it deterministic:**
    - inject the fixtures in place of the data API (`window.__ARTIFACTS_FIXTURES__`)
    - freeze `Date` to `2026-01-01T09:41:00` local
