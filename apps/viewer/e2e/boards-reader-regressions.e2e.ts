@@ -10,6 +10,16 @@ declare global {
 
 test.use({ serviceWorkers: "block" });
 
+test("a whiteboard fills what is under the bar, and the page has nothing left to scroll", async ({
+  page,
+}) => {
+  const relay = new BoardFixture(checkout());
+  await seedBoard(page, { relay });
+  await page.goto(relay.url);
+  await expect(page.locator(".cv.board .bo")).toHaveCount(9);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+});
+
 test("Done remounts the unchanged checkpoint without a reload", async ({ page }) => {
   const relay = new BoardFixture(checkout());
   await seedBoard(page, { relay });

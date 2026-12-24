@@ -8,12 +8,15 @@ import { usePoll } from "../poll.ts";
 import { railCollapsed, railWidth, setRailCollapsed } from "../rail.ts";
 import { me } from "../session.ts";
 import { useRailWidth } from "./desktop.ts";
-import { moreSlot } from "./more-button.tsx";
+import { actionSlot, moreSlot } from "./more-button.tsx";
 import { Rail } from "./rail.tsx";
 
-/** One function for good: a new one on every render would empty the slot and fill it again. */
+/** One function each for good: a new one on every render would empty the slot and fill it again. */
 const takeMoreSlot = (slot: HTMLElement | null) => {
   moreSlot.value = slot;
+};
+const takeActionSlot = (slot: HTMLElement | null) => {
+  actionSlot.value = slot;
 };
 
 /** What the bar names: the space, and the artifact once it's known which one this is. */
@@ -107,6 +110,7 @@ export function ArtifactShell({
               </div>
             )}
           </nav>
+          <div class="bar-action" ref={takeActionSlot} />
           <div class="bar-more" ref={takeMoreSlot} />
         </div>
         <div class="page-area">{children}</div>

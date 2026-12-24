@@ -35,7 +35,7 @@
   font-size: 16px;
 }
 
-/* The reader's side: the author popover by a passage, and the Edit key in the corner of the page. */
+/* The reader's side: the author popover by a passage. */
 .author-pop {
   position: fixed;
   z-index: 30;
@@ -50,13 +50,4 @@
 }
 .author-pop .group {
   margin-top: 6px;
-}
-
-.edit-key {
-  width: auto;
-  min-height: 44px;
-  padding: 0 16px;
-  margin-left: 4px;
-  font-size: 16px;
-  flex: none;
 }

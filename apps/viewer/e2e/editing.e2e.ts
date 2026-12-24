@@ -197,6 +197,9 @@ test("@smoke Edit loads the editor chunk on tap; typing, modes, a suggestion acc
   expect(chunks).toEqual([]);
   const key = await edit.boundingBox();
   expect(key?.height).toBeGreaterThanOrEqual(44);
+  // In the bar, beside More: never over the page's words.
+  const bar = await page.locator(".viewer-bar").boundingBox();
+  expect((key?.y ?? 0) + (key?.height ?? 0)).toBeLessThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
   await shot(page, "17-1-read-edit-key", { desktop: true });
 
   await edit.click();

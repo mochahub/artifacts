@@ -2,14 +2,14 @@ import "./board.css";
 import type { Artifact, Author, Thread } from "@artifacts/schema";
 import type { BoardSnapshot, BoardState, BoardVersionView } from "@artifacts/schema/boards";
 import { useSignal } from "@preact/signals";
-import { Eye, List, Maximize, Pencil } from "lucide-preact";
+import { Eye, List, Maximize, Pencil, PencilLine } from "lucide-preact";
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
-import { MoreButton, type PageMenu } from "../components/more-button.tsx";
+import { BarAction, MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { useEvents } from "../events.ts";
 import { renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -85,19 +85,21 @@ export function useBoardEdit(
   const Editor = editor.value;
   return {
     key: (
-      <button
-        type="button"
-        class="btn mark edit-key"
-        onClick={() =>
-          import("./editor.tsx").then((module) => {
-            editor.value = module.BoardEditor;
-            open.value = true;
-          })
-        }
-      >
-        <Pencil />
-        Edit
-      </button>
+      <BarAction>
+        <button
+          type="button"
+          class="btn mark"
+          onClick={() =>
+            import("./editor.tsx").then((module) => {
+              editor.value = module.BoardEditor;
+              open.value = true;
+            })
+          }
+        >
+          <Pencil />
+          Edit
+        </button>
+      </BarAction>
     ),
     editor:
       open.value && Editor ? (
@@ -465,16 +467,17 @@ export function BoardReader({
         </div>
       )}
       {!draft.value && !commenting.value && (canEdit || canAsk) && (
-        <div class="page-actions">
+        <BarAction>
           {canEdit ? (
-            <button type="button" class="btn mark edit-key" onClick={startEdit} disabled={opening.value}>
+            <button type="button" class="btn mark" onClick={startEdit} disabled={opening.value}>
               <Pencil />
               {opening.value ? "Opening" : "Edit"}
             </button>
           ) : canAsk ? (
             <button
               type="button"
-              class="btn soft edit-key"
+              class="btn soft"
+              aria-label="Ask to edit"
               onClick={() => {
                 draft.value = {
                   pageKey: page.key,
@@ -484,10 +487,11 @@ export function BoardReader({
                 };
               }}
             >
-              Ask to edit
+              <PencilLine />
+              <span class="bar-word">Ask to edit</span>
             </button>
           ) : null}
-        </div>
+        </BarAction>
       )}
       {commenting.value && (
         <div class="pick-hint">
