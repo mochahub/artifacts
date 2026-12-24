@@ -10,10 +10,14 @@ import { deviceCodes, org, sessions, tokens } from "../../src/db/schema.ts";
 import { MIN_CLI_VERSION } from "../../src/version.ts";
 import { softAuthenticator } from "../authenticator.ts";
 import {
+  acceptInvite,
   addPasskey,
   claim,
   cookieOf,
   code as error,
+  invite,
+  inviteSecret,
+  json,
   OWNER,
   orgToken,
   passkeySignIn,
@@ -212,6 +216,23 @@ describe("signing in", () => {
       body: JSON.stringify({ password: OWNER.password }),
     });
     expect(await error(bearer)).toBe("forbidden");
+  });
+
+  test("CSRF: a write with a cookie can't be a form, even one on the viewer's own pages", async () => {
+    const cookie = await signIn(t, OWNER.email, OWNER.password);
+    const send = (type: string | undefined, body: string | undefined, method = "POST", path = "/api/teams") =>
+      t.api(path, { method, cookie, headers: type ? { "Content-Type": type } : {}, body });
+    const team = JSON.stringify({ name: "Made by a form" });
+    for (const type of [
+      "text/plain",
+      "Text/Plain; charset=utf-8",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data; boundary=x",
+    ])
+      expect(await error(await send(type, team))).toBe("csrf");
+    expect((await send("application/json", team)).status).toBe(200);
+    // A write with nothing to say, as logout, archive and resolve send it.
+    expect((await send(undefined, undefined, "POST", "/api/auth/logout")).status).toBe(200);
   });
 
   test("CSRF: a browser on another site can't sign someone in", async () => {
@@ -631,6 +652,38 @@ describe("what a reset ends", () => {
     expect(reset.status).toBe(200);
     expect((await t.api("/api/me", { bearer: cliToken })).status).toBe(401);
     expect((await t.api("/api/projects", { bearer: org.token })).status).toBe(200);
+  });
+
+  test("a reset ends the invites and reset links the person issued, and a CLI sign-in nobody collected", async () => {
+    const cookie = await signIn(t, OWNER.email, "a reset long password");
+    const join = await invite(t, { cookie }, "invited@example.com", "admin");
+    const { person } = await acceptInvite(t, await invite(t, { cookie }, "colleague@example.com"));
+    const link = await json<{ url: string }>(
+      await t.api(`/api/people/${person.id}/reset-link`, { method: "POST", cookie }),
+    );
+    const resetUrl = `/api/reset/${link.url.split("/reset/")[1]}`;
+    const start = async () =>
+      json<{ deviceCode: string; userCode: string }>(
+        await t.api("/api/device/start", { method: "POST", json: { clientName: "laptop" } }),
+      );
+    const poll = (deviceCode: string) => t.api("/api/device/poll", { method: "POST", json: { deviceCode } });
+    const [approved, waiting] = [await start(), await start()];
+    expect((await t.api(`/api/device/${approved.userCode}/approve`, { method: "POST", cookie })).status).toBe(
+      200,
+    );
+    expect((await t.api(`/api/invites/${inviteSecret(join)}`)).status).toBe(200);
+    expect((await t.api(resetUrl)).status).toBe(200);
+
+    const reset = await t.api(`/api/reset/${await recover(t)}`, {
+      method: "POST",
+      json: { password: "a reset long password" },
+    });
+    expect(reset.status).toBe(200);
+    expect((await t.api(`/api/invites/${inviteSecret(join)}`)).status).toBe(410);
+    expect((await t.api(resetUrl)).status).toBe(410);
+    expect(await json(await poll(approved.deviceCode))).toEqual({ status: "denied" });
+    // Someone else's sign-in, or one nobody approved, carries on.
+    expect(await json(await poll(waiting.deviceCode))).toEqual({ status: "pending" });
   });
 
   test("a reset deletes the person's passkeys, so signing in with one fails", async () => {

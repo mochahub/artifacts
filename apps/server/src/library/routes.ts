@@ -161,7 +161,8 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
           hash: file.hash,
           size: file.size,
           type: file.type,
-          url: await bucket.presignGet(blobKey(file.hash)),
+          // As `/r/` does: a file to save, whatever type its publisher gave it.
+          url: await bucket.presignGet(blobKey(file.hash), { responseContentDisposition: "attachment" }),
         })),
       };
       return c.json(body);

@@ -152,11 +152,43 @@ describe("publishing", () => {
     expect(ok.status).toBe(302);
     const location = ok.headers.get("location") as string;
     expect(location).toContain(`blobs/${render}`);
-    expect((await fetch(location)).status).toBe(200);
+    const image = await fetch(location);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/webp");
     const other = await t.api(`/api/artifacts/${id}/r/${"0".repeat(64)}`, { bearer: owner.token });
     expect(other.status).toBe(404);
     expect((await t.api(`/api/artifacts/${id}/r/${render}`)).status).toBe(401);
     expect((await t.api(`/api/artifacts/not-a-uuid/r/${render}`, { bearer: owner.token })).status).toBe(404);
+  });
+
+  test("a published file's link saves it, with the type it was stored with", async () => {
+    const drawing = file("drawing.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml");
+    const clip = file("clip.mp4", "0123456789", "video/mp4");
+    const { id } = await published(t, owner.token, { slug: "as-files", extra: [drawing, clip] });
+    const bundle = await t.api("/api/library/projects/camerabuddy/as-files/bundle", { bearer: owner.token });
+    const { files } = (await bundle.json()) as { files: { path: string; url: string }[] };
+    for (const [path, type] of [
+      ["index.html", "text/html"],
+      ["drawing.svg", "image/svg+xml"],
+      ["clip.mp4", "video/mp4"],
+    ] as const) {
+      const entry = files.find((one) => one.path === path);
+      const hash = entry?.url.match(/blobs\/([0-9a-f]{64})/)?.[1];
+      const render = await t.api(`/api/artifacts/${id}/r/${hash}`, {
+        bearer: owner.token,
+        redirect: "manual",
+      });
+      for (const url of [entry?.url, render.headers.get("location")]) {
+        const got = await fetch(url as string);
+        expect(got.headers.get("content-type")).toBe(type);
+        expect(got.headers.get("content-disposition")).toBe("attachment");
+      }
+    }
+    // A player asks for parts of a file, which the signed link still answers.
+    const video = files.find((one) => one.path === "clip.mp4")?.url as string;
+    const part = await fetch(video, { headers: { Range: "bytes=2-4" } });
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe("234");
   });
 
   test("a content type that isn't a plain media type is refused at prepare and at commit", async () => {

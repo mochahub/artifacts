@@ -208,7 +208,8 @@ export type StartRequest = z.infer<typeof StartRequest>;
 
 /** The single share link (16, "Sharing"). */
 export type ShareLinkState = {
-  link: { url: string; permission: "view" | "comment"; expiresAt: string | null } | null;
+  /** `url` is null when the stored link can't be read any more: it still opens, and a reset replaces it. */
+  link: { url: string | null; permission: "view" | "comment"; expiresAt: string | null } | null;
   /** Older links made before one-link sharing. They still work and can be revoked, never shown. */
   legacy: { id: string; permission: string; expiresAt: string | null }[];
 };

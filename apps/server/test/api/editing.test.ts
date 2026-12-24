@@ -167,6 +167,18 @@ describe("editing wiki pages", () => {
     expect(authors.authors.map((a) => a.kind).sort()).toEqual(["agent", "agent"]);
   });
 
+  test("who wrote a removed version can't be read", async () => {
+    const written = async () =>
+      json<{ authors: unknown[]; blocks: object }>(
+        await t.api(`/api/artifacts/${id}/authors?version=2`, { cookie: reader.cookie }),
+      );
+    expect((await written()).authors).not.toEqual([]);
+    const second = and(eq(versions.artifactId, id), eq(versions.n, 2));
+    await t.server.db.update(versions).set({ deletedAt: t.clock.now() }).where(second);
+    expect(await written()).toMatchObject({ authors: [], blocks: {} });
+    await t.server.db.update(versions).set({ deletedAt: null }).where(second);
+  });
+
   test("a publish over a live draft is refused; over a dirty one it saves a handoff first", async () => {
     await ops({ ops: [{ op: "insert", after: null, markdown: "Another line." }] });
     await t.server.db.insert(editPresence).values({

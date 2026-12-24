@@ -193,6 +193,14 @@ describe("the data store", () => {
     expect((await up("a.png", "png-bytes", "image/png")).status).toBe(200);
     expect((await up("page.html", "<script>1</script>", "text/html")).status).toBe(200);
     expect((await up("x.svg", "<svg/>", "image/svg+xml")).status).toBe(200);
+    // A page saves a text file with the reader's cookie. It's a PUT, which no form can send.
+    const note = await t.api(`/api/artifacts/${id}/files/shared/note.txt`, {
+      method: "PUT",
+      cookie: await signIn(t, OWNER.email, OWNER.password),
+      body: "a note",
+      headers: { "Content-Type": "text/plain" },
+    });
+    expect(note.status).toBe(200);
 
     const image = await t.api(`/api/artifacts/${id}/files/shared/a.png`, {
       bearer: token,
@@ -237,7 +245,7 @@ describe("the data store", () => {
     const list = (await (await t.api(`/api/artifacts/${id}/files/shared`, { bearer: token })).json()) as {
       files: { name: string }[];
     };
-    expect(list.files.map((f) => f.name).sort()).toEqual(["a.png", "page.html", "x.svg"]);
+    expect(list.files.map((f) => f.name).sort()).toEqual(["a.png", "note.txt", "page.html", "x.svg"]);
     t.clock.advance(1100);
     expect(
       (await t.api(`/api/artifacts/${id}/files/shared/a.png`, { method: "DELETE", bearer: token })).status,

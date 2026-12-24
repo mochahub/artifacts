@@ -34,7 +34,7 @@ import {
   inviteUrl,
 } from "../auth/invites.ts";
 import { isLiveLink } from "../auth/links.ts";
-import { endSignIns } from "../auth/revoke.ts";
+import { endSignIns, revokeIssued, revokeOrgTokens } from "../auth/revoke.ts";
 import { newApiToken, randomSecret, sha256 } from "../auth/secrets.ts";
 import { personView, startSession } from "../auth/sessions.ts";
 import { containing, type Db } from "../db/index.ts";
@@ -116,18 +116,6 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     if (!tokenLimits.resets(caller, { ...target, leadsTeam: lead !== undefined, managesProject })) {
       throw new ApiError("forbidden", "Issue this reset link from the viewer, not with a token.");
     }
-  }
-
-  /** What they issued goes too, or an invite to a throwaway address would bring them straight back. */
-  async function revokeIssued(tx: Pick<Db, "update">, personId: string, now: Date) {
-    await tx
-      .update(invites)
-      .set({ revokedAt: now })
-      .where(and(eq(invites.createdBy, personId), isNull(invites.acceptedAt), isNull(invites.revokedAt)));
-    await tx
-      .update(resetLinks)
-      .set({ usedAt: now })
-      .where(and(eq(resetLinks.createdBy, personId), isNull(resetLinks.usedAt)));
   }
 
   function guardOwner(actor: CallerPerson, role: CallerPerson["role"]) {
@@ -303,9 +291,13 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
         throw new ApiError("conflict", "There must always be an owner.");
       }
       await tx.update(people).set({ role }).where(eq(people.id, person.id));
-      // Losing admin ends what they issued, as removal does: an admin invite or a reset link
-      // from before would otherwise hand the same power straight back.
-      if (runsTheOrg(person) && !runsTheOrg({ role })) await revokeIssued(tx, person.id, clock.now());
+      // Losing admin ends what they issued, as removal does: an admin invite, a reset link or an
+      // organization token from before would otherwise hand the same power straight back.
+      if (runsTheOrg(person) && !runsTheOrg({ role })) {
+        const now = clock.now();
+        await revokeIssued(tx, person.id, now);
+        await revokeOrgTokens(tx, person.id, now);
+      }
     });
     return c.json({ person: personView({ ...person, role }) });
   });
@@ -341,10 +333,7 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
       await revokeIssued(tx, person.id, now);
       // What they created for others outlives their account unless it ends with it: an organization
       // token keeps acting as the organization, and a share link keeps admitting guests (04).
-      await tx
-        .update(tokens)
-        .set({ revokedAt: now })
-        .where(and(eq(tokens.kind, "org"), eq(tokens.createdBy, person.id), isNull(tokens.revokedAt)));
+      await revokeOrgTokens(tx, person.id, now);
       // A guest's access is read from the link on every request, so this ends theirs too (02).
       await tx
         .update(shareLinks)

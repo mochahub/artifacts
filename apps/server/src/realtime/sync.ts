@@ -62,7 +62,17 @@ import type { OrgRow } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import { boardAssets, editAtoms, editDocs, editPresence, editUpdates, people } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
-import { authorKey, type DocKind, editActor, editability, loadDoc, persistUpdate } from "../editing/store.ts";
+import { dropParked, standsOn } from "../editing/parked.ts";
+import {
+  authorKey,
+  compact,
+  type DocKind,
+  editActor,
+  editability,
+  loadDoc,
+  persistUpdate,
+  withDocLock,
+} from "../editing/store.ts";
 import { ApiError } from "../http/errors.ts";
 import type { RouteContext } from "../http/routes.ts";
 import type { Logger } from "../log.ts";
@@ -124,6 +134,8 @@ type Conn = {
   presence: { chain: Promise<void>; mode: EditMode; at: number; timer: Timer | null; written: string };
   heartbeat: Timer | null;
   ready: boolean;
+  /** Whether the client has answered our state vector with everything we lacked. */
+  answered: boolean;
   /** Messages that arrived before `hello`: replayed once the document is held. */
   early: Uint8Array[];
   closed: boolean;
@@ -142,6 +154,8 @@ type Held = {
   ydoc: Y.Doc;
   /** A copy each client update is tried on first, so a bad one never reaches `ydoc`. */
   shadow: Y.Doc;
+  /** Checked batches being persisted, oldest first, and whose they are. In the shadow, not yet in `ydoc`. */
+  saving: Map<Uint8Array, Conn>;
   awareness: Awareness;
   conns: Set<Conn>;
   owners: Map<number, Conn>;
@@ -476,13 +490,14 @@ export class DocHub {
           this.control(held.artifactId, { t: "reset", epoch: row.epoch, version: row.version });
           return;
         }
+        let parked = false;
         if (held.lastSeq < row.snapshotSeq) {
           const [snap] = await deps.db
             .select({ snapshot: editDocs.snapshot, snapshotSeq: editDocs.snapshotSeq })
             .from(editDocs)
             .where(eq(editDocs.artifactId, held.artifactId));
           if (snap && snap.snapshot.length > 0) {
-            this.applyRemote(held, snap.snapshot);
+            parked = this.applyRemote(held, snap.snapshot);
             held.lastSeq = Math.max(held.lastSeq, snap.snapshotSeq);
           }
         }
@@ -498,22 +513,33 @@ export class DocHub {
           )
           .orderBy(asc(editUpdates.seq));
         for (const { seq, update } of rows) {
-          this.applyRemote(held, update);
+          parked = this.applyRemote(held, update) || parked;
           held.lastSeq = Math.max(held.lastSeq, seq);
         }
         // Words other replicas and operations added count toward each author's most, as local ones do.
         if (rows.length > 0)
           for (const [key, n] of countsOf(held.kind, held.ydoc))
             held.high.set(key, Math.max(held.high.get(key) ?? 0, n));
+        // Only an older server, still running while this one starts, writes a row like that.
+        if (parked) await this.scrub(held.artifactId);
       })
       .catch((error) => this.log.warn("couldn't catch a draft up", { error: String(error) }));
   }
 
-  /** An update from the database: to both copies, and to local editors if it changed anything. */
-  private applyRemote(held: Held, update: Uint8Array) {
-    Y.applyUpdate(held.shadow, update, REMOTE);
-    Y.applyUpdate(held.ydoc, update, REMOTE);
+  /** An update from the database: to both copies, and to local editors. Says if it held parked content. */
+  private applyRemote(held: Held, update: Uint8Array): boolean {
+    let parked = false;
+    for (const ydoc of [held.shadow, held.ydoc]) {
+      Y.applyUpdate(ydoc, update, REMOTE);
+      parked = dropParked(ydoc) || parked;
+    }
     held.size += update.length;
+    return parked;
+  }
+
+  /** Takes parked content out of the rows: a later change could still land it the next time they're read. */
+  private scrub(artifactId: string) {
+    return withDocLock(this.d, artifactId, ({ tx }) => compact(tx, artifactId, true));
   }
 
   /** Holds a document: loads it once, however many sockets open at once. */
@@ -533,7 +559,8 @@ export class DocHub {
 
   private async load(artifactId: string): Promise<Held> {
     const deps = this.d;
-    const { ydoc, row } = await loadDoc(deps, artifactId);
+    const { ydoc, row, parked } = await loadDoc(deps, artifactId);
+    if (parked) await this.scrub(artifactId);
     const kind: DocKind = row.kind === "board" ? "board" : "article";
     const atoms =
       kind === "board"
@@ -558,6 +585,7 @@ export class DocHub {
       version: row.version,
       ydoc,
       shadow,
+      saving: new Map(),
       awareness,
       conns: new Set(),
       owners: new Map(),
@@ -820,6 +848,7 @@ export class DocHub {
       presence: { chain: Promise.resolve(), mode: "write", at: 0, timer: null, written: "" },
       heartbeat: null,
       ready: false,
+      answered: false,
       early: [],
       closed: false,
     };
@@ -995,8 +1024,11 @@ export class DocHub {
     switch (incoming.type) {
       case "sync":
         if (incoming.step === SYNC_STEP.step1) this.write(conn, syncStep2(held.ydoc, incoming.payload));
-        else if (incoming.step === SYNC_STEP.step2 || incoming.step === SYNC_STEP.update)
-          this.update(held, conn, incoming.payload);
+        else if (incoming.step === SYNC_STEP.step2 || incoming.step === SYNC_STEP.update) {
+          const answer = incoming.step === SYNC_STEP.step2 && !conn.answered;
+          conn.answered ||= answer;
+          this.update(held, conn, incoming.payload, answer);
+        }
         return;
       case "awareness":
         return this.awareness(held, conn, incoming.update);
@@ -1018,8 +1050,11 @@ export class DocHub {
     }
   }
 
-  /** A client's update (13, "Writing an update"): checked on the shadow, applied, coalesced, persisted. */
-  private update(held: Held, conn: Conn, update: Uint8Array) {
+  /**
+   * A client's update (13, "Writing an update"): checked on the shadow, applied, coalesced, persisted.
+   * `answer`: the client's answer to our state vector, which holds everything it has that we lack.
+   */
+  private update(held: Held, conn: Conn, sent: Uint8Array, answer: boolean) {
     held.chain = held.chain.then(async () => {
       if (conn.closed || !this.held.has(held.artifactId)) return;
       const collect: Collector = {
@@ -1030,8 +1065,11 @@ export class DocHub {
         assets: new Set(),
       };
       held.collect = collect;
+      let update = sent;
+      let parked = false;
       try {
         Y.applyUpdate(held.shadow, update, conn);
+        parked = dropParked(held.shadow);
       } catch {
         collect.problem = "an update that doesn't decode";
       } finally {
@@ -1065,7 +1103,9 @@ export class DocHub {
             }),
           ];
           await this.refreshAssets(held, images);
-          if (conn.closed || this.held.get(held.artifactId) !== held) return;
+          if (this.held.get(held.artifactId) !== held) return;
+          // Not checked through, so it can't stay: sent again, it would look like nothing changed.
+          if (conn.closed) return this.renewShadow(held);
           result = check();
         }
         if (!result.ok) {
@@ -1080,6 +1120,24 @@ export class DocHub {
           if (key !== conn.author && n > (held.high.get(key) ?? 0))
             problem = "text marked with someone else's key";
       }
+      if (!problem && parked) {
+        if (!answer) {
+          // It builds on something we don't have, so nobody could check what it does. The client keeps the
+          // change, and its answer on the next connection brings it with whatever it builds on.
+          this.renewShadow(held);
+          this.log.info("refused a draft update", { artifact: held.artifactId, reason: "a gap before it" });
+          return this.close(conn, 1011, "out of step");
+        }
+        // All a client holds is in its answer, so what is still parked was parked on the client as well,
+        // where no editor ever showed it. The rest is kept, worked out on a copy of the saved document:
+        // the shadow would add what others haven't saved yet, as this person's.
+        const copy = new Y.Doc();
+        Y.applyUpdate(copy, Y.encodeStateAsUpdate(held.ydoc));
+        Y.applyUpdate(copy, sent);
+        dropParked(copy);
+        update = Y.encodeStateAsUpdate(copy, Y.encodeStateVector(held.ydoc));
+        copy.destroy();
+      }
       let tooLarge = false;
       if (!problem && held.size + update.length > EDIT_DOC_MAX) {
         held.size = Y.encodeStateAsUpdate(held.shadow).length;
@@ -1087,10 +1145,7 @@ export class DocHub {
       }
       if (overBlocks) tooLarge = true;
       if (problem || tooLarge) {
-        // The shadow took the bad update: start it again from the document everyone sees.
-        held.shadow.destroy();
-        held.shadow = this.rebuildShadow(held);
-        this.watch(held);
+        this.renewShadow(held);
         if (tooLarge) {
           this.write(
             conn,
@@ -1126,12 +1181,19 @@ export class DocHub {
     });
   }
 
-  /** The document editors see, plus every connection's checked but unsaved updates. */
-  private rebuildShadow(held: Held) {
+  /**
+   * After the shadow took a change that isn't kept: starts it again from the document editors see, plus
+   * every checked update that isn't saved yet, the ones being saved now included.
+   */
+  private renewShadow(held: Held) {
+    held.shadow.destroy();
     const shadow = new Y.Doc();
     Y.applyUpdate(shadow, Y.encodeStateAsUpdate(held.ydoc));
+    for (const batch of held.saving.keys()) Y.applyUpdate(shadow, batch);
     for (const conn of held.conns) for (const update of conn.updates) Y.applyUpdate(shadow, update);
-    return shadow;
+    dropParked(shadow);
+    held.shadow = shadow;
+    this.watch(held);
   }
 
   /**
@@ -1205,24 +1267,31 @@ export class DocHub {
     const count = conn.accepted;
     const merged = updates.length === 1 ? (updates[0] as Uint8Array) : Y.mergeUpdates(updates);
     const { caller } = conn.ws.data;
+    held.saving.set(merged, conn);
     conn.saving = conn.saving.then(async () => {
+      // An earlier batch of this connection failed, and this one may build on it.
+      if (!held.saving.has(merged)) return;
       try {
+        // Checked against the shadow, which also holds what others haven't saved yet. No editor has seen
+        // that, and it may never be saved, so nothing is saved on top of it.
+        if (!standsOn(held.ydoc, merged)) throw new Error("builds on an unsaved change");
         await persistUpdate(this.d, held.artifactId, merged, editActor(caller, null), undefined, held.epoch);
       } catch (error) {
         this.log.warn("couldn't persist a draft update", { error: String(error) });
         // Nothing unsaved was ever shown. The client keeps the change (no `saved`), reconnects, and
         // sends it again; the shadow forgets it, and whatever this connection sent after it.
         conn.updates.splice(0);
-        if (this.held.get(held.artifactId) === held) {
-          held.shadow.destroy();
-          held.shadow = this.rebuildShadow(held);
-          this.watch(held);
-        }
+        for (const [batch, by] of held.saving) if (by === conn) held.saving.delete(batch);
+        // In turn, so no update is halfway through its check on the old shadow.
+        held.chain = held.chain.then(() => {
+          if (this.held.get(held.artifactId) === held) this.renewShadow(held);
+        });
         this.close(conn, 1011, "couldn't save");
         return;
       }
       if (this.held.get(held.artifactId) !== held) return;
       Y.applyUpdate(held.ydoc, merged, conn);
+      held.saving.delete(merged);
       if (!final) this.write(conn, savedMessage(count));
       if (held.kind === "board") await this.repairPersisted(held);
       else await this.fixIdsPersisted(held);

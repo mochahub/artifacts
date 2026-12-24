@@ -51,6 +51,10 @@ export function artifactPatchRoutes(routes: Routes, deps: Deps) {
       if (!can(caller, "project.publish", from) || !can(caller, "project.publish", to)) {
         throw new ApiError("forbidden", "You need permission to publish in both spaces.");
       }
+      // Moving out lifts the restriction as surely as a link does, so it's the same people's to do (04).
+      if (from.restricted && !can(caller, "artifact.share_outside", resource)) {
+        throw new ApiError("forbidden", "Only managers of this space can move work out of it.");
+      }
     }
     const [updated] = await db
       .transaction(async (tx) => {

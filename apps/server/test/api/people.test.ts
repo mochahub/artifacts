@@ -354,6 +354,10 @@ describe("people, invites and tokens", () => {
     ).json()) as { url: string };
     const inviteUrl = `/api/invites/${inviteSecret(made.url)}`;
     const resetUrl = `/api/reset/${reset.url.split("/reset/")[1]}`;
+    const theirs = await orgToken(t, admin.cookie, { scopes: ["read", "publish"] });
+    const ours = await orgToken(t, await signIn(t, OWNER.email, OWNER.password));
+    const reads = async (bearer: string) => (await t.api("/api/projects", { bearer })).status;
+    expect(await reads(theirs.token)).toBe(200);
     expect((await t.api(inviteUrl)).status).toBe(200);
 
     // Losing admin takes the invite and the reset link back, so they can't hand the power over again.
@@ -365,5 +369,17 @@ describe("people, invites and tokens", () => {
     expect(demote.status).toBe(200);
     expect((await t.api(inviteUrl)).status).toBe(410);
     expect((await t.api(resetUrl)).status).toBe(410);
+    expect(await reads(theirs.token)).toBe(401);
+    expect(await reads(ours.token)).toBe(200);
+  });
+
+  test("an owner who becomes an admin keeps the organization tokens they made", async () => {
+    const second = await invited("steps-back@example.com", "admin");
+    const role = (to: string) =>
+      t.api(`/api/people/${second.id}`, { method: "PATCH", cookie: owner, json: { role: to } });
+    expect((await role("owner")).status).toBe(200);
+    const made = await orgToken(t, second.cookie);
+    expect((await role("admin")).status).toBe(200);
+    expect((await t.api("/api/projects", { bearer: made.token })).status).toBe(200);
   });
 });
