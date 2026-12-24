@@ -322,7 +322,7 @@ A second generated table covers every caller against an open and a restricted pr
 | Compare (`GET /api/artifacts/:id/compare`) | 30 per caller per minute, for diffs not yet made |
 | Event streams (`GET /api/events`) | 10 open per caller |
 
-Each map holds at most 50,000 keys; past that, expired keys go first and then the oldest tenth, so random addresses can't grow memory without bound or wipe every limit at once.
+Each map holds at most 50,000 keys; past that, expired keys go first and then the oldest tenth, so random addresses can't grow memory without bound or wipe every limit at once. Expired keys also go every 15 minutes whatever the size. Failed sign-ins are kept by a SHA-256 digest of the address, so each takes the same small room, and an address longer than 254 characters is refused before it is counted.
 
 With more than one replica, limits are per replica. That's acceptable for a self-hosted deployment.
 
