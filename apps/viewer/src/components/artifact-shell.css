@@ -143,6 +143,14 @@
   .bar-action .bar-word {
     display: none;
   }
+  /* Beside an action, the house alone says Home, so the title keeps its room: a whiteboard shows it nowhere else. */
+  .viewer-bar:has(.bar-action:not(:empty)) .trail-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 /* Kept when a page has no More to show, so the trail doesn't move as pages change. */
 .bar-more {

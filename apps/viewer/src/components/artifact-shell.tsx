@@ -95,7 +95,7 @@ export function ArtifactShell({
               <div class="trail-up">
                 <a href="/">
                   <House aria-hidden="true" />
-                  Home
+                  <span class="trail-word">Home</span>
                 </a>
                 {place && (
                   <>
