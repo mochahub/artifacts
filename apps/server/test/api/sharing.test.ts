@@ -450,7 +450,11 @@ describe("sharing", () => {
       sharedBy: "Zahin",
       artifact: { title: "Roadmap" },
     });
-    expect((await t.api(`/api/s/${secretOf(url)}/cover`, { redirect: "manual" })).status).toBe(302);
+    const cover = await t.api(`/api/s/${secretOf(url)}/cover`, { redirect: "manual" });
+    expect(cover.status).toBe(302);
+    expect(
+      new URL(cover.headers.get("location") ?? "").searchParams.get("response-content-disposition"),
+    ).toBe("attachment");
     const cookie = await guestOn(url);
     expect(cookie).toContain("art_guest=");
     expect(

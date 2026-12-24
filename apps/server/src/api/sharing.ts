@@ -601,7 +601,9 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
   routes.get("/api/s/:token/cover", { public: true }, async (c) => {
     const { artifact: row } = await liveLink(c);
     const hash = await ogHash(row.id, row.latestVersion);
-    if (hash) return c.redirect(await deps.bucket.presignGet(blobKey(hash)), 302);
+    // A publisher chose the type: opened by itself, it downloads. A link preview shows the picture all the same.
+    const asFile = { responseContentDisposition: "attachment" };
+    if (hash) return c.redirect(await deps.bucket.presignGet(blobKey(hash), asFile), 302);
     const [first] = await db
       .select({ renders: frames.renders })
       .from(frames)
@@ -610,7 +612,7 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
       .orderBy(asc(frames.y), asc(frames.x))
       .limit(1);
     if (!first) throw new ApiError("not_found", "Not found.");
-    return c.redirect(await deps.bucket.presignGet(blobKey(first.renders["2x"])), 302);
+    return c.redirect(await deps.bucket.presignGet(blobKey(first.renders["2x"]), asFile), 302);
   });
 
   routes.post("/api/s/:token/guest", { public: true }, async (c) => {
