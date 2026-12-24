@@ -10,9 +10,17 @@ article {
   font-size: 17px;
   line-height: 1.6;
 }
-header,
-section > :not(.wide):not(table):not(figure) {
+header {
   max-width: 70ch;
+}
+/* About 72 characters a line. Tables, figures and anything .wide use the whole width. */
+.lead,
+section > :not(.wide, .table-scroll, table, figure) {
+  max-width: 56ch;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.15em;
 }
 h1 {
   margin: 0;

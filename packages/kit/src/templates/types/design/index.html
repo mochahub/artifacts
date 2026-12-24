@@ -12,7 +12,7 @@
   <main>
     <h1 data-anchor="submission-flow">Request submission flow</h1>
     <div class="screens">
-      <figure data-anchor="request-draft">
+      <figure id="draft" data-anchor="request-draft">
         <div class="device">
           <a-phone>
             <div class="screen art-safe">
@@ -22,8 +22,10 @@
                 <dd>Export last month’s requests</dd>
                 <dt>Team</dt>
                 <dd>Support</dd>
+                <dt>What you need</dt>
+                <dd class="long">A spreadsheet of every request from May, with who handled it and how long the first reply took.</dd>
               </dl>
-              <a class="mock-action" href="#confirmation">Review sent state</a>
+              <a class="mock-action" href="#confirmation">Send request</a>
             </div>
           </a-phone>
         </div>
@@ -35,7 +37,12 @@
             <div class="screen art-safe">
               <h2>Request sent</h2>
               <p>Support will review your request and reply in the queue.</p>
-              <p class="receipt">Request 1042</p>
+              <div class="receipt">
+                <strong>Request 1042</strong>
+                <span>Export last month’s requests</span>
+                <span>Waiting for a first review</span>
+              </div>
+              <a class="mock-action quiet" href="#draft">Send another</a>
             </div>
           </a-phone>
         </div>

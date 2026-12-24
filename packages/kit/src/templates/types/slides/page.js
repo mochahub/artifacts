@@ -20,10 +20,11 @@ previous.addEventListener("click", () => move(-1));
 next.addEventListener("click", () => move(1));
 document.addEventListener("keydown", (event) => {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    event.preventDefault();
-    move(event.key === "ArrowLeft" ? -1 : 1);
-  }
+  // Presentation remotes send Page Up and Page Down.
+  const back = event.key === "ArrowLeft" || event.key === "PageUp";
+  if (!back && event.key !== "ArrowRight" && event.key !== "PageDown") return;
+  event.preventDefault();
+  move(back ? -1 : 1);
 });
 
 let start;

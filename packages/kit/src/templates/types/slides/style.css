@@ -3,14 +3,14 @@ body {
 }
 main {
   min-height: 100dvh;
-  padding: 12px 12px 76px;
+  padding: 12px 12px 20px;
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 12px;
 }
 .stage {
-  width: min(100%, max(224px, calc((100dvh - 156px) * 16 / 9)));
+  width: min(100%, max(224px, calc((100dvh - 92px) * 16 / 9)));
   aspect-ratio: 16 / 9;
   container-type: inline-size;
   touch-action: pan-y pinch-zoom;
@@ -21,6 +21,13 @@ main {
   padding: 7cqw;
   border: 1px solid var(--art-sep);
   background: var(--art-card);
+}
+/* Whatever layout a slide is given, only one shows. */
+.slide[hidden] {
+  display: none;
+}
+a {
+  color: inherit;
 }
 h1, h2 {
   margin: 0;
@@ -53,4 +60,21 @@ button[aria-disabled="true"] {
 }
 output {
   font-variant-numeric: tabular-nums;
+}
+/* A phone held upright: a taller slide, with type to read at arm's length. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .stage {
+    width: min(100%, calc((100dvh - 92px) * 4 / 5));
+    aspect-ratio: 4 / 5;
+  }
+  .slide {
+    padding: 8cqw;
+  }
+  h1, h2 {
+    font-size: 10.5cqw;
+  }
+  p {
+    margin-top: 5cqw;
+    font-size: 5.2cqw;
+  }
 }

@@ -1,6 +1,6 @@
 .board-cover {
   width: 352px;
-  padding: 24px 24px 80px;
+  padding: 24px;
   border: 1px solid var(--art-sep);
   background: var(--art-card);
   color: var(--art-tx);
@@ -11,6 +11,9 @@
 }
 .board-cover p {
   margin-block: 12px 16px;
+}
+.board-cover p code {
+  white-space: nowrap;
 }
 .board-cover pre {
   white-space: pre-wrap;

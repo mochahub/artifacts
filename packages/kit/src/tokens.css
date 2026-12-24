@@ -7,8 +7,11 @@
   --art-tx2: #5e6470;
   --art-sep: #e4e6ea;
   --art-radius: 14px;
+  --art-on-accent: #fff;
+  --art-scale: 1;
   --art-ui: -apple-system, "SF Pro Text", system-ui, sans-serif;
   --art-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+  --art-display: var(--art-ui);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +24,11 @@
 }
 * {
   box-sizing: border-box;
+}
+/* Or an iPhone enlarges some of the text when it is turned on its side. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body {
   margin: 0;
@@ -78,4 +86,7 @@ body {
   font-size: 13px;
   font-weight: 600;
   border-radius: 7px;
+}
+.art-seg > :is([aria-selected="true"], [aria-pressed="true"], [aria-current]) {
+  background: var(--art-card);
 }
