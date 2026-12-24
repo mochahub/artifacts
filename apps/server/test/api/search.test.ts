@@ -6,7 +6,7 @@ import { RateLimits } from "../../src/auth/rate-limit.ts";
 import { systemClock } from "../../src/clock.ts";
 import { artifacts, people } from "../../src/db/schema.ts";
 import type { Deps } from "../../src/deps.ts";
-import { beginSearch, OPEN_SEARCHES_MAX } from "../../src/library/search.ts";
+import { beginSearch, OPEN_SEARCHES_MAX, WAITING_SEARCHES_MAX } from "../../src/library/search.ts";
 import { claim, json, startTestServer, type TestServer } from "../helpers.ts";
 import { makeAccount, makePerson, published, sessionFor } from "../publish-helper.ts";
 
@@ -40,18 +40,32 @@ describe("search tokens", () => {
 });
 
 describe("open searches", () => {
-  test("one caller holds at most a few searches open; others and released slots are unaffected", () => {
+  test("one caller runs a few searches at once; more wait their turn, and past the line they're refused", async () => {
     const deps = { limits: new RateLimits(systemClock) } as unknown as Deps;
     const guest = (guestId: string) => ({ kind: "guest", guestId }) as unknown as Caller;
-    const held = Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(deps, guest("a")));
-    expect(() => beginSearch(deps, guest("a"))).toThrow(expect.objectContaining({ code: "rate_limited" }));
-    beginSearch(deps, guest("b"))();
+    const held = await Promise.all(
+      Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(deps, guest("a"))),
+    );
+    const through: number[] = [];
+    const line = Array.from({ length: WAITING_SEARCHES_MAX }, (_, i) =>
+      beginSearch(deps, guest("a")).then((release) => {
+        through.push(i);
+        return release;
+      }),
+    );
+    await expect(beginSearch(deps, guest("a"))).rejects.toMatchObject({ code: "rate_limited" });
+    // Someone else isn't held up.
+    (await beginSearch(deps, guest("b")))();
+    expect(through).toEqual([]);
     held[0]?.();
     // Releasing twice frees one slot only.
     held[0]?.();
-    const again = beginSearch(deps, guest("a"));
-    expect(() => beginSearch(deps, guest("a"))).toThrow(expect.objectContaining({ code: "rate_limited" }));
-    for (const release of [again, ...held.slice(1)]) release();
+    (await line[0])?.();
+    await line[1];
+    expect(through).toEqual([0, 1]);
+    for (const release of held.slice(1)) release();
+    for (const waiting of line.slice(1)) (await waiting)();
+    (await beginSearch(deps, guest("a")))();
   });
 });
 
@@ -158,12 +172,15 @@ describe("viewer search filters", () => {
 
   test("both search routes count against the caller's open searches", async () => {
     const me = { kind: "person", person: { id: ownerId } } as unknown as Caller;
-    const held = Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(t.server.deps, me));
+    const deps = t.server.deps;
+    const held = await Promise.all(Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(deps, me)));
+    const line = Array.from({ length: WAITING_SEARCHES_MAX }, () => beginSearch(deps, me));
     const routes = ["/api/search?q=brief", "/api/library/search?q=brief"];
     try {
       for (const route of routes) expect((await t.api(route, { bearer: token })).status).toBe(429);
     } finally {
       for (const release of held) release();
+      for (const waiting of line) (await waiting)();
     }
     for (const route of routes) expect((await t.api(route, { bearer: token })).status).toBe(200);
   });

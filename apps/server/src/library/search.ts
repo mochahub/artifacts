@@ -5,6 +5,7 @@ import { limiterKey } from "../auth/caller.ts";
 import { containing } from "../db/index.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
+import { Slots } from "../http/slots.ts";
 import { searchIds } from "./search-filters.ts";
 
 export const SEARCHES_PER_MINUTE = 60;
@@ -22,30 +23,24 @@ export type Hit = {
   score: number;
 };
 
-/** Searches one caller may have open at once, so nobody holds more than a small share of the pool. */
+/** Searches one caller runs at once; more wait their turn, and past the line they're refused. */
 export const OPEN_SEARCHES_MAX = 4;
-/** Per process, like the rate limit; one counter per server so test servers stay apart. */
-const openSearches = new WeakMap<object, Map<string, number>>();
+export const WAITING_SEARCHES_MAX = 8;
+/** One per server, so test servers stay apart. */
+const searchSlots = new WeakMap<object, Slots>();
 
-/** Counts a search against the per-minute and open limits; call the returned release when it ends. */
-export function beginSearch(deps: Deps, caller: Caller): () => void {
+/** Counts a search against the per-minute limit and waits for one of the caller's slots; release it at the end. */
+export async function beginSearch(deps: Deps, caller: Caller): Promise<() => void> {
   const key = `search:${limiterKey(caller) ?? "none"}`;
-  const open = openSearches.get(deps.limits) ?? new Map<string, number>();
-  openSearches.set(deps.limits, open);
-  if ((open.get(key) ?? 0) >= OPEN_SEARCHES_MAX)
+  deps.limits.hit(key, SEARCHES_PER_MINUTE, MINUTE_MS);
+  const slots = searchSlots.get(deps.limits) ?? new Slots(OPEN_SEARCHES_MAX, WAITING_SEARCHES_MAX);
+  searchSlots.set(deps.limits, slots);
+  const release = await slots.take(key);
+  if (!release)
     throw new ApiError("rate_limited", "Too many searches at once. Try again when one finishes.", {
       retryAfter: 1,
     });
-  deps.limits.hit(key, SEARCHES_PER_MINUTE, MINUTE_MS);
-  open.set(key, (open.get(key) ?? 0) + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const left = (open.get(key) ?? 1) - 1;
-    if (left > 0) open.set(key, left);
-    else open.delete(key);
-  };
+  return release;
 }
 
 /** Words of a query, letters and digits only, so nothing in it reaches the tsquery syntax. */

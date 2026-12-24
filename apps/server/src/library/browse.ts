@@ -71,7 +71,7 @@ export async function librarySearch(deps: Deps, orgId: string, caller: Caller, i
   const q = input.q.trim().slice(0, 200);
   const { limit, offset } = paging(input.limit, input.cursor);
   if (q.length < 2) throw new ApiError("invalid", "Search for at least 2 characters.");
-  const release = beginSearch(deps, caller);
+  const release = await beginSearch(deps, caller);
   try {
     const projectIds = await scopedProjects(deps, orgId, input);
     const list = ofType(await visibleTo(deps, orgId, caller, { projectIds }), input.type).filter(

@@ -317,8 +317,8 @@ A second generated table covers every caller against an open and a restricted pr
 | `POST /api/oauth/register` | 20 per IP per hour |
 | `POST /api/recover` | 5 per IP per hour |
 | `POST /api/setup` | 20 per IP per hour, while in setup mode |
-| Search (`GET /api/search`, library search) | 60 per caller per minute, and 4 open at once per caller |
-| Publish commits (`POST /api/publish/commit`) | 4 open at once per caller |
+| Search (`GET /api/search`, library search) | 60 per caller per minute. 4 run at once per caller and up to 8 more wait their turn; past that they're refused |
+| Publish commits (`POST /api/publish/commit`) | 4 run at once per caller and up to 32 more wait their turn; past that they're refused |
 | People search (`GET /api/people/search`) | 60 per person per minute |
 | Compare (`GET /api/artifacts/:id/compare`) | 30 per caller per minute, for diffs not yet made |
 | Event streams (`GET /api/events`) | 10 open per caller |

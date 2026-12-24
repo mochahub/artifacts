@@ -95,7 +95,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     }
     const empty: SearchResults = { artifacts: [], pages: [], comments: [], content: [] };
     if (q.length < 2 && !Object.keys(filters).length) return c.json(empty);
-    const release = beginSearch(deps, c.var.caller);
+    const release = await beginSearch(deps, c.var.caller);
     try {
       const list = (await visible(deps, c)).filter(({ row }) => !row.archivedAt);
       const known = new Map(list.map((entry) => [entry.row.id, entry]));
