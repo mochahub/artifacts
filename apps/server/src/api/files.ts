@@ -80,7 +80,12 @@ export function fileRoutes(routes: Routes, deps: Deps) {
         });
       }
     }
-    return c.redirect(await bucket.presignGet(blobKey(hash)), 302);
+    // A publisher chose the type, and this link is on the viewer's domain: opened, it downloads, never runs.
+    // Pictures and media in a page show all the same.
+    return c.redirect(
+      await bucket.presignGet(blobKey(hash), { responseContentDisposition: "attachment" }),
+      302,
+    );
   });
 
   routes.put(
