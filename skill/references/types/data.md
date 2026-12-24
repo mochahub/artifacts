@@ -66,8 +66,8 @@ gap where a missing value would otherwise imply continuity.
 
 ## Show what drives the result
 
-Highlight the bar, line or point that supports the claim. Keep comparison
-series subdued but legible and use direct labels, patterns or line styles
+Highlight the bar, line or point that supports the claim (`"claim": true` in the
+starter's snapshot). Keep comparison series subdued but legible and use direct labels, patterns or line styles
 so the distinction survives without colour. Simplify gridlines, preserve
 the reading order and add only annotations that explain a change or boundary.
 

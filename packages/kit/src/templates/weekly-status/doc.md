@@ -14,8 +14,7 @@ Two sentences: where things stand, and whether anyone needs to act.
 
 ## Blocked
 
-> [!WARNING]
-> What's stuck, who can unstick it, and by when.
+**What's stuck, who can unstick it, and by when.**
 
 ## Next week
 :::steps

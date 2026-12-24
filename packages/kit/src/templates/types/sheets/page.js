@@ -5,21 +5,28 @@ const columnRow = document.querySelector("#columns");
 const rows = document.querySelector("#rows");
 const status = document.querySelector("#status");
 const retry = document.querySelector("#retry");
+const startingCells = JSON.parse(document.querySelector("#starting-cells")?.textContent ?? "{}");
+const wide = new Set(["Subject", "Notes"]);
 const grid = [];
 const pending = new Map();
 let saving = false;
 let preview = false;
+let loaded = false;
 
 function header(row, label, scope) {
   const cell = document.createElement("th");
   cell.textContent = label;
   cell.scope = scope;
   row.append(cell);
+  return cell;
 }
 
-for (const name of columns) header(columnRow, name, "col");
+for (const [column, name] of columns.entries()) {
+  header(columnRow, name, "col").classList.toggle("numeric", column === 0);
+}
 
-for (let row = 0; row < 20; row++) {
+function addRow() {
+  const row = grid.length;
   const tr = rows.insertRow();
   header(tr, String(row + 1), "row");
   grid.push(columns.map((name, column) => {
@@ -34,6 +41,7 @@ for (let row = 0; row < 20; row++) {
       input.inputMode = "numeric";
       input.className = "numeric";
     }
+    if (wide.has(name)) input.className = "wide";
     input.addEventListener("keydown", (event) => navigate(event, row, column));
     input.addEventListener("change", () => {
       if (preview) return;
@@ -44,6 +52,13 @@ for (let row = 0; row < 20; row++) {
     return { input, key };
   }));
 }
+
+/** At least 20 rows, and enough for every cell there is. */
+function fitRows(cells) {
+  const last = Math.max(20, ...Object.keys(cells).map((key) => Number(key.slice(1)) || 0));
+  while (grid.length < last) addRow();
+}
+fitRows(startingCells);
 
 function navigate(event, row, column) {
   if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -60,7 +75,7 @@ function navigate(event, row, column) {
 }
 
 function readCells(value) {
-  if (value == null) return {};
+  if (value == null) return startingCells;
   if (value.schema !== 1 || !value.cells || typeof value.cells !== "object") {
     throw new Error("Unsupported sheet data");
   }
@@ -92,24 +107,32 @@ async function save() {
   }
 }
 
-retry.addEventListener("click", () => void save());
+retry.addEventListener("click", () => void (loaded ? save() : load()));
 
 async function load() {
   if (window === window.parent && !globalThis.__ARTIFACTS_FIXTURES__) {
     status.textContent = "Open this sheet in the viewer to edit it.";
     return;
   }
+  status.textContent = "Loading sheet…";
+  retry.hidden = true;
   try {
     const [entry, viewer] = await Promise.all([data.shared.get("intake-sheet"), data.whoami()]);
     const cells = readCells(entry?.value);
+    fitRows(cells);
     preview = viewer.kind === "preview";
     for (const { input, key } of grid.flat()) {
       input.value = cells[key] ?? "";
       input.readOnly = !viewer.canWrite && !preview;
     }
     status.textContent = preview ? "Preview edits are temporary." : viewer.canWrite ? "Ready to edit" : "View only";
+    if (!viewer.canWrite && !preview) {
+      document.querySelector("#instructions").textContent = "You can read this sheet, but not change it.";
+    }
+    loaded = true;
   } catch {
     status.textContent = "Couldn’t load the sheet.";
+    retry.hidden = false;
   }
 }
 

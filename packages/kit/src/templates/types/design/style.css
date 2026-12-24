@@ -13,8 +13,12 @@ h1 {
   grid-template-columns: repeat(2, minmax(0, 393px));
   gap: 28px;
 }
+a {
+  color: inherit;
+}
 figure {
   margin: 0;
+  scroll-margin-top: 16px;
 }
 .device {
   container-type: inline-size;
@@ -27,38 +31,65 @@ figcaption {
   margin-top: 10px;
   font-weight: 600;
 }
+/* The product's own look. Give it the product's type and colours, not the kit's. */
 .screen {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   padding-inline: 24px;
   background: #f3f4f0;
   color: #19221d;
+  font-family: "Avenir Next", Avenir, "Gill Sans", "Segoe UI", system-ui, sans-serif;
 }
 h2 {
-  margin: 36px 0 18px;
-  font-size: 30px;
+  margin: 28px 0 24px;
+  font-size: 32px;
+  line-height: 1.15;
+}
+dl, .screen p {
+  margin: 0;
 }
 dt {
+  font-size: 15px;
   font-weight: 600;
 }
 dd {
-  margin: 6px 0 18px;
+  margin: 6px 0 20px;
   border: 1px solid #c8d1c8;
+  border-radius: 6px;
   background: #fff;
-  padding: 12px;
+  padding: 13px 12px;
+}
+dd.long {
+  min-height: 132px;
 }
 .mock-action {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 50px;
-  padding-inline: 14px;
+  justify-content: center;
+  min-height: 52px;
+  margin: auto 0 16px;
+  border: 1px solid #264838;
   border-radius: 6px;
   background: #264838;
   color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mock-action.quiet {
+  background: none;
+  color: #264838;
 }
 .receipt {
-  border-top: 1px solid #c8d1c8;
-  padding-top: 12px;
+  display: grid;
+  gap: 4px;
+  margin-top: 28px;
+  border-block: 1px solid #c8d1c8;
+  padding-block: 16px;
   font-variant-numeric: tabular-nums;
+}
+.receipt strong {
+  font-size: 20px;
 }
 @media (max-width: 640px) {
   .screens {

@@ -29,7 +29,7 @@
   - One per type, in `skill/references/types/<type>.md`. Agents read the type's guide before they start.
   - The MCP server serves them as `artifacts://types/<type>`. `artifacts init --type <type>` copies a starter from `packages/kit/src/templates/types/<type>/`.
   - The guides are opinionated: one look per type, with real rules. They build on the Apache-2.0 skills in github.com/anthropics/skills, with attribution in `skill/references/types/NOTICE.md`. Our forbidden patterns (06, "Design rules") always win.
-- **Sheets (beta):** a starter page with an editable grid saved through `@artifacts/kit/data` (`data.shared`). No formula engine.
+- **Sheets (beta):** a starter page with an editable grid saved through `@artifacts/kit/data` (`data.shared`). No formula engine. Its first rows are in the page (`#starting-cells`), shown until someone saves; the first save writes them with the change.
 - **Data:** a starter with stat tiles and charts that follow the dataviz rules. Numbers come from the agent's run, never from a live source with secrets.
 
 ## Publishing plain HTML with no CLI

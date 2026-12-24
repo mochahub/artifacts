@@ -25,22 +25,14 @@ on key content. Keep the frame id stable too.
 
 ## Name the visual language first
 
-Start with the board's question and the work people need to do there.
-Give the visual movement a short name and write a few sentences in your
-working notes about its forms, space, colour, scale and rhythm. Use these
-choices to guide placement before writing the first batch of operations.
+Decide what closeness, repeated form and scale mean before placing anything, and
+take a cue from the subject when it helps people read the board. A map of release
+dependencies could use straight connector runs with broad gaps between phases. A
+comparison of interview themes could use compact groups of equal notes with
+generous lanes between them.
 
-For a board that maps release dependencies, a movement called "Route map"
-could use straight connector runs, repeated junctions and broad gaps
-between phases. A board for comparing interview themes could use
-"Evidence clusters", with compact groups of equal notes and generous
-lanes between them. Borrow a visual cue from the subject when it helps
-people read the board. Keep the question and action explicit.
-
-Set a quiet base, one frame hierarchy and a small set of visual marks.
-Decide what closeness, repeated form and scale mean. Use the same shape
-for the same kind of thing, and pair colour with a word or shape where
-it carries meaning. Leave the attribution colours to the viewer.
+Use the same shape for the same kind of thing, and pair colour with a word or
+shape where it carries meaning. Leave the attribution colours to the viewer.
 
 ## Compose the canvas at two scales
 
@@ -118,6 +110,5 @@ opens in a new tab. Keep the files out of the bundle.
 ## Pre-publish checklist
 
 - Read the latest draft, check that groups and arrows make sense at both widths, and confirm the checkpoint before marking feedback fixed.
-- Check stable comment anchors and file links.
-- Check the page at 393 px and desktop width, then run `artifacts lint` and
+- For an HTML cover only: check it at 393 px and desktop width, then run `artifacts lint` and
   `artifacts render`.

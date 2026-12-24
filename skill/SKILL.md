@@ -46,7 +46,7 @@ Publishing to your org's hosted library, a new artifact or a new version, is a n
 
 - Publish whenever the work is meant to be read or reviewed by someone, including plans, research reports, mocks, comparisons and prototypes. Do it when the work is ready, without being asked and without asking. Run the gate in section 8 first.
 - Hand over the artifact link. Never hand over a local link, a tunnel, a screenshot folder or an HTML preview instead, unless the user explicitly asks for local.
-- Build artifacts as **free-form responsive HTML web pages** (`"kind": "prototype"`, `"src": "index.html"`, `"device": "none"`), using `artifacts init --type <type> --slug <slug>` (except `whiteboard`, which is a native board). Free-form pages render full-bleed across the desktop window and adapt to 393 px phones, support pinned DOM comments via `data-anchor`, and can use the full desktop width for tables, before/after comparisons, side-by-side screenshots, charts and interactive controls. Test interactive code in the sandboxed iframe with `artifacts dev`: see "The sandbox" in `references/micro-apps.md`.
+- Build artifacts as **free-form responsive HTML web pages** (`"kind": "prototype"`, `"src": "index.html"`, `"device": "none"`), started with `artifacts init --type <type> --slug <slug>`. They fill the desktop window, adapt to a 393 px phone and take comments pinned to a `data-anchor`. Test interactive code in the sandboxed iframe with `artifacts dev`: see "The sandbox" in `references/micro-apps.md`.
 - **Do not replace a `--type` starter's `index.html` (`"kind": "prototype"`) with a Markdown `"kind": "article"` page.** Markdown `article` is rendered in a narrow reading column and is only for wiki pages (section 13) or quick plain-text notes without wide tables, screenshot comparisons or custom layouts.
 - Don't publish throwaway output.
 
@@ -55,7 +55,7 @@ Some things reach outside the org or destroy data, so they still need an explici
 ## 4. Structure
 
 - `artifacts init --type <type> --slug <slug>` makes a working folder in `.artifacts/work/<slug>/`, which git ignores, because the server keeps what you publish. Commands find it from the repo root while it's the only one. With several, name it (`artifacts lint <slug>`, and the same for `render`, `dev`, `publish` and `pack`), or run commands such as `reply` in its folder. Use `--in-repo` only when the source should be committed.
-- One artifact per deliverable. Default to a free-form HTML page (`"kind": "prototype"`, `"device": "none"`) started from `--type <type>` for docs, audits, case studies, reports, slides, sheets, designs and data views. Use `"kind": "canvas"` only when you specifically want a multi-frame zoomable board, and `"kind": "article"` only for wiki pages or simple plain-text notes.
+- One artifact per deliverable. Audits, case studies and reports are `docs`. Use `"kind": "canvas"` only when you specifically want a multi-frame zoomable board.
 - **An artifact owns its navigation.** The viewer's bar (Home, the space, the title, More) sits above the page and never over it, and it lists no pages when they are all free-form. Prefer one page. When the work needs several, link them from the pages themselves with ordinary links (`<a href="process.html">`), designed as part of each page, so every page is reachable from the first and leads back to it. Downloads and outside links are ordinary links too, placed beside what they belong to. Never tell a reader to open a menu, and never add a Markdown page only to hold links or downloads. See "Links" in `references/micro-apps.md`.
 - Don't add a separate prose page to explain a design. Put any notes beside the frames they explain, and keep them short.
 - Write a `summary` in `artifact.json`, up to 280 characters: what this holds and why it mattered, including what was decided or rejected. A later agent reads this instead of the artifact, so it matters most for image-only work such as art style studies, where there's little other text. Add up to 8 `tags`.
@@ -65,11 +65,10 @@ Some things reach outside the org or destroy data, so they still need an explici
 ### Choose a type
 
 Choose `docs`, `slides`, `sheets`, `design`, `data` or `whiteboard` and read
-`references/types/<type>.md` before starting. MCP callers can read
-`artifacts://types/<type>`. Start with `artifacts init --type <type> --slug <slug>`
-and keep the free-form HTML `"kind": "prototype"` starter it creates (or use
-`artifacts board create` for a native `whiteboard`). Pass `type` when publishing
-through MCP.
+`references/types/<type>.md` before starting (MCP: `artifacts://types/<type>`). A
+`whiteboard` is a native board: use `artifacts board create`, because its starter is
+only a page that says how. Pass `type` when publishing through MCP. The words and
+numbers in a starter are examples, so replace every one.
 
 Keep big files in Nextcloud or another file-sharing service and link to them from the page: a link to another site opens in a new tab.
 
@@ -82,7 +81,7 @@ when set). Supply only known fields, with both IDs required for `t3`.
 
 `artifacts init` copies device frames, components, icons and theme tokens into `vendor/artifacts-kit/`. See `references/kit.md`.
 
-`artifacts init --type <type> --slug <slug>` is the default starting point for free-form HTML artifacts (`docs`, `slides`, `sheets`, `design`, `data`). For a `whiteboard` use `artifacts board create`: its starter is only a page that says how. Legacy `artifacts init --template <name>` starters (`design-review`, `presentation`, `case-study`, `prd`, `rfc`, `research-report`, `weekly-status`, in `references/templates/`) still exist for older multi-frame/Markdown workflows, but prefer `--type` free-form HTML pages unless you explicitly want one of those legacy templates. `references/theme.md` covers colours and fonts, and `references/brand.md` fitting Artifacts to a company's brand.
+The older `artifacts init --template <name>` starters are canvases and Markdown articles. Use one only when you specifically want it. `references/theme.md` covers colours and fonts, and `references/brand.md` fitting Artifacts to a company's brand.
 
 For product demos, feature cards and cursor walkthroughs, use Stageshow if it's installed, and read `references/stageshow.md` to publish what it makes. If it isn't installed, build with the kit and don't ask for it.
 

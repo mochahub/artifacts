@@ -29,5 +29,4 @@ What was true before, in terms the reader would use. One specific detail is wort
 :::
 ## What to take from it
 
-> [!TIP]
-> One lesson someone could use on their own work tomorrow.
+**One lesson someone could use on their own work tomorrow.**

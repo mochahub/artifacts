@@ -32,7 +32,7 @@
   margin-top: auto;
   display: flex;
   justify-content: space-between;
-  font: 500 19px var(--art-ui);
+  font: 500 24px var(--art-ui);
   color: var(--art-tx2);
 }
 .slide.accent {
@@ -70,10 +70,10 @@
 }
 .bars div {
   flex: 1;
-  background: var(--art-card);
-  color: var(--art-tx);
+  background: var(--art-tx2);
+  color: var(--art-bg);
   padding: 12px 14px;
-  font: 600 20px var(--art-ui);
+  font: 600 26px var(--art-ui);
 }
 .bars div.now {
   background: var(--art-accent);

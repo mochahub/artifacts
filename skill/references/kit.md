@@ -12,7 +12,7 @@
 </a-phone>
 ```
 
-**Tokens** (`tokens.css`): set `theme` in `artifact.json` (`references/theme.md`), and use `var(--art-accent)` and the other tokens in your own CSS, so a brand reaches your work.
+**Tokens** (`tokens.css`): use `var(--art-accent)` and the others in `references/theme.md` in your own CSS. On a canvas, `theme` in `artifact.json` and the org's brand set them. A free-form page gets the defaults, so set your own values in its `style.css`.
 
 **Notes:** annotate a design on the board, not in an article. Put a short note in its own frame beside the screen it's about:
 
@@ -22,15 +22,15 @@
 </section>
 ```
 
-**Primitives:** `.art-safe` keeps content clear of the status bar and home indicator. Also `.art-list`, `.art-row`, `.art-btn`, `.art-title`, `.art-seg`.
+**Primitives:** `.art-safe` keeps content clear of the status bar and home indicator. Also `.art-list`, `.art-row`, `.art-btn`, `.art-title`, and `.art-seg` (`aria-selected="true"` on the chosen part).
 
 **Components** (`components.css`): `.art-nav` with `.art-iconbtn` and `.art-grow`, `.art-tabbar` (`aria-current` on the active tab), `.art-sheet`, `.art-toggle` (`role="switch"`, `aria-checked`), and `.art-stats`.
 
 **Icons** (`icons.js`): `<a-icon name="search" size="24"></a-icon>`. Names: search, arrow-left, chevron-right, check, house, settings, bell, user, plus, x, heart, star, share, camera, image, message-circle, calendar, bookmark, menu, ellipsis, pencil, play, download, sliders-horizontal, map-pin. They take the text colour.
 
-**Templates:** `artifacts init --template <name>` copies an editable starter: `design-review`, `presentation`, `case-study`, `prd`, `rfc`, `research-report` or `weekly-status`. Each has a guide in `references/templates/`. They're starting points, so skip them whenever your own design serves better.
+**Templates:** older starters, for canvases and Markdown articles. `artifacts init --template <name>` copies one: `design-review`, `presentation`, `case-study`, `prd`, `rfc`, `research-report` or `weekly-status`, each with a guide in `references/templates/`. Start from `--type` unless you want one of these.
 
-**Article components** work from Markdown. Leave a blank line between a table and the closing `:::`, or the fence reads as a table row:
+**Article components** work from Markdown. A plain table is cut at the edge of a phone and scrolls sideways; inside `:::compare` it wraps to fit:
 
 ```markdown
 :::stats
@@ -42,7 +42,6 @@
 | Option one    | Option two    |
 | ------------- | ------------- |
 | Where it wins | Where it wins |
-
 :::
 
 :::steps
