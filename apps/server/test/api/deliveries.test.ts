@@ -547,6 +547,33 @@ describe("T3 deliveries", () => {
     expect((await state(id)).last?.status).toBe("failed");
   });
 
+  test("a title or a name stays on its own line of the message", async () => {
+    const id = await artifact("one-line-title");
+    const machine = await register("one-line");
+    await api(id, "home", "PUT", { environmentId: "one-line", threadId: "thread/one" });
+    await t.server.db
+      .update(artifacts)
+      .set({ title: "Plan\n\nSecond\u2028line\u0007 👩‍👩‍👧 " })
+      .where(eq(artifacts.id, id));
+    const [before] = await t.server.db.select().from(people).where(eq(people.id, owner.person.id));
+    await t.server.db.update(people).set({ name: "Sam\r\nand more" }).where(eq(people.id, owner.person.id));
+    try {
+      await comment(id);
+      await api(id, "deliveries/send", "POST");
+      await dispatch(t.server.deps);
+      const [job] = await poll(machine);
+      expect(job?.message).toContain('from Sam and more on "Plan Second line 👩‍👩‍👧" (');
+      expect(job?.message).not.toMatch(/[\n\r\u2028]/);
+      expect(job?.artifact.title).toBe("Plan Second line 👩‍👩‍👧");
+      await result(machine, job?.id as string, { outcome: "failed", error: "Done", retry: false });
+    } finally {
+      await t.server.db
+        .update(people)
+        .set({ name: before?.name as string })
+        .where(eq(people.id, owner.person.id));
+    }
+  });
+
   test("long polls until there is work, or the requested wait elapses", async () => {
     const machine = await register("long-poll");
     const started = performance.now();
