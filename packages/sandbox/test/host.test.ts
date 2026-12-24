@@ -17,6 +17,7 @@ const LIMITS = {
   dataValueBytes: 65_536,
   backendResponseBytes: 1024,
 };
+const CHILD_LIMITS = { timeoutMs: 5000, memoryMb: 64, dataOpBytes: 65_536, logLines: 10, logBytes: 1000 };
 const CALLER = { id: "p1", name: "Sam", kind: "member", canComment: true, isPublisher: false };
 
 describe("runBackend", () => {
@@ -61,6 +62,27 @@ describe("runBackend", () => {
     expect(big.response.status).toBe(502);
     expect(await big.response.json()).toEqual({ error: "The response is too big." });
   });
+
+  test("a data call the app can't read fails that call, and the process running the app carries on", async () => {
+    // Its own process: the test runner would hide an exit.
+    const script = `
+      import { localSandbox, runBackend } from ${JSON.stringify(join(import.meta.dir, "../src/host.js"))};
+      const sandbox = localSandbox();
+      const code = 'export default { async fetch(r, env) { JSON.stringify = () => "{"; await env.DATA.get("x"); return new Response("ok"); } };';
+      const { response } = await runBackend({
+        run: sandbox.run, hash: "0badda7a", code: () => code, limits: ${JSON.stringify({ ...LIMITS, backendTimeoutMs: 1000 })},
+        caller: ${JSON.stringify(CALLER)},
+        request: { method: "GET", path: "x", search: "", contentType: null, body: "" },
+        onData: async () => ({ value: null }),
+      });
+      console.log(response.status);
+      await Bun.sleep(100);
+      console.log("alive");
+      sandbox.kill();`;
+    const app = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const [out, exitCode] = await Promise.all([new Response(app.stdout).text(), app.exited]);
+    expect({ out: out.trim().split("\n"), exitCode }).toEqual({ out: ["500", "alive"], exitCode: 0 });
+  }, 10_000);
 });
 
 describe("startChild", () => {
@@ -77,6 +99,45 @@ describe("startChild", () => {
     child.kill();
     expect(existsSync(join(dir, "mark"))).toBe(false);
   });
+
+  test("a child that dies while it's starting leaves nobody waiting: its requests answer as not started", async () => {
+    const child = startChild();
+    child.kill();
+    await child.up;
+    const ran = await child.run({
+      id: 1,
+      hash: "00000000",
+      code: () => "export default { fetch() { return new Response('hi'); } };",
+      limits: CHILD_LIMITS,
+      request: { method: "GET", url: "https://backend.invalid/api/", headers: {}, body: "" },
+      onData: async () => ({ value: null }),
+    });
+    expect(ran).toEqual({ crashed: true, notStarted: true, logs: [] });
+  });
+
+  test("a child that ends while the app is answering its data call takes only its own requests with it", async () => {
+    // Its own process: the test runner would hide an exit.
+    const script = `
+      import { startChild } from ${JSON.stringify(join(import.meta.dir, "../src/host.js"))};
+      const child = startChild();
+      await child.up;
+      let asked;
+      const called = new Promise((done) => (asked = done));
+      const ran = child.run({
+        id: 1, hash: "0badda7b", limits: ${JSON.stringify(CHILD_LIMITS)},
+        code: () => 'export default { async fetch(r, env) { await env.DATA.get("x"); return new Response("ok"); } };',
+        request: { method: "GET", url: "https://backend.invalid/api/x", headers: {}, body: "" },
+        onData: async () => { asked(); await Bun.sleep(200); return { value: null }; },
+      });
+      await called;
+      child.kill();
+      console.log((await ran).crashed, child.alive());
+      await Bun.sleep(400);
+      console.log("alive");`;
+    const app = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const [out, exitCode] = await Promise.all([new Response(app.stdout).text(), app.exited]);
+    expect({ out: out.trim().split("\n"), exitCode }).toEqual({ out: ["true false", "alive"], exitCode: 0 });
+  }, 10_000);
 });
 
 describe("localData", () => {

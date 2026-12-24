@@ -1,7 +1,15 @@
 import { type Permission, type Role, type TokenScope, UNNAMED_AGENT } from "@artifacts/schema";
 import type { OrgRow } from "../db/index.ts";
 
-export type CallerPerson = { id: string; name: string; email: string; role: Role; pictureUrl?: string };
+export type CallerPerson = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  pictureUrl?: string;
+  /** Joined through a token's invite, not yet confirmed by an admin (04). */
+  viaToken?: boolean;
+};
 
 /** A guest's standing on one share link. `active` is false once the link is revoked or expired (04). */
 export type GuestLink = {

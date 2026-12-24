@@ -1,8 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Artifact, DAY_MS, PublishPrepared, PublishResult, VersionRow } from "@artifacts/schema";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { claim, code as error, OWNER, signIn, startTestServer, type TestServer } from "../helpers.ts";
-import { file, hash, makePerson, publish, published } from "../publish-helper.ts";
+import { lockArtifact } from "../../src/db/locks.ts";
+import { artifactAccess } from "../../src/db/schema.ts";
+import {
+  claim,
+  code as error,
+  OWNER,
+  orgToken,
+  signIn,
+  startTestServer,
+  type TestServer,
+} from "../helpers.ts";
+import { file, hash, makeAccount, makePerson, publish, published } from "../publish-helper.ts";
 
 describe("publishing", () => {
   let t: TestServer;
@@ -286,6 +297,101 @@ describe("publishing", () => {
       .array(VersionRow)
       .parse(await (await t.api(`/api/artifacts/${id}/versions`, { bearer: owner.token })).json());
     expect(list[0]).toMatchObject({ publishedBy: OWNER.name, agent: null });
+  });
+
+  describe("commit checks the right to publish again, under the artifact's lock", () => {
+    let cookie: string;
+    let writer: Awaited<ReturnType<typeof makeAccount>>;
+    const vault = "held-vault";
+    /** A ticket for an existing artifact, prepared now and committed later. */
+    const held = async (slug: string, auth: { bearer?: string; cookie?: string }) => {
+      const prepared = await t.api("/api/publish/prepare", {
+        method: "POST",
+        ...auth,
+        json: { project: "camerabuddy", slug, title: "Held", files: [] },
+      });
+      expect(prepared.status).toBe(200);
+      const { uploadId } = PublishPrepared.parse(await prepared.json());
+      return () =>
+        t.api("/api/publish/commit", {
+          method: "POST",
+          ...auth,
+          json: { uploadId, files: {}, pages: [], frames: [], blocks: [] },
+        });
+    };
+    const latest = async (id: string) =>
+      Artifact.parse(await (await t.api(`/api/artifacts/${id}`, { cookie })).json()).latestVersion;
+    const grant = async (id: string) => {
+      const added = await t.api(`/api/artifacts/${id}/access`, {
+        method: "POST",
+        cookie,
+        json: { email: writer.email, permission: "publish" },
+      });
+      expect(added.status).toBe(200);
+    };
+    const move = async (id: string) => {
+      const moved = await t.api(`/api/artifacts/${id}`, {
+        method: "PATCH",
+        cookie,
+        json: { project: vault },
+      });
+      expect(moved.status).toBe(200);
+    };
+
+    beforeAll(async () => {
+      cookie = await signIn(t, OWNER.email, OWNER.password);
+      writer = await makeAccount(t, owner.orgId, "member");
+      await published(t, owner.token, { project: vault, slug: "first" });
+      const restricted = await t.api(`/api/projects/${vault}/access`, {
+        method: "PATCH",
+        cookie,
+        json: { restricted: true },
+      });
+      expect(restricted.status).toBe(200);
+    });
+
+    test("an ordinary republish still commits", async () => {
+      const { id } = await published(t, owner.token, { slug: "held-ok" });
+      await grant(id);
+      expect((await (await held("held-ok", { cookie: writer.cookie }))()).status).toBe(200);
+      expect(await latest(id)).toBe(2);
+    });
+
+    test("a ticket for an artifact that moved since is refused, and writes nothing", async () => {
+      const { id } = await published(t, owner.token, { slug: "held-moved" });
+      await grant(id);
+      const commit = await held("held-moved", { cookie: writer.cookie });
+      await t.api(`/api/artifacts/${id}/access/${writer.id}`, { method: "DELETE", cookie });
+      await move(id);
+      expect(await error(await commit())).toBe("conflict");
+      expect(await latest(id)).toBe(1);
+    });
+
+    test("an organization token's ticket is refused once its artifact leaves the spaces it reaches", async () => {
+      const ci = (await orgToken(t, cookie, { scopes: ["read", "publish", "org"] })).token;
+      const { id } = await published(t, ci, { slug: "held-by-ci" });
+      const commit = await held("held-by-ci", { bearer: ci });
+      await move(id);
+      expect(await error(await commit())).toBe("conflict");
+      expect(await latest(id)).toBe(1);
+    });
+
+    test("a grant removed while the commit waits for the lock is honoured", async () => {
+      const { id } = await published(t, owner.token, { slug: "held-race" });
+      await grant(id);
+      const commit = await held("held-race", { cookie: writer.cookie });
+      let committing: Promise<Response> | undefined;
+      await t.server.db.transaction(async (tx) => {
+        await lockArtifact(tx, id, "content");
+        committing = commit();
+        const waiting = sql`select 1 from pg_locks where locktype = 'advisory' and not granted
+          and database = (select oid from pg_database where datname = current_database())`;
+        while ((await tx.execute(waiting)).length < 1) await Bun.sleep(20);
+        await tx.delete(artifactAccess).where(eq(artifactAccess.artifactId, id));
+      });
+      expect(await error(await (committing as Promise<Response>))).toBe("forbidden");
+      expect(await latest(id)).toBe(1);
+    });
   });
 
   test("commit takes no more files than prepare does", async () => {

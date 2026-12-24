@@ -76,7 +76,7 @@ const BLOB_SRC = /^artifacts:blob\/[\w-]{1,128}$/;
 
 /**
  * The article allowlist (05). The CLI uses it to build articles and the server re-applies it at
- * commit, because the CLI can't be trusted. No script, style, iframe, foreignObject or event
+ * commit, because the CLI can't be trusted. No script, style, iframe, foreignObject, MathML or event
  * attributes; images only as `artifacts:blob/<hash>`, which the viewer maps to the render route.
  */
 export const ARTICLE_SCHEMA: Options = {
@@ -85,7 +85,8 @@ export const ARTICLE_SCHEMA: Options = {
   clobber: ["name"],
   clobberPrefix: "",
   tagNames: [...(defaultSchema.tagNames ?? []), "figure", "figcaption", "mark", ...SVG_TAGS],
-  strip: ["script", "style", "foreignObject"],
+  // MathML goes whole: unwrapped, its children (a title) would be written where HTML reads them differently.
+  strip: ["script", "style", "foreignObject", "math"],
   protocols: { href: ["http", "https", "mailto"], src: ["artifacts"], cite: ["http", "https"] },
   attributes: {
     ...defaultSchema.attributes,

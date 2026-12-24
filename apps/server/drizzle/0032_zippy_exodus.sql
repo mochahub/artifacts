@@ -1,0 +1,1 @@
+ALTER TABLE "people" ADD COLUMN IF NOT EXISTS "via_token" boolean DEFAULT false NOT NULL;

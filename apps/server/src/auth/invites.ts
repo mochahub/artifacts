@@ -1,5 +1,5 @@
 import { DAY_MS, INVITE_DAYS } from "@artifacts/schema";
-import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/index.ts";
 import {
   activity,
@@ -99,13 +99,24 @@ export async function acceptInvite(
   values: { name: string; passwordHash: string | null; now: Date },
 ) {
   const { name, passwordHash, now } = values;
-  // Single use, even if the link is opened twice at once.
+  // Single use, even if the link is opened twice at once. The row decides: an invite revoked, expired or
+  // given a new link since it was opened can't be accepted, and a revocation can't undo an accept.
   const taken = await tx
     .update(invites)
     .set({ acceptedAt: now })
-    .where(and(eq(invites.id, invite.id), isNull(invites.acceptedAt)))
+    .where(
+      and(
+        eq(invites.id, invite.id),
+        eq(invites.tokenHash, invite.tokenHash),
+        isNull(invites.acceptedAt),
+        isNull(invites.revokedAt),
+        gt(invites.expiresAt, now),
+      ),
+    )
     .returning({ id: invites.id });
-  if (taken.length === 0) throw new ApiError("gone", "This invite was already used.");
+  if (taken.length === 0) {
+    throw new ApiError("gone", "This invite has expired or was already used. Ask for a new one.");
+  }
   if (await findPersonByEmail(tx, invite.orgId, invite.email))
     throw new ApiError("conflict", "That email already has an account. Sign in instead.");
   const [row] = await tx
@@ -116,6 +127,7 @@ export async function acceptInvite(
       email: invite.email,
       name,
       role: invite.role,
+      viaToken: invite.kind === "org" && invite.viaToken,
     })
     .returning();
   if (!row) throw new Error("no person row");

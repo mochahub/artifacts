@@ -117,10 +117,13 @@ export function reviewRoutes(routes: Routes, deps: Deps, review: Review) {
         throw new ApiError("read_only", "This artifact is archived, so it's read-only.");
       throw new ApiError("forbidden", "You can't change this comment.");
     }
+    // A token writes as its person's agent, so it changes only what an agent wrote (04).
     const mine =
-      caller.kind === "person" || caller.kind === "cliToken"
+      caller.kind === "person"
         ? comment.authorPersonId === caller.person.id
-        : caller.kind === "guest" && comment.authorGuestId === caller.guestId;
+        : caller.kind === "cliToken"
+          ? comment.authorPersonId === caller.person.id && comment.agent !== null
+          : caller.kind === "guest" && comment.authorGuestId === caller.guestId;
     if (!mine) throw new ApiError("forbidden", "That's someone else's comment.");
     if (clock.now().getTime() - comment.createdAt.getTime() > DAY_MS) {
       throw new ApiError("forbidden", "Comments can only be changed for 24 hours.");

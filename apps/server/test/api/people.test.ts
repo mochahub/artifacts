@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Artifact } from "@artifacts/schema";
+import { eq, sql } from "drizzle-orm";
 import { RECENT_AUTH_MS } from "../../src/auth/sessions.ts";
+import { invites } from "../../src/db/schema.ts";
 import {
   acceptInvite,
   claim,
   code,
+  heldRequest,
   inviteSecret,
   joinAsGuest,
   json,
   OWNER,
   orgToken,
   PASSWORD,
+  rowLockWaiters,
   signIn,
   startTestServer,
   type TestServer,
@@ -120,6 +124,74 @@ describe("people, invites and tokens", () => {
     expect((await invite("mem@example.com", "member")).status).toBe(200);
     const self = await t.api(`/api/people/${ownerId}/reset-link`, { method: "POST", bearer: token });
     expect(await code(self)).toBe("forbidden");
+  });
+
+  test("someone who joined through a token's invite can't decide or resolve until a person confirms them", async () => {
+    const { id, version } = await published(t, token, { slug: "token-joined", visibility: "org" });
+    const thread = async () =>
+      (
+        await json<{ id: string }>(
+          await t.api(`/api/artifacts/${id}/threads`, {
+            method: "POST",
+            bearer: token,
+            json: {
+              pageKey: "mocks",
+              anchor: { type: "frame", frameKey: "live-view", x: 0.5, y: 0.5 },
+              body: "Check this",
+              version,
+            },
+          }),
+        )
+      ).id;
+    const marked = async (personId: string) =>
+      (
+        await json<{ people: { id: string; viaToken?: boolean }[] }>(
+          await t.api("/api/people", { cookie: owner }),
+        )
+      ).people.find((row) => row.id === personId)?.viaToken === true;
+    const reissued = async (email: string) => {
+      const made = await json<{ invite: { id: string } }>(await invite(email, "reviewer", { cookie: owner }));
+      const fresh = await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", bearer: token });
+      return (await json<{ url: string }>(fresh)).url;
+    };
+    const joins = [
+      (await json<{ url: string }>(await invite("token-reviewer@example.com", "reviewer"))).url,
+      (await json<{ url: string }>(await invite("token-member@example.com", "member"))).url,
+      await reissued("token-reissued@example.com"),
+    ];
+    for (const url of joins) {
+      const { person, cookie } = await acceptInvite(t, url, "Joined");
+      const decide = () =>
+        t.api(`/api/artifacts/${id}/decisions`, {
+          method: "POST",
+          cookie,
+          json: { version, kind: "approved" },
+        });
+      const resolve = async () => t.api(`/api/threads/${await thread()}/resolve`, { method: "POST", cookie });
+      expect((await decide()).status).toBe(403);
+      expect((await resolve()).status).toBe(403);
+      expect(await marked(person.id)).toBe(true);
+
+      // An admin choosing their role again, in the viewer, confirms them.
+      const confirmed = await t.api(`/api/people/${person.id}`, {
+        method: "PATCH",
+        cookie: owner,
+        json: { role: person.role },
+      });
+      expect(confirmed.status).toBe(200);
+      expect(await marked(person.id)).toBe(false);
+      expect((await decide()).status).toBe(200);
+      expect((await resolve()).status).toBe(200);
+    }
+
+    // Someone a person invited needs no confirming.
+    const { cookie } = await invited("person-reviewer@example.com", "reviewer");
+    const decided = await t.api(`/api/artifacts/${id}/decisions`, {
+      method: "POST",
+      cookie,
+      json: { version, kind: "approved" },
+    });
+    expect(decided.status).toBe(200);
   });
 
   test("removing an admin ends what they issued", async () => {
@@ -343,6 +415,85 @@ describe("people, invites and tokens", () => {
     expect((await t.api("/api/me", { cookie: second.cookie })).status).toBe(200);
   });
 
+  describe("a reset link works only while its issuer could still issue it", () => {
+    const role = (id: string, to: string) =>
+      t.api(`/api/people/${id}`, { method: "PATCH", cookie: owner, json: { role: to } });
+    const resetLink = async (id: string, auth: { cookie?: string; bearer?: string }) => {
+      const made = await t.api(`/api/people/${id}/reset-link`, { method: "POST", ...auth });
+      expect(made.status).toBe(200);
+      return `/api/reset/${(await json<{ url: string }>(made)).url.split("/reset/")[1]}`;
+    };
+    const use = (path: string) => t.api(path, { method: "POST", json: { password: "a brand new password" } });
+
+    test("an admin's link for a member who has since become an owner", async () => {
+      const admin = await invited("issuer-a@example.com", "admin");
+      const target = await invited("target-a@example.com", "member");
+      const link = await resetLink(target.id, { cookie: admin.cookie });
+      expect((await role(target.id, "owner")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("an owner's link for another owner, once the issuer is an admin", async () => {
+      const issuer = await invited("issuer-b@example.com", "admin");
+      const target = await invited("target-b@example.com", "admin");
+      expect((await role(issuer.id, "owner")).status).toBe(200);
+      expect((await role(target.id, "owner")).status).toBe(200);
+      const link = await resetLink(target.id, { cookie: issuer.cookie });
+      expect((await role(issuer.id, "admin")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("a token's link for a member who has since become an admin", async () => {
+      const target = await invited("target-c@example.com", "member");
+      const link = await resetLink(target.id, { bearer: token });
+      expect((await role(target.id, "admin")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("a link whose issuer and target keep their roles works once", async () => {
+      const admin = await invited("issuer-d@example.com", "admin");
+      const target = await invited("target-d@example.com", "member");
+      const link = await resetLink(target.id, { cookie: admin.cookie });
+      expect((await use(link)).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+    });
+  });
+
+  test("a fresh invite link ends when whoever made it is demoted, removed or reset", async () => {
+    const ends = {
+      demoted: (id: string) =>
+        t.api(`/api/people/${id}`, { method: "PATCH", cookie: owner, json: { role: "member" } }),
+      removed: (id: string) => t.api(`/api/people/${id}`, { method: "DELETE", cookie: owner }),
+      reset: async (id: string) => {
+        const { url } = await json<{ url: string }>(
+          await t.api(`/api/people/${id}/reset-link`, { method: "POST", cookie: owner }),
+        );
+        return t.api(`/api/reset/${url.split("/reset/")[1]}`, {
+          method: "POST",
+          json: { password: "a brand new password" },
+        });
+      },
+    };
+    const kept = await json<{ url: string }>(
+      await invite("kept-invite@example.com", "admin", { cookie: owner }),
+    );
+    for (const [how, end] of Object.entries(ends)) {
+      const admin = await invited(`reissuer-${how}@example.com`, "admin");
+      const made = await json<{ invite: { id: string } }>(
+        await invite(`reissued-${how}@example.com`, "admin", { cookie: owner }),
+      );
+      const fresh = await json<{ url: string }>(
+        await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", cookie: admin.cookie }),
+      );
+      expect((await end(admin.id)).status).toBe(200);
+      expect((await t.api(`/api/invites/${inviteSecret(fresh.url)}`)).status).toBe(410);
+    }
+    expect((await t.api(`/api/invites/${inviteSecret(kept.url)}`)).status).toBe(200);
+  });
+
   test("losing admin ends what they issued, like removal does", async () => {
     const admin = await invited("demoted@example.com", "admin");
     const sam = await idOf("sam@example.com");
@@ -381,5 +532,133 @@ describe("people, invites and tokens", () => {
     const made = await orgToken(t, second.cookie);
     expect((await role("admin")).status).toBe(200);
     expect((await t.api("/api/projects", { bearer: made.token })).status).toBe(200);
+  });
+});
+
+describe("losing admin and the requests already open", () => {
+  let t: TestServer;
+  let owner: string;
+  const queries: string[] = [];
+
+  beforeAll(async () => {
+    t = await startTestServer({}, { onQuery: (query) => queries.push(query) });
+    await claim(t);
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+  afterAll(() => t.stop());
+
+  const join = async (email: string, role: string) => {
+    const response = await t.api("/api/invites", { method: "POST", cookie: owner, json: { email, role } });
+    const { person, cookie } = await acceptInvite(t, (await json<{ url: string }>(response)).url);
+    return { id: person.id, cookie };
+  };
+  const roleOf = async (id: string) =>
+    (
+      await json<{ people: { id: string; role: string }[] }>(await t.api("/api/people", { cookie: owner }))
+    ).people.find((row) => row.id === id)?.role;
+
+  test("an admin's requests still open when they become a member change nothing", async () => {
+    const admin = await join("held-admin@example.com", "admin");
+    const other = await join("held-member@example.com", "member");
+    const held = [
+      await heldRequest(t, queries, "/api/invites", {
+        method: "POST",
+        cookie: admin.cookie,
+        json: { email: "late@example.com", role: "admin" },
+      }),
+      await heldRequest(t, queries, "/api/tokens", {
+        method: "POST",
+        cookie: admin.cookie,
+        json: { name: "late", scopes: ["read"] },
+      }),
+      await heldRequest(t, queries, `/api/people/${admin.id}`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        json: { role: "admin" },
+      }),
+      await heldRequest(t, queries, `/api/people/${other.id}`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        json: { role: "admin" },
+      }),
+    ];
+    const demote = await t.api(`/api/people/${admin.id}`, {
+      method: "PATCH",
+      cookie: owner,
+      json: { role: "member" },
+    });
+    expect(demote.status).toBe(200);
+    for (const request of held) expect((await request.finish()).status).toBe(403);
+
+    expect(await roleOf(admin.id)).toBe("member");
+    expect(await roleOf(other.id)).toBe("member");
+    const tokens = await json<{ name: string }[]>(await t.api("/api/tokens", { cookie: owner }));
+    expect(tokens.map((row) => row.name)).not.toContain("late");
+    const list = await json<{ invites: { email: string }[] }>(await t.api("/api/people", { cookie: owner }));
+    expect(list.invites.map((row) => row.email)).not.toContain("late@example.com");
+  });
+});
+
+describe("an invite and the requests already open", () => {
+  let t: TestServer;
+  let owner: string;
+  let ownerId: string;
+  const queries: string[] = [];
+
+  beforeAll(async () => {
+    t = await startTestServer({}, { onQuery: (query) => queries.push(query) });
+    ownerId = (await claim(t)).person.id;
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+  afterAll(() => t.stop());
+
+  const pending = async (email: string) =>
+    json<{ url: string; invite: { id: string } }>(
+      await t.api("/api/invites", { method: "POST", cookie: owner, json: { email, role: "admin" } }),
+    );
+  const holdAccept = (url: string) =>
+    heldRequest(
+      t,
+      queries,
+      `/api/invites/${inviteSecret(url)}/accept`,
+      { method: "POST", json: { name: "Late", password: PASSWORD } },
+      /from "invites"/,
+    );
+  const people = async () =>
+    (await json<{ people: { email: string }[] }>(await t.api("/api/people", { cookie: owner }))).people.map(
+      (row) => row.email,
+    );
+
+  test("an invite revoked while it is being accepted makes no account", async () => {
+    const made = await pending("revoked-late@example.com");
+    const held = await holdAccept(made.url);
+    expect((await t.api(`/api/invites/${made.invite.id}`, { method: "DELETE", cookie: owner })).status).toBe(
+      200,
+    );
+    expect((await held.finish()).status).toBe(410);
+    expect(await people()).not.toContain("revoked-late@example.com");
+  });
+
+  test("an invite given a new link while the old one is being accepted makes no account", async () => {
+    const made = await pending("renewed-late@example.com");
+    const held = await holdAccept(made.url);
+    const renewed = await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", cookie: owner });
+    expect(renewed.status).toBe(200);
+    expect((await held.finish()).status).toBe(410);
+    expect(await people()).not.toContain("renewed-late@example.com");
+  });
+
+  test("revoking an invite accepted a moment before says so", async () => {
+    const made = await pending("accepted-first@example.com");
+    const revoking = await t.server.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from people where id = ${ownerId} for no key update`);
+      const pending = t.api(`/api/invites/${made.invite.id}`, { method: "DELETE", cookie: owner });
+      await rowLockWaiters(tx);
+      await tx.update(invites).set({ acceptedAt: t.clock.now() }).where(eq(invites.id, made.invite.id));
+      return { pending };
+    });
+    const response = await revoking.pending;
+    expect(response.status).toBe(409);
+    expect(await code(response)).toBe("conflict");
   });
 });

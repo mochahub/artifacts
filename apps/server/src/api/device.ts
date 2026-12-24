@@ -2,9 +2,10 @@ import type { DeviceDetails, DeviceStarted } from "@artifacts/schema";
 import { DevicePoll, DeviceStart, HOUR_MS, MINUTE_MS } from "@artifacts/schema";
 import { and, eq, gt } from "drizzle-orm";
 import type { CallerFor } from "../auth/can.ts";
+import { lockLiveCaller, lockPerson } from "../auth/live.ts";
 import { newUserCode, randomSecret, sha256 } from "../auth/secrets.ts";
 import { createCliToken, personView } from "../auth/sessions.ts";
-import { deviceCodes, people } from "../db/schema.ts";
+import { deviceCodes } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
@@ -64,24 +65,24 @@ export function deviceRoutes(routes: Routes, deps: Deps) {
     }
     if (row.status === "pending") return c.json({ status: "pending" });
 
-    // Only one poll can move it from approved to used, so the token is handed out once.
-    const claimed = await db
-      .update(deviceCodes)
-      .set({ status: "used" })
-      .where(and(eq(deviceCodes.id, row.id), eq(deviceCodes.status, "approved")))
-      .returning({ id: deviceCodes.id });
-    if (claimed.length === 0) throw new ApiError("gone", "This sign-in was already used.");
-    const [person] = await db
-      .select()
-      .from(people)
-      .where(eq(people.id, row.personId as string))
-      .limit(1);
-    if (!person || person.removedAt) throw new ApiError("gone", "This sign-in no longer works.");
-    const token = await createCliToken(db, {
-      orgId: row.orgId,
-      personId: person.id,
-      name: `artifacts CLI on ${row.clientName}`,
-      now: clock.now(),
+    // Under the person's lock, so a reset either sees the token made here or stops this poll.
+    const { person, token } = await db.transaction(async (tx) => {
+      const person = await lockPerson(tx, row.personId as string);
+      if (!person || person.removedAt) throw new ApiError("gone", "This sign-in no longer works.");
+      // Only one poll can move it from approved to used, so the token is handed out once.
+      const claimed = await tx
+        .update(deviceCodes)
+        .set({ status: "used" })
+        .where(and(eq(deviceCodes.id, row.id), eq(deviceCodes.status, "approved")))
+        .returning({ id: deviceCodes.id });
+      if (claimed.length === 0) throw new ApiError("gone", "This sign-in was already used or ended.");
+      const token = await createCliToken(tx, {
+        orgId: row.orgId,
+        personId: person.id,
+        name: `artifacts CLI on ${row.clientName}`,
+        now: clock.now(),
+      });
+      return { person, token };
     });
     return c.json({ status: "approved", token, person: personView(person) });
   });
@@ -122,10 +123,15 @@ export function deviceRoutes(routes: Routes, deps: Deps) {
 
   routes.post("/api/device/:userCode/approve", { action: "account.manage", recentAuth: true }, async (c) => {
     const row = await pending(c);
-    await db
-      .update(deviceCodes)
-      .set({ status: "approved", personId: c.var.caller.person.id })
-      .where(eq(deviceCodes.id, row.id));
+    await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      const approved = await tx
+        .update(deviceCodes)
+        .set({ status: "approved", personId: c.var.caller.person.id })
+        .where(and(eq(deviceCodes.id, row.id), eq(deviceCodes.status, "pending")))
+        .returning({ id: deviceCodes.id });
+      if (approved.length === 0) throw new ApiError("not_found", "That code isn't waiting for approval.");
+    });
     return c.json({ ok: true });
   });
 

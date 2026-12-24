@@ -74,6 +74,7 @@
 | `comment_send_minutes` | int, default 2 | Quiet minutes after this person's last comment before it goes to T3 (16). |
 | `comment_hold` | bool, default false | This person's comments wait for Send now instead (16). |
 | `role` | `role` | `outside` = account created by an artifact invite; sees only artifacts in `artifact_access`. |
+| `via_token` | bool, default false | Joined through an organization invite a token made or renewed. Until an admin confirms them in the viewer, their role alone doesn't let them decide or resolve (04). |
 | `created_at`, `removed_at` | timestamptz | Removing a person sets `removed_at`, ends their sessions and tokens, revokes the organization tokens and share links they created, keeps their comments with their name. |
 
 Index: unique `(org_id, lower(email)) where removed_at is null`.

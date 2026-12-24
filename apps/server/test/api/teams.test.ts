@@ -158,6 +158,50 @@ describe("teams", () => {
     );
   });
 
+  test("letting an outside person into a restricted space through a team takes managing it", async () => {
+    const project = "team-vault";
+    const id = (await published(t, token, { project, slug: "plan" })).id;
+    const shared = (await published(t, token, { project: "team-vault-2", slug: "plan" })).id;
+    for (const slug of [project, "team-vault-2"]) {
+      const restricted = await t.api(`/api/projects/${slug}/access`, {
+        method: "PATCH",
+        cookie: owner,
+        json: { restricted: true },
+      });
+      expect(restricted.status).toBe(200);
+    }
+    const crew = await makeTeam("Vault crew");
+    const byArtifact = await makeTeam("Vault readers");
+    const open = await makeTeam("Open crew");
+    const grant = (subject: string, permission: string) =>
+      t.api(`/api/projects/${project}/access/${subject}`, {
+        method: "PUT",
+        cookie: owner,
+        json: { permission },
+      });
+    expect((await grant(`team:${crew.id}`, "publish")).status).toBe(200);
+    expect((await share(shared, byArtifact.id, "view")).status).toBe(200);
+    for (const team of [crew, byArtifact, open]) {
+      expect((await addMember(team.slug, lead, "lead")).status).toBe(200);
+    }
+    const guest = await makeAccount(t, orgId, "outside");
+    const reads = async () => (await t.api(`/api/artifacts/${id}`, { cookie: guest.cookie })).status;
+
+    expect((await addMember(crew.slug, guest, "member", lead.cookie)).status).toBe(403);
+    expect((await addMember(byArtifact.slug, guest, "member", lead.cookie)).status).toBe(403);
+    expect(await reads()).toBe(404);
+    expect((await addMember(crew.slug, member, "member", lead.cookie)).status).toBe(200);
+    expect((await addMember(open.slug, guest, "member", lead.cookie)).status).toBe(200);
+
+    expect((await grant(`person:${lead.id}`, "manage")).status).toBe(200);
+    expect((await addMember(crew.slug, guest, "member", lead.cookie)).status).toBe(200);
+    expect(await reads()).toBe(200);
+    // A role change for someone already in the team adds no one.
+    expect((await addMember(crew.slug, guest, "member", lead.cookie)).status).toBe(200);
+    expect((await addMember(byArtifact.slug, guest, "member", lead.cookie)).status).toBe(403);
+    expect((await addMember(byArtifact.slug, guest)).status).toBe(200);
+  });
+
   test("a token sees a team's work but not its people", async () => {
     const team = await makeTeam("Directory");
     await addMember(team.slug, member);

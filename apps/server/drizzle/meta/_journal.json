@@ -225,6 +225,13 @@
       "when": 1798098329888,
       "tag": "0031_outgoing_nitro",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798123959957,
+      "tag": "0032_zippy_exodus",
+      "breakpoints": true
     }
   ]
 }

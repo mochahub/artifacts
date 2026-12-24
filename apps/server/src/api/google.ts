@@ -188,7 +188,14 @@ export function googleRoutes(routes: Routes, deps: Deps) {
       .limit(1);
     if (known) {
       await db.update(identities).set(remember(claims)).where(eq(identities.id, known.identity.id));
-      await startSession(c, deps, org.id, known.person.id);
+      // A reset or removal deletes the link, so one deleted while this ran proves nothing.
+      await startSession(c, deps, org.id, known.person.id, async (tx) => {
+        const [kept] = await tx
+          .select({ id: identities.id })
+          .from(identities)
+          .where(eq(identities.id, known.identity.id));
+        return kept !== undefined;
+      });
       return c.redirect(row.next, 302);
     }
     const sameEmail = await db

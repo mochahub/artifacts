@@ -5,6 +5,8 @@ import { type LoadedProject, projectGrants } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
 import { type CallerFor, can, capFor } from "../auth/can.ts";
 import { createInvite, findPersonByEmail } from "../auth/invites.ts";
+import { lockLiveCaller } from "../auth/live.ts";
+import { inTx } from "../db/index.ts";
 import {
   activity,
   artifacts,
@@ -266,14 +268,17 @@ export function projectRoutes(routes: Routes, deps: Deps) {
         return c.json({ added: { id: person.id, name: person.name, permission } } satisfies AccessAdded);
       }
       outsideLevel({ role: "outside" }, permission);
-      const { url } = await createInvite(deps, {
-        orgId,
-        kind: "project",
-        email,
-        role: "outside",
-        projectId: place.id,
-        projectPermission: permission,
-        createdBy: by,
+      const { url } = await db.transaction(async (tx) => {
+        await lockLiveCaller(tx, c.var.caller, clock.now());
+        return createInvite(inTx(deps, tx), {
+          orgId,
+          kind: "project",
+          email,
+          role: "outside",
+          projectId: place.id,
+          projectPermission: permission,
+          createdBy: by,
+        });
       });
       return c.json({ url } satisfies AccessAdded);
     },

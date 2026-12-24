@@ -27,17 +27,29 @@ export function startChild({ onExit } = {}) {
     ipc(message) {
       if (message.t === "ready") ready();
       if (message.t === "pong") pong?.(message.env);
-      if (message.t === "started") inFlight.get(message.id)?.onStart?.();
+      if (message.t === "started") {
+        const job = inFlight.get(message.id);
+        if (job) {
+          job.started = true;
+          job.onStart?.();
+        }
+      }
       if (message.t === "data") {
         const job = inFlight.get(message.id);
+        // Begun from a resolved promise, so a handler that throws fails only that call, never this process.
         const answer = job
-          ? job
-              .onData(message.op)
-              .catch((error) => ({ error: { code: error.code ?? "failed", message: error.message } }))
+          ? Promise.resolve()
+              .then(() => job.onData(message.op))
+              .catch((error) => ({
+                error: { code: error?.code ?? "failed", message: String(error?.message ?? error) },
+              }))
           : Promise.resolve({ error: { code: "forbidden", message: "That request is over." } });
         answer.then((value) => {
-          if (child.exitCode === null) {
+          if (gone()) return;
+          try {
             child.send({ t: "data-result", call: message.call, answer: JSON.stringify(value) });
+          } catch {
+            // It ended between the check and the send. Its requests are answered where it exits, below.
           }
         });
       }
@@ -54,8 +66,14 @@ export function startChild({ onExit } = {}) {
     },
   });
 
+  // A child ended by a signal has no exit code, so both say whether it's gone.
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+
   child.exited.then(() => {
-    for (const job of inFlight.values()) job.finish({ crashed: true, logs: [] });
+    // It may have died while starting: whoever waits on `up` goes on, and `run` answers that nothing ran.
+    ready();
+    // A request still waiting its turn ran nothing, so the caller may run it again elsewhere.
+    for (const job of inFlight.values()) job.finish({ crashed: true, notStarted: !job.started, logs: [] });
     inFlight.clear();
     onExit?.();
   });
@@ -64,10 +82,11 @@ export function startChild({ onExit } = {}) {
     up,
     pid: child.pid,
     kill: () => child.kill(9),
-    alive: () => child.exitCode === null,
+    alive: () => !gone(),
     /** Runs one request. Resolves when the child answers or dies. */
     run({ id, hash, code, limits, request, onData, onStart }) {
       return new Promise((finish) => {
+        if (gone()) return finish({ crashed: true, notStarted: true, logs: [] });
         const send = (withCode) =>
           child.send({
             t: "run",
@@ -77,7 +96,12 @@ export function startChild({ onExit } = {}) {
             request,
             ...(withCode ? { code: code(), prelude } : {}),
           });
-        inFlight.set(id, { finish, onData, onStart, resend: () => Promise.resolve().then(() => send(true)) });
+        // Sending to a child that has just ended throws. Where it exits answers the request, so nothing is lost.
+        const resend = () =>
+          Promise.resolve()
+            .then(() => send(true))
+            .catch(() => {});
+        inFlight.set(id, { finish, onData, onStart, resend });
         send(!sent.has(hash));
         sent.add(hash);
       });
@@ -182,7 +206,7 @@ export async function runBackend({ run, hash, code, limits, caller, request, onD
       },
       body: request.body,
     },
-    onData: (raw) => onData(JSON.parse(raw)),
+    onData: async (raw) => onData(JSON.parse(raw)),
   });
   return {
     response: answer(result.crashed || !result.response ? STOPPED : result.response, limits),

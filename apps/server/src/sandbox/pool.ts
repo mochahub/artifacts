@@ -31,7 +31,11 @@ export class SandboxPool {
 
   private async child(index: number): Promise<Child> {
     const current = this.children[index];
-    if (current?.alive()) return current;
+    if (current?.alive()) {
+      // It may still be starting: every caller waits on the same start, so they send in the order they came.
+      await current.up;
+      return current;
+    }
     const started = startChild({
       onExit: () => {
         if (!this.stopped) this.log.warn("a sandbox process exited; starting another on the next request");
@@ -62,21 +66,25 @@ export class SandboxPool {
     // One at a time per backend. Queue time doesn't count against the deadline (08).
     const previous = this.queues.get(key) ?? Promise.resolve();
     const work = previous.then(async () => {
-      const child = await this.child(index);
-      const id = ++this.nextId;
-      // The child enforces the deadline. This is the backstop if it can't, say a hang in the engine. It
-      // starts when the child picks the request up: before that it may be waiting behind another
-      // backend's loop, and killing the child for that would take every backend on it down.
-      let backstop: ReturnType<typeof setTimeout> | undefined;
-      const start = () => {
-        clearTimeout(backstop);
-        backstop = setTimeout(() => child.kill(), job.limits.timeoutMs + 2000);
+      const attempt = async () => {
+        const child = await this.child(index);
+        // The child enforces the deadline. This is the backstop if it can't, say a hang in the engine or a
+        // long built-in loop. It starts when the child picks the request up: before that the request may
+        // be waiting behind another backend's loop, and it isn't the one to blame.
+        let backstop: ReturnType<typeof setTimeout> | undefined;
+        const start = () => {
+          clearTimeout(backstop);
+          backstop = setTimeout(() => child.kill(), job.limits.timeoutMs + 2000);
+        };
+        try {
+          return await child.run({ ...job, hash: key, id: ++this.nextId, onStart: start });
+        } finally {
+          clearTimeout(backstop);
+        }
       };
-      try {
-        return await child.run({ ...job, hash: key, id, onStart: start });
-      } finally {
-        clearTimeout(backstop);
-      }
+      const ran = await attempt();
+      // The child died before this request began, so none of it ran: it's run once more, on a new child.
+      return ran.crashed && ran.notStarted && !this.stopped ? attempt() : ran;
     });
     // The queue holds only that it's over, never the result, which may be megabytes.
     const tail = work.then(noop, noop);
@@ -93,8 +101,8 @@ export class SandboxPool {
   }
 
   /**
-   * For a test: a backend can't make its own child die, by design, so this is the only way to check that a
-   * child's death answers 502 and the next request gets a new one.
+   * For a test: a child dies only when the backstop kills it for a request the deadline couldn't stop, so
+   * this is the simple way to check that a child's death answers 502 and the next request gets a new one.
    */
   async killChild() {
     (await this.child(0)).kill();

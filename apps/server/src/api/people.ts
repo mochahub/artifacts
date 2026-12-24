@@ -34,10 +34,11 @@ import {
   inviteUrl,
 } from "../auth/invites.ts";
 import { isLiveLink } from "../auth/links.ts";
+import { lockLiveCaller, lockPerson } from "../auth/live.ts";
 import { endSignIns, revokeIssued, revokeOrgTokens } from "../auth/revoke.ts";
 import { newApiToken, randomSecret, sha256 } from "../auth/secrets.ts";
 import { personView, startSession } from "../auth/sessions.ts";
-import { containing, type Db } from "../db/index.ts";
+import { containing, type Db, inTx, type Tx } from "../db/index.ts";
 import { lockOwners } from "../db/locks.ts";
 import {
   artifactAccess,
@@ -85,6 +86,13 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
           .limit(1)
       : [];
     if (!row) throw new ApiError("not_found", "Not found.");
+    return row;
+  }
+
+  /** The person a change is about, as they are now, under their lock (taken after the caller's). */
+  async function lockTarget(tx: Tx, id: string) {
+    const row = await lockPerson(tx, id);
+    if (!row || row.removedAt) throw new ApiError("not_found", "Not found.");
     return row;
   }
 
@@ -285,21 +293,34 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     if (role === "outside" || person.role === "outside") {
       throw new ApiError("invalid", "Outside people get access per artifact, not a role.");
     }
-    await db.transaction(async (tx) => {
+    const changed = await db.transaction(async (tx) => {
       await lockOwners(tx);
-      if (person.role === "owner" && role !== "owner" && (await ownerCount(tx, person.orgId)) <= 1) {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      const current = await lockTarget(tx, person.id);
+      guardOwner(c.var.caller.person, current.role);
+      if (current.role === "owner" && role !== "owner" && (await ownerCount(tx, current.orgId)) <= 1) {
         throw new ApiError("conflict", "There must always be an owner.");
       }
-      await tx.update(people).set({ role }).where(eq(people.id, person.id));
+      // An admin setting the role in the viewer confirms someone who joined through a token's invite.
+      await tx.update(people).set({ role, viaToken: false }).where(eq(people.id, current.id));
+      const now = clock.now();
+      // A reset link made for the old role mustn't open the new one: a token may reset a member, never
+      // an admin.
+      if (role !== current.role) {
+        await tx
+          .update(resetLinks)
+          .set({ usedAt: now })
+          .where(and(eq(resetLinks.personId, current.id), isNull(resetLinks.usedAt)));
+      }
       // Losing admin ends what they issued, as removal does: an admin invite, a reset link or an
       // organization token from before would otherwise hand the same power straight back.
-      if (runsTheOrg(person) && !runsTheOrg({ role })) {
-        const now = clock.now();
-        await revokeIssued(tx, person.id, now);
-        await revokeOrgTokens(tx, person.id, now);
+      if (runsTheOrg(current) && !runsTheOrg({ role })) {
+        await revokeIssued(tx, current.id, now);
+        await revokeOrgTokens(tx, current.id, now);
       }
+      return current;
     });
-    return c.json({ person: personView({ ...person, role }) });
+    return c.json({ person: personView({ ...changed, role, viaToken: false }) });
   });
 
   routes.delete("/api/people/:id", { action: "people.manage" }, async (c) => {
@@ -308,7 +329,10 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     const now = clock.now();
     await db.transaction(async (tx) => {
       await lockOwners(tx);
-      if (person.role === "owner" && (await ownerCount(tx, person.orgId)) <= 1) {
+      await lockLiveCaller(tx, c.var.caller, now);
+      const current = await lockTarget(tx, person.id);
+      guardOwner(c.var.caller.person, current.role);
+      if (current.role === "owner" && (await ownerCount(tx, person.orgId)) <= 1) {
         throw new ApiError("conflict", "There must always be an owner.");
       }
       await tx.update(people).set({ removedAt: now }).where(eq(people.id, person.id));
@@ -351,14 +375,17 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     const secret = randomSecret();
     const now = clock.now();
     const expiresAt = new Date(now.getTime() + RESET_HOURS * HOUR_MS);
-    await db.insert(resetLinks).values({
-      id: Bun.randomUUIDv7(),
-      orgId: person.orgId,
-      personId: person.id,
-      tokenHash: sha256(secret),
-      createdBy: c.var.caller.person.id,
-      createdAt: now,
-      expiresAt,
+    await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, now);
+      await tx.insert(resetLinks).values({
+        id: Bun.randomUUIDv7(),
+        orgId: person.orgId,
+        personId: person.id,
+        tokenHash: sha256(secret),
+        createdBy: c.var.caller.person.id,
+        createdAt: now,
+        expiresAt,
+      });
     });
     return c.json({
       url: `${env.publicUrl}/reset/${secret}`,
@@ -381,13 +408,18 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     if (await findPersonByEmail(db, orgId, body.email)) {
       throw new ApiError("conflict", "That person is already here.");
     }
-    const { invite, url } = await createInvite(deps, {
-      orgId,
-      kind: "org",
-      email: body.email,
-      role: body.role,
-      teamIds: body.teamIds?.length ? body.teamIds : null,
-      createdBy: c.var.caller.person.id,
+    const { invite, url } = await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      return createInvite(inTx(deps, tx), {
+        orgId,
+        kind: "org",
+        email: body.email,
+        role: body.role,
+        teamIds: body.teamIds?.length ? body.teamIds : null,
+        // Whoever joins by it can't decide or resolve on their role until an admin confirms them (04).
+        viaToken: c.var.caller.kind !== "person",
+        createdBy: c.var.caller.person.id,
+      });
     });
     return c.json({
       invite: {
@@ -422,7 +454,20 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
 
   routes.delete("/api/invites/:id", { action: "people.manage" }, async (c) => {
     const row = await pendingInvite(c);
-    await db.update(invites).set({ revokedAt: clock.now() }).where(eq(invites.id, row.id));
+    const ended = await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      return tx
+        .update(invites)
+        .set({ revokedAt: clock.now() })
+        .where(and(eq(invites.id, row.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+        .returning({ id: invites.id });
+    });
+    if (ended.length === 0) {
+      throw new ApiError(
+        "conflict",
+        "This invite was accepted before it could be revoked. Check the People page.",
+      );
+    }
     return c.json({ ok: true });
   });
 
@@ -432,10 +477,22 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     // A new link is a new way in, so a token gets no more here than when it makes the invite.
     guardTokenInvite(c.var.caller, row.role, row.teamIds);
     const secret = randomSecret();
-    await db
-      .update(invites)
-      .set({ tokenHash: sha256(secret), expiresAt: inviteExpiry(clock.now()) })
-      .where(eq(invites.id, row.id));
+    const renewed = await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      // Whoever made the only live link answers for it, so losing admin, removal or a reset ends it.
+      return tx
+        .update(invites)
+        .set({
+          tokenHash: sha256(secret),
+          expiresAt: inviteExpiry(clock.now()),
+          createdBy: c.var.caller.person.id,
+          ...(c.var.caller.kind !== "person" && { viaToken: true }),
+        })
+        .where(and(eq(invites.id, row.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+        .returning({ id: invites.id });
+    });
+    // Accepted or revoked since it was read: a link to it would never work.
+    if (renewed.length === 0) throw new ApiError("not_found", "Not found.");
     return c.json({ url: inviteUrl(env, secret) } satisfies UrlResponse);
   });
 
@@ -505,21 +562,24 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
   routes.post("/api/tokens", { action: "tokens.manage", recentAuth: true }, async (c) => {
     const body = await parseBody(c, CreateOrgToken);
     const secret = newApiToken();
-    const [row] = await db
-      .insert(tokens)
-      .values({
-        id: Bun.randomUUIDv7(),
-        orgId: c.var.org.id,
-        kind: "org",
-        name: body.name,
-        tokenHash: sha256(secret),
-        scopes: body.scopes,
-        projectIds: body.projectIds ?? null,
-        createdBy: c.var.caller.person.id,
-        createdAt: clock.now(),
-        expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
-      })
-      .returning({ id: tokens.id });
+    const [row] = await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, c.var.caller, clock.now());
+      return tx
+        .insert(tokens)
+        .values({
+          id: Bun.randomUUIDv7(),
+          orgId: c.var.org.id,
+          kind: "org",
+          name: body.name,
+          tokenHash: sha256(secret),
+          scopes: body.scopes,
+          projectIds: body.projectIds ?? null,
+          createdBy: c.var.caller.person.id,
+          createdAt: clock.now(),
+          expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+        })
+        .returning({ id: tokens.id });
+    });
     if (!row) throw new Error("no token row");
     return c.json({ id: row.id, token: secret } satisfies OrgTokenCreated);
   });

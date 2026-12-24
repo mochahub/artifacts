@@ -1,6 +1,6 @@
 {
-  "id": "11e057d7-5b89-40b1-8422-20c2d243c585",
-  "prevId": "81ecd6a3-17f2-409e-b56c-9adb765074aa",
+  "id": "1be46d27-c065-452d-ba65-174de78e3d1c",
+  "prevId": "11e057d7-5b89-40b1-8422-20c2d243c585",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7061,6 +7061,13 @@
         },
         "comment_hold": {
           "name": "comment_hold",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "via_token": {
+          "name": "via_token",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

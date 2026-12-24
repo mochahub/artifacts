@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { ResetLinkCreated, UNTRUSTED_NOTICE } from "@artifacts/schema";
+import { eq } from "drizzle-orm";
 import { RECENT_AUTH_MS } from "../../src/auth/sessions.ts";
+import { oauthGrants } from "../../src/db/schema.ts";
 import { metadataUrl, redirectAllowed, validRedirect } from "../../src/oauth/clients.ts";
 import { fetchMetadata, isPrivateAddress } from "../../src/oauth/metadata.ts";
 import {
@@ -35,6 +37,8 @@ describe("OAuth and the hosted MCP", () => {
   let owner: string;
   let orgId: string;
   let clientId: string;
+  /** Client metadata that answers only when the test says, as a slow host does. */
+  const slow = { called: () => {}, answer: () => {} };
 
   /** What a client does: register, send a person to consent, take the code. No browser involved. */
   const authorize = async (overrides: Record<string, string> = {}, client = clientId, as = cookie) => {
@@ -104,14 +108,21 @@ describe("OAuth and the hosted MCP", () => {
     t = await startTestServer(
       {},
       {
-        clientMetadata: async (url) =>
-          url.hostname === "good.test"
+        clientMetadata: async (url) => {
+          if (url.hostname === "slow.test") {
+            slow.called();
+            await new Promise<void>((resolve) => {
+              slow.answer = resolve;
+            });
+          }
+          return url.hostname === "good.test" || url.hostname === "slow.test"
             ? { client_id: url.toString(), client_name: "Good client", redirect_uris: [REDIRECT] }
             : {
                 client_id: "https://someone-else.test/client.json",
                 client_name: "Bad",
                 redirect_uris: [REDIRECT],
-              },
+              };
+        },
       },
     );
     const claimed = await claim(t);
@@ -258,6 +269,43 @@ describe("OAuth and the hosted MCP", () => {
     const { redirect } = (await decided.json()) as { redirect: string };
     expect(new URL(redirect).searchParams.get("error")).toBe("access_denied");
     expect(new URL(redirect).searchParams.get("code")).toBe(null);
+  });
+
+  test("a consent still waiting on the client when the person's password is reset makes no connector", async () => {
+    const member = await makeAccount(t, orgId, "member");
+    const asked = new Promise<void>((resolve) => {
+      slow.called = resolve;
+    });
+    const consent = t.api("/api/oauth/consent", {
+      method: "POST",
+      cookie: member.cookie,
+      json: {
+        approve: true,
+        request: {
+          response_type: "code",
+          client_id: "https://slow.test/client.json",
+          redirect_uri: REDIRECT,
+          code_challenge: pkce().challenge,
+          code_challenge_method: "S256",
+          resource: RESOURCE,
+          state: "s",
+        },
+      },
+    });
+    await asked;
+    const link = ResetLinkCreated.parse(
+      await (await t.api(`/api/people/${member.id}/reset-link`, { method: "POST", cookie })).json(),
+    );
+    const reset = await t.api(`/api/reset/${link.url.split("/reset/")[1]}`, {
+      method: "POST",
+      json: { password: PASSWORD },
+    });
+    expect(reset.status).toBe(200);
+    slow.answer();
+    expect((await consent).status).toBe(401);
+    expect(await t.server.db.select().from(oauthGrants).where(eq(oauthGrants.personId, member.id))).toEqual(
+      [],
+    );
   });
 
   test("consent needs a session, recent sign-in, and a real origin", async () => {

@@ -282,6 +282,27 @@ export function People() {
                   .join(" and ") || "None yet"}
               </span>
             </div>
+            {person.viaToken && (
+              <div class="li">
+                <div class="grow">
+                  <div class="tt">Joined through an agent's invite</div>
+                  <div class="ss">Can't approve or resolve until you confirm them.</div>
+                </div>
+                <button
+                  type="button"
+                  class="btn soft"
+                  onClick={() =>
+                    action.run(async () => {
+                      await api(`/api/people/${person.id}`, { method: "PATCH", json: { role: person.role } });
+                      selected.value = { ...person, viaToken: false };
+                    })
+                  }
+                >
+                  <Check />
+                  Confirm
+                </button>
+              </div>
+            )}
             {person.teams.length > 0 && (
               <div class="li">
                 <div class="grow">
@@ -329,7 +350,7 @@ export function People() {
                       )
                         return;
                       await api(`/api/people/${person.id}`, { method: "PATCH", json: { role: value } });
-                      selected.value = { ...person, role: value };
+                      selected.value = { ...person, role: value, viaToken: false };
                     })
                   }
                 >

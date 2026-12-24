@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DevicePollResult, DeviceStarted, Me, SessionRow } from "@artifacts/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { POLL_INTERVAL_S } from "../../src/api/device.ts";
 import { RateLimits } from "../../src/auth/rate-limit.ts";
+import { endSignIns } from "../../src/auth/revoke.ts";
 import { sha256 } from "../../src/auth/secrets.ts";
 import { RECENT_AUTH_MS, SESSION_DAYS } from "../../src/auth/sessions.ts";
-import { deviceCodes, org, sessions, tokens } from "../../src/db/schema.ts";
+import {
+  deviceCodes,
+  invites,
+  org,
+  passkeys as passkeyRows,
+  passwords,
+  sessions,
+  tokens,
+} from "../../src/db/schema.ts";
 import { MIN_CLI_VERSION } from "../../src/version.ts";
 import { softAuthenticator } from "../authenticator.ts";
 import {
@@ -15,19 +24,24 @@ import {
   claim,
   cookieOf,
   code as error,
+  heldRequest,
   invite,
   inviteSecret,
   json,
+  ORIGIN,
   OWNER,
   orgToken,
+  PASSWORD,
   passkeySignIn,
   recover,
+  rowLockWaiters,
   SETUP_TOKEN,
   signIn,
   startTestServer,
   type TestServer,
   testClock,
 } from "../helpers.ts";
+import { published } from "../publish-helper.ts";
 
 const DAY_MS = 24 * 3600_000;
 const setupBody = { setupToken: SETUP_TOKEN, orgName: "Mochahub", clientName: "Mac", ...OWNER };
@@ -722,5 +736,156 @@ describe("guessing device codes", () => {
     t.clock.advance(15 * 60_000 + 1000);
     cookie = await signIn(t, OWNER.email, OWNER.password);
     expect((await lookup("BBBB-BBBB")).status).toBe(404);
+  });
+});
+
+describe("a reset and the requests already open", () => {
+  let t: TestServer;
+  let owner: string;
+  const queries: string[] = [];
+  const key = softAuthenticator();
+  let made = 0;
+  let ownerToken: string;
+
+  beforeAll(async () => {
+    t = await startTestServer({}, { onQuery: (query) => queries.push(query) });
+    ownerToken = (await claim(t)).token;
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+  afterAll(() => t.stop());
+
+  /** Someone who has just signed in. */
+  const member = async (role = "member") => {
+    const email = `member${++made}@example.com`;
+    const { person, cookie } = await acceptInvite(t, await invite(t, { cookie: owner }, email, role));
+    return { id: person.id, email, cookie };
+  };
+  const reset = async (personId: string, password: string) => {
+    const { url } = await json<{ url: string }>(
+      await t.api(`/api/people/${personId}/reset-link`, { method: "POST", cookie: owner }),
+    );
+    const done = await t.api(`/api/reset/${url.split("/reset/")[1]}`, { method: "POST", json: { password } });
+    expect(done.status).toBe(200);
+  };
+  const signsIn = async (email: string, password: string) =>
+    (await t.api("/api/auth/password", { method: "POST", json: { email, password } })).status;
+
+  test("a password change still open when the reset lands changes nothing", async () => {
+    const victim = await member();
+    const held = await heldRequest(t, queries, "/api/me/password", {
+      method: "POST",
+      cookie: victim.cookie,
+      json: { password: "a password set too late" },
+    });
+    await reset(victim.id, "the password after the reset");
+    expect((await held.finish()).status).toBe(401);
+    expect(await signsIn(victim.email, "the password after the reset")).toBe(200);
+    expect(await signsIn(victim.email, "a password set too late")).toBe(401);
+  });
+
+  test("a passkey registration still open when the reset lands adds no passkey", async () => {
+    const victim = await member();
+    const options = await json<{ challengeId: string; challenge: string; rp: { id: string } }>(
+      await t.api("/api/me/passkeys/options", { method: "POST", cookie: victim.cookie, json: {} }),
+    );
+    const held = await heldRequest(t, queries, "/api/me/passkeys/verify", {
+      method: "POST",
+      cookie: victim.cookie,
+      json: { challengeId: options.challengeId, response: key.register(options, ORIGIN) },
+    });
+    await reset(victim.id, "the password after the reset");
+    expect((await held.finish()).status).toBe(401);
+    expect(await t.server.db.select().from(passkeyRows).where(eq(passkeyRows.personId, victim.id))).toEqual(
+      [],
+    );
+  });
+
+  test("a sign-in with the old password that finishes after the reset gets no session", async () => {
+    const victim = await member();
+    const signingIn = await t.server.db.transaction(async (tx) => {
+      // The reset's own transaction, held open while the sign-in checks the old password.
+      await tx.execute(sql`select id from people where id = ${victim.id} for no key update`);
+      await tx.execute(sql`lock table sessions in share mode`);
+      const pending = t.api("/api/auth/password", {
+        method: "POST",
+        json: { email: victim.email, password: PASSWORD },
+      });
+      await rowLockWaiters(tx);
+      const hash = await Bun.password.hash("the password after the reset", { algorithm: "argon2id" });
+      await tx.update(passwords).set({ hash }).where(eq(passwords.personId, victim.id));
+      await endSignIns(tx, victim.id, t.clock.now());
+      return { pending };
+    });
+    const response = await signingIn.pending;
+    const cookie = cookieOf(response);
+    expect(cookie ? (await t.api("/api/me", { cookie })).status : response.status).toBe(401);
+  });
+
+  test("sharing with a new address still open when the reset lands invites no one", async () => {
+    const { id } = await published(t, ownerToken, { slug: "shared-late", visibility: "org" });
+    const victim = await member("admin");
+    const held = [
+      await heldRequest(t, queries, `/api/artifacts/${id}/access`, {
+        method: "POST",
+        cookie: victim.cookie,
+        json: { email: "artifact-late@example.com", permission: "comment" },
+      }),
+      await heldRequest(t, queries, "/api/projects/camerabuddy/access", {
+        method: "POST",
+        cookie: victim.cookie,
+        json: { email: "space-late@example.com", permission: "view" },
+      }),
+    ];
+    await reset(victim.id, "the password after the reset");
+    for (const request of held) expect((await request.finish()).status).toBe(401);
+    const sent = await t.server.db.select({ email: invites.email }).from(invites);
+    expect(sent.map((row) => row.email)).not.toContain("artifact-late@example.com");
+    expect(sent.map((row) => row.email)).not.toContain("space-late@example.com");
+  });
+
+  test("a CLI sign-in collected as the reset lands gets no working token", async () => {
+    const victim = await member();
+    const started = await json<{ deviceCode: string; userCode: string }>(
+      await t.api("/api/device/start", { method: "POST", json: { clientName: "laptop" } }),
+    );
+    const approve = await t.api(`/api/device/${started.userCode}/approve`, {
+      method: "POST",
+      cookie: victim.cookie,
+    });
+    expect(approve.status).toBe(200);
+    const polling = await t.server.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from people where id = ${victim.id} for no key update`);
+      await tx.execute(sql`lock table tokens in share mode`);
+      const pending = t.api("/api/device/poll", { method: "POST", json: { deviceCode: started.deviceCode } });
+      await rowLockWaiters(tx);
+      await endSignIns(tx, victim.id, t.clock.now());
+      return { pending };
+    });
+    const result = await json<{ token?: string }>(await polling.pending);
+    expect(result.token ? (await t.api("/api/me", { bearer: result.token })).status : 401).toBe(401);
+  });
+
+  test("a CLI sign-in approved as the reset lands is not approved", async () => {
+    const victim = await member();
+    const started = await json<{ deviceCode: string; userCode: string }>(
+      await t.api("/api/device/start", { method: "POST", json: { clientName: "laptop" } }),
+    );
+    const approving = await t.server.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from people where id = ${victim.id} for no key update`);
+      await tx.execute(sql`lock table device_codes in share mode`);
+      const pending = t.api(`/api/device/${started.userCode}/approve`, {
+        method: "POST",
+        cookie: victim.cookie,
+      });
+      await rowLockWaiters(tx);
+      await endSignIns(tx, victim.id, t.clock.now());
+      return { pending };
+    });
+    expect((await approving.pending).status).toBe(401);
+    const [row] = await t.server.db
+      .select({ status: deviceCodes.status })
+      .from(deviceCodes)
+      .where(eq(deviceCodes.deviceCodeHash, sha256(started.deviceCode)));
+    expect(row?.status).toBe("pending");
   });
 });
