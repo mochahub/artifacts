@@ -47,7 +47,8 @@ export function ArtifactSheet({
   current: string;
   version: number;
   onClose(): void;
-  onChanged(): void;
+  /** `stay` keeps the version on screen: a decision is about that one and makes no other. */
+  onChanged(options?: { stay?: boolean }): void;
   onComment?(): void;
   onComments?(): void;
   /** The page's own tools, listed first. */
@@ -61,13 +62,22 @@ export function ArtifactSheet({
   const back = () => {
     open.value = "menu";
   };
-  if (open.value === "share") return <ShareSheet artifact={artifact} onClose={back} onChanged={onChanged} />;
-  if (open.value === "decide") return <DecideSheet artifact={artifact} onClose={back} onDone={onChanged} />;
+  if (open.value === "share")
+    return <ShareSheet artifact={artifact} onClose={back} onChanged={() => onChanged()} />;
+  if (open.value === "decide")
+    return (
+      <DecideSheet
+        artifact={artifact}
+        version={version}
+        onClose={back}
+        onDone={() => onChanged({ stay: true })}
+      />
+    );
   if (open.value === "versions") return <VersionSheet artifact={artifact} onClose={back} />;
   if (open.value === "details")
     return (
       <Sheet title="Details" onClose={back}>
-        <DetailsRows artifact={artifact} onChanged={onChanged} />
+        <DetailsRows artifact={artifact} onChanged={() => onChanged()} />
       </Sheet>
     );
   if (open.value === "more")
@@ -75,7 +85,7 @@ export function ArtifactSheet({
       <ArtifactMenu
         artifact={artifact}
         onClose={back}
-        onChanged={onChanged}
+        onChanged={() => onChanged()}
         onShare={() => {
           open.value = "share";
         }}
@@ -89,7 +99,7 @@ export function ArtifactSheet({
   for (const page of artifact.pages) groups.set(page.group, [...(groups.get(page.group) ?? []), page]);
   const content = (
     <>
-      <ArchivedBanner menu={desktop} artifact={artifact} onChanged={onChanged} />
+      <ArchivedBanner menu={desktop} artifact={artifact} onChanged={() => onChanged()} />
       {listsPages(artifact.pages) &&
         [...groups.entries()].map(([group, pages]) => (
           <>

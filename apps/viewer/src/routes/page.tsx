@@ -41,7 +41,7 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
   const follow = () => {
     if (artifact && latest) held.value = { artifact: artifact.id, version: latest };
   };
-  const changed = () => remote.refresh().then(follow);
+  const changed = ({ stay = false } = {}) => remote.refresh().then(stay ? undefined : follow);
   const detail = usePoll<VersionDetail>(
     artifact && version ? `/api/artifacts/${artifact.id}/versions/${version}` : null,
     3_600_000,
@@ -141,7 +141,7 @@ function PageView({
   version: number;
   previous: number | null;
   threads: Remote<Thread[]>;
-  onChanged(): void;
+  onChanged(options?: { stay?: boolean }): void;
   onLatest(): void;
 }) {
   const pages = useSignal<HTMLButtonElement | null>(null);

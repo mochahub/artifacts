@@ -459,10 +459,13 @@ export function CommentsPanel(list: ListProps) {
  */
 export function DecideSheet({
   artifact,
+  version,
   onClose,
   onDone,
 }: {
   artifact: Artifact;
+  /** The one on screen. A newer one may be out, and nobody signs off what they haven't read. */
+  version: number;
   onClose(): void;
   onDone(): void;
 }) {
@@ -473,7 +476,7 @@ export function DecideSheet({
   async function submit() {
     try {
       await post(`/api/artifacts/${artifact.id}/decisions`, {
-        version: artifact.latestVersion,
+        version,
         kind: kind.value,
         note: note.value || null,
       });
@@ -495,7 +498,7 @@ export function DecideSheet({
     );
   }
   return (
-    <Sheet title={`Decide on v${artifact.latestVersion}`} onClose={onClose}>
+    <Sheet title={`Decide on v${version}`} onClose={onClose}>
       <div class="seg">
         <button
           type="button"
