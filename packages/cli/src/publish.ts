@@ -3,6 +3,7 @@ import { type Manifest, type Origin, PublishPrepared, PublishResult, SUMMARY_MAX
 import { detectAgent } from "./agent.ts";
 import { type LocalBrand, loadBrand } from "./brand/cache.ts";
 import { renderPath } from "./bundle/layout.ts";
+import { leftOutProblems } from "./bundle/left-out.ts";
 import { loadManifest } from "./bundle/manifest.ts";
 import type { Client } from "./client.ts";
 import { gitRepo, repoRoot } from "./git.ts";
@@ -25,7 +26,8 @@ export async function collect(
   const { manifest, problems } = loadManifest(root);
   if (!manifest) return { manifest: null, problems, rendered: null };
   const checked = await staticLint(root, manifest);
-  problems.push(...checked.problems, ...(await projectRules(root, manifest)));
+  problems.push(...checked.problems, ...leftOutProblems(root, checked.files));
+  problems.push(...(await projectRules(root, manifest)));
   // After the render check: a missing summary shouldn't stop someone looking at the contact sheet.
   const summary: Problem[] =
     options.lint && !manifest.summary

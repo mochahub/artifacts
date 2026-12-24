@@ -21,6 +21,9 @@ export const CONTACT_SHEET = `${LOCAL}/contact-sheet.png`;
 export const BRAND_FONTS = `${LOCAL}/brand-fonts`;
 export const DATA_DIR = `${LOCAL}/data`;
 export const PACK_DIR = `${LOCAL}/pack`;
+/** What a pull wouldn't write under its own name: the list, and copies named by hash. */
+export const LEFT_OUT = `${LOCAL}/left-out`;
+export const LEFT_OUT_LIST = `${LOCAL}/left-out.json`;
 
 export const FIXTURES = "fixtures";
 export const FIXTURE_DATA = `${FIXTURES}/data.json`;

@@ -2,13 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Artifact, BACKEND_BUNDLE, Manifest, PageCover, VersionBundle } from "@artifacts/schema";
+import { isBrandFont } from "../bundle/left-out.ts";
 import type { Input } from "../command.ts";
 import { printProblems } from "../lint/problem.ts";
 import { CliError, type Output } from "../output.ts";
 import { captureCovers } from "../render/render.ts";
 import { signedIn } from "../session.ts";
 import { namedArtifact, versionNumber } from "../target.ts";
-import { safeTarget, writeFiles } from "./library.ts";
+import { sayLeftOut, writeFiles } from "./library.ts";
 
 export async function coverCommand(
   { args: { sub, target }, flags, usage }: Input<"sub" | "target", { server?: string; version?: string }>,
@@ -36,8 +37,10 @@ export async function coverCommand(
     const renderDir = join(temporary, "renders");
     mkdirSync(root);
     mkdirSync(renderDir);
-    const files = bundle.files.filter((file) => safeTarget(root, file.path));
-    await writeFiles(root, files, () => true);
+    const { skipped } = await writeFiles(root, bundle.files, (path) => !isBrandFont(path));
+    sayLeftOut(skipped, "A cover that needs one of these is captured without it.", out);
+    const left = new Set(skipped.map((file) => file.path));
+    const files = bundle.files.filter((file) => !left.has(file.path));
     const backend = files.find((file) => file.path === BACKEND_BUNDLE)?.path;
     const { covers, problems } = captureCovers(
       root,
