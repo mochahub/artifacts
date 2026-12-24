@@ -111,6 +111,33 @@ export class Bucket {
     }
   }
 
+  /**
+   * An object whose type and size `wanted` accepts, in one request. The body of one it refuses isn't read:
+   * null then, as for a missing object.
+   */
+  async getIf(
+    key: string,
+    wanted: (head: { contentType: string | undefined; size: number }) => boolean,
+  ): Promise<{ body: Uint8Array; contentType: string | undefined } | null> {
+    const stop = new AbortController();
+    try {
+      const {
+        Body,
+        ContentType: contentType,
+        ContentLength: size = 0,
+      } = await this.s3.send(new GetObjectCommand({ Bucket: this.name, Key: key }), {
+        abortSignal: stop.signal,
+      });
+      if (wanted({ contentType, size }))
+        return { body: (await Body?.transformToByteArray()) ?? new Uint8Array(), contentType };
+      (Body as { destroy?(): void } | undefined)?.destroy?.();
+      return null;
+    } catch (error) {
+      if (statusOf(error) === 404) return null;
+      throw error;
+    }
+  }
+
   /** Part of an object, both ends included, so media can be read in pieces rather than whole. */
   async getRange(key: string, start: number, end: number): Promise<Uint8Array | null> {
     try {

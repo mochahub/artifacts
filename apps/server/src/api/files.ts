@@ -5,7 +5,7 @@ import { toResource } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
 import { signContentToken } from "../content/token.ts";
 import { lockArtifact } from "../db/locks.ts";
-import { artifacts, boardVersions, frames, pages, versions } from "../db/schema.ts";
+import { artifacts, pages, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody, readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
@@ -13,6 +13,7 @@ import { artifactParam } from "../http/resources.ts";
 import { type Routes, requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
 import { checkPrototypeCover } from "../library/covers.ts";
+import { NamedFiles } from "../library/named-files.ts";
 import { putBlob } from "../publish/blobs.ts";
 
 const CONTENT_TOKEN_MS = 2 * HOUR_MS;
@@ -23,62 +24,30 @@ const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 export function fileRoutes(routes: Routes, deps: Deps) {
   const { db, env, clock, bucket } = deps;
   const artifact = artifactParam(deps);
+  const named = new NamedFiles(db);
 
   routes.get("/api/artifacts/:id/r/:hash", { action: "artifact.read", resource: artifact }, async (c) => {
-    const id = c.req.param("id") as string;
     const hash = c.req.param("hash") as string;
-    if (!SHA256_HEX.test(hash)) throw new ApiError("not_found", "Not found.");
     // Only hashes a live version of this artifact uses, or any artifact's file could be read by hash.
-    const hashJson = JSON.stringify({ h: hash });
-    const [found] = await db
-      .select({ n: versions.n })
-      .from(versions)
-      .where(
-        and(
-          eq(versions.artifactId, id),
-          isNull(versions.deletedAt),
-          sql`(
-            jsonb_path_exists(${versions.files}, '$.*.hash ? (@ == $h)', ${hashJson}::jsonb)
-            or exists (
-              select 1 from ${pages}
-              where ${pages.versionId} = ${versions.id}
-                and ${pages.meta}->'cover'->>'hash' = ${hash}
-            )
-            or exists (
-              select 1 from ${frames}
-              where ${frames.versionId} = ${versions.id}
-                and jsonb_path_exists(${frames.renders}, '$.* ? (@ == $h)', ${hashJson}::jsonb)
-            )
-            or exists (
-              select 1 from ${boardVersions}
-              where ${boardVersions.versionId} = ${versions.id}
-                and (
-                  ${boardVersions.renders}->'thumbnail'->>'hash' = ${hash}
-                  or jsonb_path_exists(${boardVersions.snapshot}, '$.objects[*] ? (@.kind == "rendered_frame").data.renders.* ? (@ == $h)', ${hashJson}::jsonb)
-                )
-            )
-          )`,
-        ),
-      )
-      .limit(1);
-    if (!found) throw new ApiError("not_found", "Not found.");
+    if (!SHA256_HEX.test(hash) || !(await named.has(c.var.resource.row, hash)))
+      throw new ApiError("not_found", "Not found.");
     // The service worker can't read a bucket's answer without CORS, so it asks for the bytes (06).
     if (c.req.query("via") === "app") {
       // This is the viewer's own origin, and a publisher chooses every file's type. So only pictures come
       // out this way, and as a download that can't be opened as a page; anything else gets the redirect.
-      const head = await bucket.head(blobKey(hash));
-      if (head && IMAGE.test(head.contentType ?? "") && head.size <= MAX_IMAGE_BYTES) {
-        const object = await bucket.get(blobKey(hash));
-        if (!object) throw new ApiError("not_found", "Not found.");
-        return new Response(object.body, {
+      const picture = await bucket.getIf(
+        blobKey(hash),
+        ({ contentType, size }) => IMAGE.test(contentType ?? "") && size <= MAX_IMAGE_BYTES,
+      );
+      if (picture)
+        return new Response(picture.body, {
           headers: {
-            "Content-Type": head.contentType as string,
+            "Content-Type": picture.contentType as string,
             "Content-Disposition": "attachment",
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, max-age=86400",
           },
         });
-      }
     }
     // A publisher chose the type, and this link is on the viewer's domain: opened, it downloads, never runs.
     // Pictures and media in a page show all the same.
