@@ -101,8 +101,8 @@ Check that cropped images and controls stay clear.
 
 Artifacts' forbidden patterns override the upstream guidance. Avoid coloured
 bars down card edges, sparkle icons, violet for agents, tinted pill labels,
-frosted glass, gradient washes and middle dots between text. Use sentence case
-and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
+frosted glass, gradient washes, middle dots between text and arrows after link
+text. Use sentence case and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 The viewer's bar sits above the page and nothing of the viewer's lies over it, so
