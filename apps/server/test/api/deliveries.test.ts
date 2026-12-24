@@ -9,7 +9,15 @@ import {
 } from "@artifacts/schema";
 import { eq } from "drizzle-orm";
 import { sha256 } from "../../src/auth/secrets.ts";
-import { artifacts, connectors, deliveries, oauthGrants, threads, tokens } from "../../src/db/schema.ts";
+import {
+  artifacts,
+  connectors,
+  deliveries,
+  oauthGrants,
+  people,
+  threads,
+  tokens,
+} from "../../src/db/schema.ts";
 import { claimJobs, dispatch } from "../../src/deliveries/dispatcher.ts";
 import {
   claim,
@@ -517,7 +525,11 @@ describe("T3 deliveries", () => {
       reason: "An ambiguous match",
       candidates: [{ threadId: "thread-two", title: "Thread two", reason: "Same project" }],
     });
-    expect((await state(id)).asking?.id).toBe(deliveryId);
+    expect((await state(id)).asking).toMatchObject({ id: deliveryId, candidates: [{ title: "Thread two" }] });
+    // A reviewer can't answer, so they learn that it's asking and not what else is on the machine.
+    expect(
+      (await json<DeliveryState>(api(id, "deliveries", "GET", undefined, person.cookie))).asking,
+    ).toEqual({ id: deliveryId, candidates: [] });
     expect(
       (await api(id, `deliveries/${deliveryId}/answer`, "POST", { threadId: "thread-two" })).status,
     ).toBe(200);

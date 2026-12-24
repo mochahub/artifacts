@@ -38,9 +38,12 @@ function person(caller: Caller): Person {
   throw new ApiError("forbidden", "Sign in to change delivery settings.");
 }
 
+const mayChange = (caller: Person, artifact: LoadedArtifact) =>
+  isMemberOrUp(caller.person) && mayComment(caller, artifact, false);
+
 function deliveryMember(caller: Caller, artifact: LoadedArtifact): Person {
   const signedIn = person(caller);
-  if (!isMemberOrUp(signedIn.person) || !mayComment(signedIn, artifact, false))
+  if (!mayChange(signedIn, artifact))
     throw new ApiError("forbidden", "Only members with comment access can change delivery settings.");
   return signedIn;
 }
@@ -122,8 +125,11 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         }) ||
         null,
       held: (held && { id: held.id, count: held.commentCount }) || null,
+      // The candidates are other threads on someone's machine, so only whoever may choose one sees them.
       asking:
-        asking?.result?.outcome === "ask" ? { id: asking.id, candidates: asking.result.candidates } : null,
+        asking?.result?.outcome === "ask"
+          ? { id: asking.id, candidates: mayChange(caller, resource) ? asking.result.candidates : [] }
+          : null,
       last: last
         ? {
             status: last.status,

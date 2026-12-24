@@ -143,7 +143,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
 
 ### Viewer
 
-- **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`.
+- **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`. Everyone signed in who can read the artifact sees where its comments go. `asking.candidates` names other threads on someone's machine, so it is empty for anyone who can't answer: only members with comment access can.
 - **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments requires a browser session. Home changes are recorded in activity.
 - **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
 - **The artifact sheet** shows:
