@@ -193,9 +193,15 @@ export async function toResource(deps: AccessDb, row: ArtifactRow): Promise<Load
   return resource as LoadedArtifact;
 }
 
-export async function toProject(deps: AccessDb, row: ProjectRow): Promise<LoadedProject> {
-  const grants = await projectGrants(deps, row.orgId, { projectIds: [row.id] });
-  return {
+/** Many at once, in the order given: a list of projects costs what one does. */
+export async function toProjects(
+  deps: AccessDb,
+  orgId: string,
+  rows: ProjectRow[],
+): Promise<LoadedProject[]> {
+  if (rows.length === 0) return [];
+  const grants = await projectGrants(deps, orgId, { projectIds: rows.map((row) => row.id) });
+  return rows.map((row) => ({
     type: "project",
     kind: row.kind,
     id: row.id,
@@ -203,7 +209,12 @@ export async function toProject(deps: AccessDb, row: ProjectRow): Promise<Loaded
     tokenId: row.createdByToken,
     grants: projectLevels(grants.get(row.id) ?? []),
     row,
-  };
+  }));
+}
+
+export async function toProject(deps: AccessDb, row: ProjectRow): Promise<LoadedProject> {
+  const [place] = await toProjects(deps, row.orgId, [row]);
+  return place as LoadedProject;
 }
 
 /** Projects a person holds a grant on, seen or not through any artifact, as can() allows. */

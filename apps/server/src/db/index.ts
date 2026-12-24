@@ -43,10 +43,14 @@ function strictly(client: postgres.Sql): postgres.Sql {
 }
 
 /** `strict` is for tests. In production a query that slips through is slow, not refused. */
-export type PoolOptions = { max?: number; strict?: boolean };
+export type PoolOptions = { max?: number; strict?: boolean; onQuery?(query: string): void };
 
-export function connect(url: string, { max = 10, strict = false }: PoolOptions = {}) {
-  const client = postgres(url, { max, onnotice: () => {} });
+export function connect(url: string, { max = 10, strict = false, onQuery }: PoolOptions = {}) {
+  const client = postgres(url, {
+    max,
+    onnotice: () => {},
+    ...(onQuery ? { debug: (_connection: number, query: string) => onQuery(query) } : {}),
+  });
   return {
     db: drizzle({ client: strict ? strictly(client) : client, schema }),
     close: () => client.end({ timeout: 5 }),

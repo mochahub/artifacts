@@ -7,7 +7,7 @@ import type {
   WikiPage,
   WikiSpace,
 } from "@artifacts/schema";
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { type LoadedArtifact, type LoadedProject, toProject } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
@@ -141,33 +141,64 @@ const AUDIENCE_RANK = { me: 0, team: 1, org: 2 } as const;
 
 /** Audience uses actual grants; directory visibility controls which team names leave the server. */
 export async function wikiAudience(deps: Deps, caller: Caller, place: LoadedProject) {
-  const grants = await deps.db
-    .select({ team: teams })
-    .from(projectAccess)
-    .leftJoin(teams, eq(teams.id, projectAccess.teamId))
-    .where(eq(projectAccess.projectId, place.id));
-  const [readerToken] = await deps.db
-    .select({ id: tokens.id })
-    .from(tokens)
-    .where(
-      and(
-        eq(tokens.orgId, place.row.orgId),
-        eq(tokens.kind, "org"),
-        sql`${place.id} = any(${tokens.projectIds})`,
-        sql`'read' = any(${tokens.scopes})`,
-        isNull(tokens.revokedAt),
-        or(isNull(tokens.expiresAt), gt(tokens.expiresAt, deps.clock.now())),
+  const audiences = await wikiAudiences(deps, caller, [place]);
+  return audiences.get(place.id) as ReturnType<typeof audienceOf>;
+}
+
+/** Many at once, by project id: a list of wikis costs what one does. All are of one organization. */
+export async function wikiAudiences(deps: Deps, caller: Caller, places: LoadedProject[]) {
+  const orgId = places[0]?.row.orgId;
+  if (!orgId) return new Map<string, ReturnType<typeof audienceOf>>();
+  const ids = places.map((place) => place.id);
+  const [teamRows, readerTokens, [home]] = await Promise.all([
+    deps.db
+      .select({ projectId: projectAccess.projectId, team: teams })
+      .from(projectAccess)
+      .innerJoin(teams, eq(teams.id, projectAccess.teamId))
+      .where(inArray(projectAccess.projectId, ids))
+      .orderBy(projectAccess.createdAt, projectAccess.id),
+    deps.db
+      .select({ projectIds: tokens.projectIds })
+      .from(tokens)
+      .where(
+        and(
+          eq(tokens.orgId, orgId),
+          eq(tokens.kind, "org"),
+          arrayOverlaps(tokens.projectIds, ids),
+          sql`'read' = any(${tokens.scopes})`,
+          isNull(tokens.revokedAt),
+          or(isNull(tokens.expiresAt), gt(tokens.expiresAt, deps.clock.now())),
+        ),
       ),
-    )
-    .limit(1);
-  const [home] = await deps.db.select({ name: org.name }).from(org).where(eq(org.id, place.row.orgId));
+    deps.db.select({ name: org.name }).from(org).where(eq(org.id, orgId)),
+  ]);
+  const granted = Map.groupBy(teamRows, (row) => row.projectId);
+  const readByToken = new Set(readerTokens.flatMap((token) => token.projectIds ?? []));
+  return new Map(
+    places.map((place) => [
+      place.id,
+      audienceOf(caller, place, {
+        teams: (granted.get(place.id) ?? []).map(({ team }) => team),
+        readByToken: readByToken.has(place.id),
+        orgName: home?.name,
+      }),
+    ]),
+  );
+}
+
+function audienceOf(
+  caller: Caller,
+  place: LoadedProject,
+  found: { teams: (typeof teams.$inferSelect)[]; readByToken: boolean; orgName: string | undefined },
+) {
+  const { orgName } = found;
   const shared =
-    !!readerToken ||
-    grants.some((g) => g.team) ||
+    found.readByToken ||
+    found.teams.length > 0 ||
     place.grants.some((g) => g.personId !== place.row.createdBy);
-  const visibleTeams = grants.flatMap((g) =>
-    g.team && can(caller, "team.read", { type: "team", id: g.team.id, leadIds: [] })
-      ? [{ slug: g.team.slug, name: g.team.name }]
+  const visibleTeams = found.teams.flatMap((team) =>
+    can(caller, "team.read", { type: "team", id: team.id, leadIds: [] })
+      ? [{ slug: team.slug, name: team.name }]
       : [],
   );
   const kind = !place.restricted ? ("org" as const) : shared ? ("team" as const) : ("me" as const);
@@ -180,7 +211,7 @@ export async function wikiAudience(deps: Deps, caller: Caller, place: LoadedProj
       kind,
       label:
         kind === "org"
-          ? `Everyone in ${home?.name ?? "the organization"}`
+          ? `Everyone in ${orgName ?? "the organization"}`
           : kind === "me"
             ? isSelf
               ? "Only you"
@@ -192,7 +223,7 @@ export async function wikiAudience(deps: Deps, caller: Caller, place: LoadedProj
     },
     guidance: {
       edits: direct ? ("direct" as const) : ("suggestion" as const),
-      text: guidanceText(kind, isSelf, visibleTeams, home?.name),
+      text: guidanceText(kind, isSelf, visibleTeams, orgName),
     },
   };
 }

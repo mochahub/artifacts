@@ -184,6 +184,8 @@ export async function startTestServer(
     google?: GoogleProvider;
     /** Connections in the pool. One shows up anything that asks for a second while holding the first. */
     pool?: number;
+    /** Called with every query the server's pool sends, to count them. */
+    onQuery?(query: string): void;
   } = {},
 ) {
   const database = await createDatabase();
@@ -194,7 +196,7 @@ export async function startTestServer(
     clock,
     viewerDir: viewerFixture(),
     jobs: false,
-    pool: { max: options.pool, strict: true },
+    pool: { max: options.pool, strict: true, onQuery: options.onQuery },
     pushAllow: options.pushAllow,
     clientMetadata: options.clientMetadata,
     google: options.google,

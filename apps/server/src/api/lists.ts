@@ -7,7 +7,7 @@ import {
   Seen,
 } from "@artifacts/schema";
 import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
-import { heldProjects, type LoadedArtifact, toProject } from "../auth/access.ts";
+import { heldProjects, type LoadedArtifact, toProject, toProjects } from "../auth/access.ts";
 import { type Caller, guestCommentLink, viewerId } from "../auth/caller.ts";
 import { can, canAfterReauth } from "../auth/can.ts";
 import { containing } from "../db/index.ts";
@@ -32,16 +32,18 @@ import { ApiError } from "../http/errors.ts";
 import { etagJson } from "../http/etag.ts";
 import { artifactBySlug, artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
-import { buildCards, matchesType } from "../library/cards.ts";
+import { buildCards, matchesType, openCounts, outlines } from "../library/cards.ts";
 import { spaceFolders } from "../library/folders.ts";
 import { rateLimitSearch, searchHits, snippet } from "../library/search.ts";
 import { filteredSearchIds, searchIds, searchOptions } from "../library/search-filters.ts";
 import { ofType } from "../library/types.ts";
 import { visibleTo } from "../library/visible.ts";
 import { changedSince, hashesOf } from "../versions/diff.ts";
-import { wikiAudience } from "../wiki/service.ts";
+import { wikiAudiences } from "../wiki/service.ts";
 
 const RESULTS = 20;
+const RECENT = 20;
+const FRONT_PAGE = 20;
 const MAX_POSITION_CHARS = 2000;
 
 const visible = (deps: Deps, c: RouteRequest, projectId?: string) =>
@@ -179,7 +181,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     const type = c.req.query("type");
     const list = ofType(await visible(deps, c), type);
     const caller = c.get("caller");
-    const cards = (await buildCards(deps, caller, list)).filter((card) => !card.archivedAt);
+    const open = (await outlines(deps, caller, list)).filter(({ artifact }) => !artifact.row.archivedAt);
     const who = viewerId(caller);
     const seen = who.person
       ? await db
@@ -192,17 +194,29 @@ export function listRoutes(routes: Routes, deps: Deps) {
                 ? undefined
                 : inArray(
                     views.artifactId,
-                    cards.map((card) => card.id),
+                    open.map(({ artifact }) => artifact.id),
                   ),
             ),
           )
           .orderBy(desc(views.lastSeenAt))
-          .limit(20)
+          .limit(RECENT)
       : [];
-    const drafts = list
-      .filter(({ row }) => row.latestVersion === 0 && row.publisherId === who.person)
-      .map(({ row }) => row.id);
+    const drafts = open.flatMap(({ artifact: { row }, publishedAt }) =>
+      publishedAt === null && row.publisherId === who.person ? [row.id] : [],
+    );
     const ownDrafts = new Set(drafts);
+    const newest = open
+      .filter(({ artifact, publishedAt }) => publishedAt !== null || ownDrafts.has(artifact.id))
+      .map(({ artifact, publishedAt }) => ({ id: artifact.id, at: publishedAt ?? artifact.row.createdAt }))
+      .sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id))
+      .slice(0, FRONT_PAGE);
+    // A card costs far more than its outline, so only these get one.
+    const shown = new Set([...drafts, ...seen.map((row) => row.artifactId), ...newest.map((row) => row.id)]);
+    const cards = await buildCards(
+      deps,
+      caller,
+      open.flatMap(({ artifact, waiting }) => (waiting || shown.has(artifact.id) ? [artifact] : [])),
+    );
     const byId = new Map(cards.map((card) => [card.id, card]));
     const body: Home = {
       waiting: cards.filter((card) => card.status.kind === "waiting"),
@@ -210,19 +224,19 @@ export function listRoutes(routes: Routes, deps: Deps) {
         const card = byId.get(id);
         return card ? [card] : [];
       }),
-      frontPage: cards
-        .filter((card) => card.latestVersion > 0 || ownDrafts.has(card.id))
-        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id))
-        .slice(0, 20),
+      frontPage: newest.flatMap(({ id }) => {
+        const card = byId.get(id);
+        return card ? [card] : [];
+      }),
     };
     return etagJson(c, body);
   });
 
   routes.get("/api/projects", { action: "project.list" }, async (c) => {
+    const caller = c.get("caller");
     const list = ofType(await visible(deps, c), c.req.query("type"));
-    const cards = await buildCards(deps, c.get("caller"), list);
     const orgId = c.get("org").id;
-    const held = c.req.query("type") === undefined ? await heldProjects(deps, orgId, c.get("caller")) : [];
+    const held = c.req.query("type") === undefined ? await heldProjects(deps, orgId, caller) : [];
     const projectIds = [...new Set(list.map(({ row }) => row.projectId))];
     const seen = projectIds.length
       ? await db.select().from(projects).where(inArray(projects.id, projectIds))
@@ -230,44 +244,53 @@ export function listRoutes(routes: Routes, deps: Deps) {
     // A grant shows a project before anything in it is visible, or a new grantee couldn't reach it.
     const merged = [...seen, ...held.filter((row) => !projectIds.includes(row.id))];
     const team = c.req.query("team");
-    const onTeam = team ? await teamProjects(orgId, c.get("caller"), team) : null;
-    const rows = onTeam ? merged.filter((row) => onTeam.has(row.id)) : merged;
+    const onTeam = team ? await teamProjects(orgId, caller, team) : null;
     const q = c.req.query("q");
+    const rows = merged.filter(
+      (row) => (!onTeam || onTeam.has(row.id)) && (matches(row.name, q) || matches(row.slug, q)),
+    );
     const type = c.req.query("type");
     const sort = c.req.query("sort") === "name" ? "name" : "recent";
-    const body = (
-      await Promise.all(
-        rows
-          .filter((row) => matches(row.name, q) || matches(row.slug, q))
-          .map(async (row) => {
-            const own = list.filter((entry) => entry.row.projectId === row.id);
-            const live = own.filter((entry) => !entry.row.archivedAt && matchesType(entry.row, type));
-            if (type && !live.length) return null;
-            const updated = own.reduce(
-              (latest, entry) => Math.max(latest, entry.row.updatedAt.getTime()),
-              own.length === 0 ? row.updatedAt.getTime() : 0,
-            );
-            return {
-              id: row.id,
-              canPublish: can(c.get("caller"), "project.publish", await toProject(deps, row)),
-              slug: row.slug,
-              name: row.name,
-              repo: row.repo,
-              ...(row.kind === "wiki"
-                ? await wikiAudience(deps, c.get("caller"), await toProject(deps, row))
-                : {}),
-              artifactCount: live.length,
-              openCount: cards
-                .filter((card) => live.some((entry) => entry.row.id === card.id))
-                .reduce((sum, card) => sum + card.counts.open, 0),
-              updatedAt: new Date(updated).toISOString(),
-              restricted: row.restricted,
-              kind: row.kind,
-            };
-          }),
-      )
-    )
-      .filter((row) => row !== null)
+    const places = await toProjects(deps, orgId, rows);
+    const [open, audiences] = await Promise.all([
+      // As cards count them: what's archived, or not published yet, has none.
+      openCounts(
+        deps,
+        list.filter(({ row }) => !row.archivedAt && row.latestVersion > 0),
+      ),
+      wikiAudiences(
+        deps,
+        caller,
+        places.filter((place) => place.row.kind === "wiki"),
+      ),
+    ]);
+    const inProject = Map.groupBy(list, ({ row }) => row.projectId);
+    const body = places
+      .flatMap((place) => {
+        const { row } = place;
+        const own = inProject.get(row.id) ?? [];
+        const live = own.filter((entry) => !entry.row.archivedAt && matchesType(entry.row, type));
+        if (type && !live.length) return [];
+        const updated = own.reduce(
+          (latest, entry) => Math.max(latest, entry.row.updatedAt.getTime()),
+          own.length === 0 ? row.updatedAt.getTime() : 0,
+        );
+        return [
+          {
+            id: row.id,
+            canPublish: can(caller, "project.publish", place),
+            slug: row.slug,
+            name: row.name,
+            repo: row.repo,
+            ...audiences.get(row.id),
+            artifactCount: live.length,
+            openCount: live.reduce((sum, entry) => sum + (open.get(entry.row.id) ?? 0), 0),
+            updatedAt: new Date(updated).toISOString(),
+            restricted: row.restricted,
+            kind: row.kind,
+          },
+        ];
+      })
       .sort((a, b) =>
         sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt),
       );
