@@ -8,14 +8,15 @@ let current = 0;
 function move(offset) {
   const index = current + offset;
   if (index < 0 || index >= slides.length) return;
-  slides[current].hidden = true;
   current = index;
-  slides[current].hidden = false;
+  for (const [at, slide] of slides.entries()) slide.hidden = at !== current;
   counter.value = `${current + 1} / ${slides.length}`;
   previous.setAttribute("aria-disabled", String(current === 0));
   next.setAttribute("aria-disabled", String(current === slides.length - 1));
 }
 
+// Counts the slides there are, and hides all but the first, whatever the HTML says.
+move(0);
 previous.addEventListener("click", () => move(-1));
 next.addEventListener("click", () => move(1));
 document.addEventListener("keydown", (event) => {

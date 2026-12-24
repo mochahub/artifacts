@@ -7,7 +7,7 @@ const claim = teams.find((team) => team.claim) ?? teams[0];
 
 document.querySelector("#total").textContent = number.format(total);
 document.querySelector("#share").textContent = total ? percent.format(claim.value / total) : "—";
-document.querySelector("#share-label").textContent = `Share sent to ${claim.label}`;
+if (claim) document.querySelector("#share-label").textContent = `Share sent to ${claim.label}`;
 
 function draw(chart, tag, attributes, value = "") {
   const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -38,7 +38,9 @@ for (const [index, { x, y }] of points.entries()) {
 
 const teamChart = document.querySelector("#teams");
 const teamMax = Math.max(1, ...teams.map(({ value }) => value));
-draw(teamChart, "line", { x1: 84, x2: 84, y1: 17, y2: 157, class: "guide" });
+// Taller with each team, so none falls off the end.
+teamChart.setAttribute("viewBox", `0 0 330 ${45 + 43 * teams.length}`);
+draw(teamChart, "line", { x1: 84, x2: 84, y1: 17, y2: 28 + 43 * teams.length, class: "guide" });
 for (const [index, team] of teams.entries()) {
   const { label, value } = team;
   const y = 33 + index * 43;

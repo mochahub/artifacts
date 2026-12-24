@@ -28,7 +28,7 @@
 }
 .cover h1 {
   margin: auto 0;
-  max-width: 980px;
+  max-width: 930px;
   font: 400 76px / 1.06 var(--art-display);
   letter-spacing: -0.015em;
 }

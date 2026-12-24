@@ -184,6 +184,21 @@ describe("type starters in WebKit, in the viewer's kind of frame", () => {
     await page.close();
   });
 
+  test("a sheet has a row for every starting row, and none is needed", async () => {
+    const html = TYPE_STARTERS.sheets["index.html"];
+    edited.set("sheets/index.html", html.replace('"a1": "1042"', '"a1": "1042", "b25": "Finance"'));
+    const long = await open("sheets");
+    await long.frame.locator(status("Ready to edit")).waitFor();
+    expect(await long.frame.locator(cell("b25")).inputValue()).toBe("Finance");
+    await long.page.close();
+    edited.set("sheets/index.html", html.replace(/<script type="application\/json".*?<\/script>/s, ""));
+    const blank = await open("sheets");
+    await blank.frame.locator(status("Ready to edit")).waitFor();
+    expect(await blank.frame.locator("tbody tr").count()).toBe(20);
+    await blank.page.close();
+    edited.delete("sheets/index.html");
+  });
+
   test("a sheet that didn't load can be tried again", async () => {
     const { page, frame } = await open("sheets", { failing: "get" });
     await frame.locator(status("Couldn’t load the sheet.")).waitFor();
@@ -196,7 +211,12 @@ describe("type starters in WebKit, in the viewer's kind of frame", () => {
 
   test("slides show one at a time whatever their layout, and follow a presentation remote", async () => {
     edited.set("slides/style.css", `${TYPE_STARTERS.slides["style.css"]}\n.slide { display: grid; }`);
+    const html = TYPE_STARTERS.slides["index.html"];
+    edited.set("slides/index.html", html.replace("<section", '<section class="slide"></section>\n<section'));
     const { page, frame } = await open("slides");
+    // The added slide isn't marked hidden, and nobody changed the counter in the HTML.
+    await frame.locator('#counter:text-is("1 / 4")').waitFor();
+    expect(await frame.locator(".slide:visible").count()).toBe(1);
     await frame.locator("#next").focus();
     for (const [key, at] of [
       ["PageDown", 2],
@@ -204,7 +224,7 @@ describe("type starters in WebKit, in the viewer's kind of frame", () => {
       ["PageUp", 2],
     ] as const) {
       await page.keyboard.press(key);
-      expect(await frame.locator("#counter").textContent()).toBe(`${at} / 3`);
+      expect(await frame.locator("#counter").textContent()).toBe(`${at} / 4`);
       expect(await frame.locator(".slide:visible").count()).toBe(1);
     }
     await page.close();
@@ -218,6 +238,27 @@ describe("type starters in WebKit, in the viewer's kind of frame", () => {
     expect(await frame.locator("#share").textContent()).toBe("65.2%");
     expect(await frame.locator("#share-label").textContent()).toBe("Share sent to Payments");
     await page.close();
+    edited.delete("data/index.html");
+  });
+
+  test("a data page shows every bar of five teams, and survives having none", async () => {
+    const html = TYPE_STARTERS.data["index.html"];
+    const withTeams = (teams: object[]) =>
+      html.replace(/"teams": \[.*\]/, `"teams": ${JSON.stringify(teams)}`);
+    edited.set("data/index.html", withTeams([5, 4, 3, 2, 1].map((value) => ({ label: `T${value}`, value }))));
+    const five = await open("data");
+    await five.frame.locator("#teams rect").nth(4).waitFor();
+    const [chart, last] = await Promise.all(
+      ["#teams", "#teams rect:last-of-type"].map((at) => five.frame.locator(at).boundingBox()),
+    );
+    expect(last.y + last.height).toBeLessThan(chart.y + chart.height);
+    await five.page.close();
+    edited.set("data/index.html", withTeams([]));
+    const none = await open("data");
+    await none.frame.locator("#weekly circle").first().waitFor();
+    expect(await none.frame.locator("#share").textContent()).toBe("—");
+    await none.page.close();
+    edited.delete("data/index.html");
   });
 
   test("a link on a starter takes the page's text colour in dark mode", async () => {
