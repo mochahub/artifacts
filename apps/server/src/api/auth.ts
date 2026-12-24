@@ -1,6 +1,7 @@
 import type { Me, PersonResponse, ResetPreview, SessionList } from "@artifacts/schema";
 import { ChangePassword, PASSWORD_MAX, PasswordSignIn, Reauth, ResetPassword } from "@artifacts/schema";
 import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { mayTouchRole, runsTheOrg } from "../auth/can.ts";
 import { lockLiveCaller, lockPerson } from "../auth/live.ts";
 import type { Passkeys } from "../auth/passkeys.ts";
 import { endSignIns, revokeGrant, revokeIssued } from "../auth/revoke.ts";
@@ -269,6 +270,14 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
       await lockOwners(tx);
       const person = await lockPerson(tx, link.personId);
       if (!person || person.removedAt) throw new ApiError("gone", "This reset link no longer works.");
+      // The link speaks for whoever issued it, so it works only while they could still issue it for this
+      // person's role now (03, "People"). The setup token's recovery links have no issuer.
+      if (link.createdBy) {
+        const [issuer] = await tx.select().from(people).where(eq(people.id, link.createdBy));
+        if (!issuer || issuer.removedAt || !runsTheOrg(issuer) || !mayTouchRole(issuer, person.role)) {
+          throw new ApiError("gone", "This reset link no longer works. Ask an admin for a new one.");
+        }
+      }
       const used = await tx
         .update(resetLinks)
         .set({ usedAt: now })

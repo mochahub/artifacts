@@ -344,6 +344,53 @@ describe("people, invites and tokens", () => {
     expect((await t.api("/api/me", { cookie: second.cookie })).status).toBe(200);
   });
 
+  describe("a reset link works only while its issuer could still issue it", () => {
+    const role = (id: string, to: string) =>
+      t.api(`/api/people/${id}`, { method: "PATCH", cookie: owner, json: { role: to } });
+    const resetLink = async (id: string, auth: { cookie?: string; bearer?: string }) => {
+      const made = await t.api(`/api/people/${id}/reset-link`, { method: "POST", ...auth });
+      expect(made.status).toBe(200);
+      return `/api/reset/${(await json<{ url: string }>(made)).url.split("/reset/")[1]}`;
+    };
+    const use = (path: string) => t.api(path, { method: "POST", json: { password: "a brand new password" } });
+
+    test("an admin's link for a member who has since become an owner", async () => {
+      const admin = await invited("issuer-a@example.com", "admin");
+      const target = await invited("target-a@example.com", "member");
+      const link = await resetLink(target.id, { cookie: admin.cookie });
+      expect((await role(target.id, "owner")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("an owner's link for another owner, once the issuer is an admin", async () => {
+      const issuer = await invited("issuer-b@example.com", "admin");
+      const target = await invited("target-b@example.com", "admin");
+      expect((await role(issuer.id, "owner")).status).toBe(200);
+      expect((await role(target.id, "owner")).status).toBe(200);
+      const link = await resetLink(target.id, { cookie: issuer.cookie });
+      expect((await role(issuer.id, "admin")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("a token's link for a member who has since become an admin", async () => {
+      const target = await invited("target-c@example.com", "member");
+      const link = await resetLink(target.id, { bearer: token });
+      expect((await role(target.id, "admin")).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+      expect((await t.api("/api/me", { cookie: target.cookie })).status).toBe(200);
+    });
+
+    test("a link whose issuer and target keep their roles works once", async () => {
+      const admin = await invited("issuer-d@example.com", "admin");
+      const target = await invited("target-d@example.com", "member");
+      const link = await resetLink(target.id, { cookie: admin.cookie });
+      expect((await use(link)).status).toBe(200);
+      expect((await use(link)).status).toBe(410);
+    });
+  });
+
   test("losing admin ends what they issued, like removal does", async () => {
     const admin = await invited("demoted@example.com", "admin");
     const sam = await idOf("sam@example.com");

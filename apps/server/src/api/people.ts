@@ -302,10 +302,18 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
         throw new ApiError("conflict", "There must always be an owner.");
       }
       await tx.update(people).set({ role }).where(eq(people.id, current.id));
+      const now = clock.now();
+      // A reset link made for the old role mustn't open the new one: a token may reset a member, never
+      // an admin.
+      if (role !== current.role) {
+        await tx
+          .update(resetLinks)
+          .set({ usedAt: now })
+          .where(and(eq(resetLinks.personId, current.id), isNull(resetLinks.usedAt)));
+      }
       // Losing admin ends what they issued, as removal does: an admin invite, a reset link or an
       // organization token from before would otherwise hand the same power straight back.
       if (runsTheOrg(current) && !runsTheOrg({ role })) {
-        const now = clock.now();
         await revokeIssued(tx, current.id, now);
         await revokeOrgTokens(tx, current.id, now);
       }
