@@ -125,3 +125,28 @@ test("a gallery's picture takes focus, and gives it back when it closes", async 
   await expect(light).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test("on a phone, Home's controls and the drawer's are at least 44px to press", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone", "a mouse needs no such room");
+  const reach = (selector: string) =>
+    page.locator(selector).evaluateAll((elements) =>
+      elements.map((element) => {
+        const box = element.getBoundingClientRect();
+        const spread = Number.parseFloat(getComputedStyle(element, "::after").top) || 0;
+        return Math.round(Math.min(box.width, box.height) - 2 * Math.min(0, spread));
+      }),
+    );
+  await page.goto("/");
+  await expect(page.locator(".home-log a").first()).toBeVisible();
+  for (const selector of [".home-tools > :is(a, button)", ".home-log a"]) {
+    const sizes = await reach(selector);
+    expect(sizes.length, selector).toBeGreaterThan(0);
+    expect(Math.min(...sizes), selector).toBeGreaterThanOrEqual(44);
+  }
+
+  await page.goto("/camerabuddy/roadmap/plan");
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(page.locator(".drawer .rail-branch button").first()).toBeVisible();
+  for (const selector of [".drawer .rail-branch button", ".drawer .theme-seg button"])
+    expect(Math.min(...(await reach(selector))), selector).toBeGreaterThanOrEqual(44);
+});
