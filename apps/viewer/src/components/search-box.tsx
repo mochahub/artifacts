@@ -1,12 +1,5 @@
-import {
-  parseSearchQuery,
-  SEARCH_FILTER_KEYS,
-  type SearchFilterKey,
-  type SearchFilters,
-  type SearchOptions,
-  type SearchResults,
-  withoutSearchFilter,
-} from "@artifacts/schema";
+import type { SearchFilterKey, SearchFilters, SearchOptions, SearchResults } from "@artifacts/schema";
+import { parseSearchQuery, SEARCH_FILTER_KEYS, withoutSearchFilter } from "@artifacts/schema/search";
 import { batch, useSignal } from "@preact/signals";
 import { Check, Search as SearchIcon, X } from "lucide-preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";

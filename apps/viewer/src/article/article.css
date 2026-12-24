@@ -192,13 +192,17 @@
   position: relative;
   scroll-margin-top: 90px;
 }
-/* Changes since the version before (diff.ts): in the page all along, shown only while Changes is on. */
+/* As tall with only its words as with Show beside them, which comes with the count, and on a phone in two
+   lines. */
+.article .chg-line {
+  min-height: 68px;
+  line-height: 1.35;
+  margin-bottom: 16px;
+}
+/* Changes since the version before (diff.ts), in the page while Changes is on. */
 .article ins.chg {
   text-decoration: none;
   color: inherit;
-}
-.article:not(.show-changes) :is(del.chg, .chg-gone) {
-  display: none;
 }
 .article.show-changes ins.chg {
   background: var(--add-hl);

@@ -28,7 +28,7 @@ type Props = {
   pinned?: number | null;
   version: number;
   threads: Remote<Thread[]>;
-  onChanged(): void;
+  onChanged(options?: { stay?: boolean }): void;
 };
 
 /** What the review of the page on show does with the frame: that it loaded, and what it says about places in it. */

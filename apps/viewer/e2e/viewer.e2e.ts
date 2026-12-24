@@ -244,7 +244,6 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   await expect(page.locator('[data-block="phase-0/p2"]')).toBeVisible();
   await expect(page.locator('[data-verdict="verified"]')).toBeVisible();
   await expect(page.locator(".article svg").first()).toBeVisible();
-  // Visible: a picture v2 replaced is kept, hidden, until Changes is on.
   const figure = page.locator(".article figure img").filter({ visible: true }).first();
   await expect(figure).toHaveJSProperty("complete", true);
   await figure.evaluate((img: HTMLImageElement) => img.decode());
@@ -253,9 +252,10 @@ test("the article: blocks, embeds, changed sections, settings and contents", asy
   await expect(page.getByText(/^Changed in \d+ places? since v1\.$/)).toBeVisible();
   await expect(page).toHaveTitle("Plan – Camera Buddy roadmap – Mochahub");
   await shot(page, "03-1-reading", desktop);
-  // The words v2 added, marked where they are; hidden until Changes is on.
-  await expect(page.locator(".article ins.chg")).toHaveText("a faster");
+  // The words v2 added, marked where they are once Changes is on.
+  await expect(page.locator(".article :is(ins, del).chg")).toHaveCount(0);
   await chooseMore(page, "Show changes");
+  await expect(page.locator(".article [data-block] ins.chg")).toHaveText("a faster");
   await expect(page.locator(".show-changes ins.chg", { hasText: "a faster" })).toBeInViewport();
 
   expect(await overflowsSideways(page)).toBe(false);

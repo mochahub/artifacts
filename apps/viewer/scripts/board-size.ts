@@ -66,4 +66,13 @@ if (early.length) {
   console.error(`the editor loads before Edit: ${early.join(", ")}`);
   failed = true;
 }
+// Search and a canvas check nothing, so they never fetch the validation library: 37 KB for nothing (06).
+for (const src of ["src/routes/search.tsx", "src/canvas/view.tsx"]) {
+  const heavy = [...closure(manifest, keyOf(src))].find(
+    (file) => file.endsWith(".js") && readFileSync(join(dist, file), "utf8").includes("ZodError"),
+  );
+  if (!heavy) continue;
+  console.error(`${src} loads the schema library: ${heavy}`);
+  failed = true;
+}
 if (failed) process.exit(1);

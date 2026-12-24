@@ -1,6 +1,7 @@
 import type { Artifact, Thread } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { useLocation } from "preact-iso";
 import { tapped } from "../notify.ts";
 import type { Remote } from "../poll.ts";
 import { CommentSheet, CommentsPanel, CommentsSheet, type Draft, ThreadSheet } from "./sheets.tsx";
@@ -42,9 +43,11 @@ export function useReview<D extends Draft = Draft>({
 
   // ?c=<n> opens a thread, once for each link or tapped notification.
   const deepLinked = useRef("");
-  const link = `${location.search}/${tapped.value}`;
+  // The address of the page on screen, which the browser's is ahead of while the next one is fetched.
+  const { query } = useLocation();
+  const link = `${query.c}/${tapped.value}`;
   useEffect(() => {
-    const n = Number(new URLSearchParams(location.search).get("c"));
+    const n = Number(query.c);
     if (deepLinked.current === link || !n || all.length === 0) return;
     const thread = all.find((entry) => entry.n === n);
     if (!thread) return;

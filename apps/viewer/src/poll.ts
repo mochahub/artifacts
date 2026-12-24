@@ -13,15 +13,36 @@ export type Remote<T> = {
   refresh(): Promise<void>;
 };
 
-const remembered = new Map<string, { text: string; data: unknown }>();
+/** `ahead`: when it was fetched for a page about to open, which needn't ask again on arriving. */
+const remembered = new Map<string, { text: string; data: unknown; ahead?: number }>();
+const AHEAD_MS = 10_000;
 const REMEMBER = 60;
 effect(() => {
   void identityEpoch.value;
   remembered.clear();
 });
 
-/** Each mounted poll owns its answer and only accepts requests from its identity and current path. */
-export function pollState<T>(path: string | null, epoch: number, keep: boolean, fresh = !keep) {
+/** The answer already here for a path, or undefined. */
+export const recall = <T>(path: string) => remembered.get(path)?.data as T | undefined;
+
+/** Whether what is here was fetched just now, for the page about to open. */
+export const isAhead = (path: string) => Date.now() - (remembered.get(path)?.ahead ?? 0) < AHEAD_MS;
+
+/** Fetches what a page will poll, before it is on screen. Never rejects: a failure is the page's to show. */
+export async function fetchAhead<T>(path: string, { text = false } = {}): Promise<T | null> {
+  const state = pollState<T>(path, identityEpoch.peek(), true, false, text);
+  await state.refresh(path, () => true);
+  const entry = remembered.get(path);
+  if (state.error.peek() || !entry) return null;
+  entry.ahead = Date.now();
+  return entry.data as T;
+}
+
+/**
+ * Each mounted poll owns its answer and only accepts requests from its identity and current path. With
+ * `text`, the answer isn't JSON and is kept as it came.
+ */
+export function pollState<T>(path: string | null, epoch: number, keep: boolean, fresh = !keep, text = false) {
   const known = (path: string | null) => (keep && !fresh && path ? remembered.get(path) : undefined);
   const seen = known(path);
   const data = signal<T | null>((seen?.data as T) ?? null);
@@ -62,15 +83,15 @@ export function pollState<T>(path: string | null, epoch: number, keep: boolean, 
           finished = request - 1;
         }
       }
-      const text = await readText(response);
+      const body = await readText(response);
       if (!current()) return;
-      if (text !== last) {
-        data.value = parseJson<T>(response.status, text);
-        last = text;
+      if (body !== last) {
+        data.value = text ? (body as T) : parseJson<T>(response.status, body);
+        last = body;
       }
       if (keep) {
         remembered.delete(path);
-        remembered.set(path, { text, data: data.value });
+        remembered.set(path, { text: body, data: data.value });
         if (remembered.size > REMEMBER) remembered.delete(remembered.keys().next().value as string);
       }
       error.value = null;
@@ -79,6 +100,8 @@ export function pollState<T>(path: string | null, epoch: number, keep: boolean, 
       error.value =
         failure instanceof ApiFailure ? failure : new ApiFailure(0, "network", "Couldn't reach the server.");
       last = undefined;
+      // What is here answered another address: it must not stand in for this one.
+      if (settled !== path) data.value = null;
     }
     finished = request;
     settled = path;
@@ -98,24 +121,30 @@ export function pollState<T>(path: string | null, epoch: number, keep: boolean, 
 export function usePoll<T>(
   path: string | null,
   everyMs: number,
-  { remember = true, fresh = !remember }: { remember?: boolean; fresh?: boolean } = {},
+  {
+    remember = true,
+    fresh = !remember,
+    text = false,
+  }: { remember?: boolean; fresh?: boolean; text?: boolean } = {},
 ): Remote<T> {
   const epoch = identityEpoch.value;
   const state = useMemo(
-    () => pollState<T>(path, epoch, remember, fresh),
+    () => pollState<T>(path, epoch, remember, fresh, text),
     [epoch, remember, fresh, fresh ? path : null],
   );
   const address = useMemo(() => ({ path }), [path]);
   const current = useRef<typeof address | null>(address);
   current.current = address;
+  // While rendering, so an answer already here is drawn with its address and not a frame later.
+  useMemo(() => state.start(path), [state, address]);
 
   async function refresh() {
     if (path) await state.refresh(path, () => current.current === address);
   }
   useEffect(() => {
     current.current = address;
-    state.start(path);
-    refresh();
+    if (!path || fresh || !isAhead(path)) refresh();
+    else delete remembered.get(path)?.ahead;
     let ticks = 0;
     const timer = setInterval(() => {
       ticks += 1;

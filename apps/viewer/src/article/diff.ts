@@ -1,9 +1,8 @@
 /**
  * What changed in an article since the version before, marked in the page itself: added words in
  * `<ins class="chg">`, removed words in `<del class="chg">` where they used to be, a whole added block
- * with `.chg-new` and a whole removed one put back as `.chg-gone`. The marks stay in the page and the
- * stylesheet shows them only while Changes is on, so the removed words are never the author's text:
- * comments skip them (marks.ts).
+ * with `.chg-new` and a whole removed one put back as `.chg-gone`. The marks are in the page only while
+ * Changes is on. The removed words are never the author's text: comments skip them (marks.ts).
  */
 
 /** Removed words and blocks: not part of the current version, so not quoted or highlighted. */
@@ -270,7 +269,7 @@ const rows = (table: Element) => [...table.querySelectorAll(":scope > * > tr, :s
 function siblings(
   then: Element[],
   now: Element[],
-  parent: Element,
+  parent: ParentNode,
   edit: (then: Element, now: Element) => number,
 ) {
   let count = 0;
@@ -335,14 +334,21 @@ function replace(then: Element, now: Element) {
   return 1;
 }
 
-/**
- * Marks in `root` (the rendered article) what changed since `previous` (the version before, as HTML).
- * Returns how many places changed.
- */
-export function markChanges(root: HTMLElement, previous: string) {
+const parse = (html: string) => {
   const template = document.createElement("template");
-  template.innerHTML = previous;
-  return siblings([...template.content.children], [...root.children], root, block);
+  template.innerHTML = html;
+  return template;
+};
+
+/**
+ * The article with what changed since `previous` marked in it (both as HTML), and how many places did.
+ * Worked out on a copy: the page being read is touched only when Changes is turned on.
+ */
+export function markChanges(html: string, previous: string) {
+  const marked = parse(html);
+  const root = marked.content;
+  const count = siblings([...parse(previous).content.children], [...root.children], root, block);
+  return { count, html: marked.innerHTML };
 }
 
 /** The first mark, to bring into view when Changes is turned on. */

@@ -1,12 +1,15 @@
-import type { Artifact, ContentToken, DataScope, VersionPage } from "@artifacts/schema";
+import type { Artifact, DataScope, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
-import { message, post } from "../api.ts";
+import { ApiFailure, isMissing } from "../api.ts";
+import { LoadFailed } from "../components/placeholder.tsx";
+import { ownPress } from "../own-press.ts";
 import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
-import { type Press, pressFor, resolveLink } from "./links.ts";
-import { type FrameBase, frameBase, usable } from "./token.ts";
+import { type Press, pressedThere, pressFor, resolveLink } from "./links.ts";
+import type { FrameBase } from "./token.ts";
+import { askBase, baseFor, dropBase } from "./warm.ts";
 
 type Props = {
   artifact: Artifact;
@@ -36,7 +39,9 @@ type Props = {
 export function LiveFrame({ artifact, version, path, page, pages, pinned, width, height, ...events }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const src = useSignal<string | null>(null);
+  /** Words from the server when asking again can't help, or "" when it can. */
   const error = useSignal<string | null>(null);
+  const attempt = useSignal(0);
   const offer = useSignal<Press | null>(null);
   const { route } = useLocation();
   // Keep the bridge attached while its handlers change.
@@ -73,7 +78,12 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     // those. A page beside this one only moves the frame, so those follow as fast as they are pressed.
     const now = performance.now();
     const active = navigator.userActivation?.isActive ?? true;
-    const pressed = active && (action.kind === "page" || now - followed.current > FOLLOW_GAP_MS);
+    const pressed = pressedThere(action.kind, {
+      active,
+      now,
+      ownPress: ownPress(),
+      followed: followed.current,
+    });
     followed.current = now;
     if (!pressed) offer.value = press;
     else if (press.download) saveFile(press.href);
@@ -107,25 +117,32 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
       moving.current = true;
       frame.location.replace(href);
     };
-    const of = `${artifact.id}/${version}`;
-    if (usable(base.current, of, Date.now())) open(base.current);
-    else
-      post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version }).then(
-        (token) => {
+    const known = baseFor(artifact.id, version);
+    if (known) {
+      base.current = known;
+      open(known);
+    } else
+      askBase(artifact.id, version).then(
+        (asked) => {
           if (!current) return;
-          base.current = frameBase(token, of);
-          open(base.current);
+          base.current = asked;
+          open(asked);
         },
         (failure) => {
           if (!current) return;
           src.value = null;
-          error.value = message(failure, "Live previews aren't available.");
+          // 409: this server has no address to show pages from.
+          error.value =
+            isMissing(failure) || (failure instanceof ApiFailure && failure.status === 409)
+              ? (failure as ApiFailure).message
+              : "";
         },
       );
     return () => {
       current = false;
     };
-  }, [artifact.id, version, path, src, error, offer, page]);
+  }, [artifact.id, version, path, src, error, offer, page, attempt.value]);
+  useEffect(() => () => dropBase(base.current), []);
 
   // Before paint: a cached page can run and post while a plain effect is still waiting, and a request
   // nobody heard is never answered.
@@ -141,7 +158,20 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     });
   }, [src.value, artifact.id, artifact.permissions.comment]);
 
-  if (error.value) return <p class="err">{error.value}</p>;
+  if (error.value !== null)
+    return (
+      <div class="live-failed">
+        {error.value ? (
+          <p class="empty">{error.value}</p>
+        ) : (
+          <LoadFailed
+            retry={() => {
+              attempt.value += 1;
+            }}
+          />
+        )}
+      </div>
+    );
   if (!src.value) return null;
   return (
     <>
@@ -176,8 +206,6 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
   );
 }
 
-/** Two links out of the artifact can't be followed closer together than this: a press is one of them. */
-const FOLLOW_GAP_MS = 400;
 const OFFER_MS = 10_000;
 /** Long enough to read one line twice. */
 const NOTICE_MS = 6_000;

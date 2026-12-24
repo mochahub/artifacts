@@ -1,10 +1,15 @@
 import { useSignal } from "@preact/signals";
-import { render } from "preact";
+import { type ComponentType, render } from "preact";
 import { useEffect } from "preact/hooks";
 import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
+import { HoldLocation } from "./components/hold-location.tsx";
 import { InstallSheet } from "./components/install.tsx";
 import { NotFound } from "./components/loaded.tsx";
+import { CodeFailed, orFailed, RouteFailed } from "./components/or-failed.tsx";
+import { LoadFailed } from "./components/placeholder.tsx";
+import { Sheet } from "./components/sheet.tsx";
 import { askInstall, followTapped } from "./notify.ts";
+import "./own-press.ts";
 import { Activity } from "./routes/activity.tsx";
 import { AlmostReady } from "./routes/almost-ready.tsx";
 import { ArtifactRoute } from "./routes/artifact.tsx";
@@ -20,14 +25,24 @@ import { boot, bootFailed, me, meta, ready } from "./session.ts";
 import { initTheme } from "./theme.ts";
 import "./styles/index.css";
 
-const ProfileSettings = lazy(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
-const SearchBox = lazy(() => import("./components/search-box.tsx").then((m) => m.SearchBox));
-const SearchPage = lazy(() => import("./routes/search.tsx").then((m) => m.SearchPage));
-const ProjectPage = lazy(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
-const Projects = lazy(() => import("./routes/projects.tsx").then((m) => m.Projects));
-const Inbox = lazy(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
-const Settings = lazy(() => import("./routes/settings/index.tsx").then((m) => m.Settings));
-const Proposal = lazy(() => import("./librarian/proposal.tsx").then((m) => m.Proposal));
+const route = <P,>(load: () => Promise<ComponentType<P>>) => lazy(orFailed(load, RouteFailed));
+const ProfileSettings = route(() => import("./routes/settings/profile.tsx").then((m) => m.ProfileSettings));
+const SearchPage = route(() => import("./routes/search.tsx").then((m) => m.SearchPage));
+const ProjectPage = route(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
+const Projects = route(() => import("./routes/projects.tsx").then((m) => m.Projects));
+const Inbox = route(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
+const Settings = route(() => import("./routes/settings/index.tsx").then((m) => m.Settings));
+const Proposal = route(() => import("./librarian/proposal.tsx").then((m) => m.Proposal));
+const SearchBox = lazy(
+  orFailed<{ onPick(): void }>(
+    () => import("./components/search-box.tsx").then((m) => m.SearchBox),
+    ({ onPick }) => (
+      <Sheet title="Search" onClose={onPick}>
+        <CodeFailed />
+      </Sheet>
+    ),
+  ),
+);
 
 /** ⌘K, anywhere for anyone signed in (board 04). */
 function QuickSearch() {
@@ -93,6 +108,7 @@ function App() {
     return (
       <main class="screen">
         <h1 class="h1 m">The server isn't answering</h1>
+        <LoadFailed retry={() => location.reload()} />
       </main>
     );
   }
@@ -101,34 +117,36 @@ function App() {
   return (
     <LocationProvider scope={APP_LINKS}>
       <ErrorBoundary>
-        <Router>
-          <Route path="/" component={Home} />
-          <Route path="/projects" component={Projects} />
-          <Route path="/activity" component={Activity} />
-          <Route path="/search" component={SearchPage} />
-          <Route path="/sign-in" component={SignIn} />
-          <Route path="/device" component={Device} />
-          <Route path="/device/connect" component={Connect} />
-          <Route path="/reset/:token" component={Reset} />
-          <Route path="/join/:token" component={Join} />
-          <Route path="/s/:token" component={GuestLanding} />
-          <Route path="/settings" component={Settings} />
-          <Route path="/settings/profile" component={ProfileSettings} />
-          <Route path="/settings/:section" component={Settings} />
-          <Route path="/settings/teams/:slug" component={Settings} />
-          <Route path="/inbox/share" component={Inbox} />
-          <Route path="/wikis/:wiki/inbox" component={Inbox} />
-          <Route path="/wikis/:wiki/proposals/:id" component={Proposal} />
-          <Route path="/settings/librarian/runs" component={Settings} />
-          <Route path="/settings/librarian/runs/:id" component={Settings} />
-          <Route path="/:project" component={ProjectPage} />
-          <Route path="/:project/:artifact" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/compare" component={ComparePage} />
-          <Route path="/:project/:artifact/v/:n" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/v/:n/:page" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/:page" component={ArtifactRoute} />
-          <Route default component={NotFound} />
-        </Router>
+        <HoldLocation>
+          <Router>
+            <Route path="/" component={Home} />
+            <Route path="/projects" component={Projects} />
+            <Route path="/activity" component={Activity} />
+            <Route path="/search" component={SearchPage} />
+            <Route path="/sign-in" component={SignIn} />
+            <Route path="/device" component={Device} />
+            <Route path="/device/connect" component={Connect} />
+            <Route path="/reset/:token" component={Reset} />
+            <Route path="/join/:token" component={Join} />
+            <Route path="/s/:token" component={GuestLanding} />
+            <Route path="/settings" component={Settings} />
+            <Route path="/settings/profile" component={ProfileSettings} />
+            <Route path="/settings/:section" component={Settings} />
+            <Route path="/settings/teams/:slug" component={Settings} />
+            <Route path="/inbox/share" component={Inbox} />
+            <Route path="/wikis/:wiki/inbox" component={Inbox} />
+            <Route path="/wikis/:wiki/proposals/:id" component={Proposal} />
+            <Route path="/settings/librarian/runs" component={Settings} />
+            <Route path="/settings/librarian/runs/:id" component={Settings} />
+            <Route path="/:project" component={ProjectPage} />
+            <Route path="/:project/:artifact" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/compare" component={ComparePage} />
+            <Route path="/:project/:artifact/v/:n" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/v/:n/:page" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/:page" component={ArtifactRoute} />
+            <Route default component={NotFound} />
+          </Router>
+        </HoldLocation>
         <QuickSearch />
         <TappedNotifications />
         {askInstall.value && (

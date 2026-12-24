@@ -3,7 +3,8 @@ import { PASSWORD_MIN, RESET_HOURS } from "@artifacts/schema/constants";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
-import { api, message, post } from "../api.ts";
+import { api, isMissing, message, post } from "../api.ts";
+import { LoadFailed } from "../components/placeholder.tsx";
 import { plural } from "../format.ts";
 import { me } from "../session.ts";
 
@@ -12,19 +13,23 @@ export function Reset() {
   const { route } = useLocation();
   const email = useSignal<string | null>(null);
   const gone = useSignal(false);
+  const failed = useSignal(false);
+  const attempt = useSignal(0);
   const password = useSignal("");
   const error = useSignal<string | null>(null);
   const token = encodeURIComponent(params.token ?? "");
 
   useEffect(() => {
+    failed.value = false;
     api<ResetPreview>(`/api/reset/${token}`)
       .then((body) => {
         email.value = body.email;
       })
-      .catch(() => {
-        gone.value = true;
+      .catch((failure) => {
+        if (isMissing(failure)) gone.value = true;
+        else failed.value = true;
       });
-  }, [token, email, gone]);
+  }, [token, email, gone, failed, attempt.value]);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -47,6 +52,17 @@ export function Reset() {
       </main>
     );
   }
+
+  if (failed.value)
+    return (
+      <main class="screen">
+        <LoadFailed
+          retry={() => {
+            attempt.value += 1;
+          }}
+        />
+      </main>
+    );
 
   return (
     <main class="screen">

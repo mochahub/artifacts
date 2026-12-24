@@ -71,5 +71,5 @@ export const message = (failure: unknown, fallback = FALLBACK) =>
  * while the server restarts). Only the first replaces a screen that is already showing something: the
  * polls would otherwise swap an open canvas for "Nothing here" and lose its pan, zoom and draft.
  */
-export const isMissing = (failure: ApiFailure | null) =>
-  failure !== null && [400, 403, 404, 410].includes(failure.status);
+export const isMissing = (failure: unknown) =>
+  failure instanceof ApiFailure && [400, 403, 404, 410].includes(failure.status);

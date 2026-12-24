@@ -4,7 +4,8 @@ import { useSignal } from "@preact/signals";
 import { ScanFace } from "lucide-preact";
 import { useEffect } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
-import { api, message, post } from "../api.ts";
+import { api, isMissing, message, post } from "../api.ts";
+import { LoadFailed } from "../components/placeholder.tsx";
 import { plural } from "../format.ts";
 import { addPasskey, passkeyName } from "../passkey.ts";
 import { googleStart } from "../paths.ts";
@@ -16,6 +17,8 @@ export function Join() {
   const { route } = useLocation();
   const preview = useSignal<InvitePreview | null>(null);
   const gone = useSignal(false);
+  const failed = useSignal(false);
+  const attempt = useSignal(0);
   const name = useSignal("");
   const password = useSignal("");
   const usePassword = useSignal(false);
@@ -23,14 +26,16 @@ export function Join() {
   const token = encodeURIComponent(params.token ?? "");
 
   useEffect(() => {
+    failed.value = false;
     api<InvitePreview>(`/api/invites/${token}`)
       .then((body) => {
         preview.value = body;
       })
-      .catch(() => {
-        gone.value = true;
+      .catch((failure) => {
+        if (isMissing(failure)) gone.value = true;
+        else failed.value = true;
       });
-  }, [token, preview, gone]);
+  }, [token, preview, gone, failed, attempt.value]);
 
   async function accept(withPasskey: boolean) {
     error.value = null;
@@ -57,13 +62,28 @@ export function Join() {
     );
   }
   const invite = preview.value;
-  if (!invite) return null;
+  const org = (
+    <div class="row">
+      <span class="logo" />
+      <b>{meta.value?.orgName}</b>
+    </div>
+  );
+  if (!invite)
+    return (
+      <main class="screen">
+        {org}
+        {failed.value && (
+          <LoadFailed
+            retry={() => {
+              attempt.value += 1;
+            }}
+          />
+        )}
+      </main>
+    );
   return (
     <main class="screen">
-      <div class="row">
-        <span class="logo" />
-        <b>{meta.value?.orgName}</b>
-      </div>
+      {org}
       <p class="sub">
         {invite.invitedBy} invited you{" "}
         {invite.artifact

@@ -1,3 +1,11 @@
+/* The line under the bar, while it has something to say. On the root, because a sheet docked beside the page
+   is outside .viewer and starts below it too. */
+:root {
+  --note-h: 0px;
+}
+:root:has(.viewer-note:not(:empty)) {
+  --note-h: 44px;
+}
 /* Around an artifact's pages (artifact-shell.tsx): the bar, the rail beside it or in a drawer, and the
    page in what is left. The bar is above the page and the rail beside it: neither is ever over it. */
 .viewer {
@@ -27,6 +35,49 @@
   color: var(--tx2);
   border-bottom: 1px solid var(--sep);
   font: 500 14px / 1 var(--ui);
+}
+/* What a reader must know about this page (page-note.ts): part of the frame around it, never over it. One
+   height whatever it says, so a page that fills the area is resized once when a line comes, not for each. */
+.viewer-note {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 37;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--note-h);
+  padding: 0 calc(env(safe-area-inset-right) + 10px) 0 calc(env(safe-area-inset-left) + 16px);
+  background: var(--bg);
+  border-bottom: 1px solid var(--sep);
+  color: var(--tx);
+  font: 500 14px / 1.35 var(--ui);
+}
+.viewer-note:empty {
+  display: none;
+}
+.viewer-note > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 599px) {
+  .viewer-note .aside {
+    display: none;
+  }
+}
+.viewer-note > .vchip {
+  flex: none;
+  /* A link and a button alike, level with the words. */
+  display: flex;
+  align-items: center;
+  line-height: 1.35;
+  min-height: 43px;
+  text-decoration: none;
+}
+.viewer .panel {
+  top: calc(var(--bar-h) + var(--note-h));
 }
 .bar-btn {
   position: relative;
@@ -148,10 +199,15 @@
    an article is as long as it is, and the window scrolls. */
 .page-area {
   position: relative;
-  min-height: calc(100dvh - var(--bar-h));
+  min-height: calc(100dvh - var(--bar-h) - var(--note-h));
+}
+/* The next page is taking a moment: the one that stays up until then steps back (opening.ts). */
+:root[data-opening] :is(.page-area, .main) {
+  opacity: 0.5;
+  transition: opacity 0.3s ease 0.4s;
 }
 .page-area .screen {
-  min-height: calc(100dvh - var(--bar-h));
+  min-height: calc(100dvh - var(--bar-h) - var(--note-h));
   padding-top: 44px;
 }
 .page-area .ph-page {
@@ -239,38 +295,4 @@ html:has(.drawer[open]) {
   from {
     transform: translateX(-100%);
   }
-}
-
-/* A newer version is out (routes/page.tsx). Top left of the page, under the bar: clear of the comment
-   box at the bottom and the comments panel on the right. The reader loads it with Refresh. */
-.new-version {
-  position: fixed;
-  top: calc(var(--bar-h) + 10px);
-  left: calc(var(--page-left) + 10px);
-  z-index: 36;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: min(420px, calc(100vw - var(--page-left) - 20px));
-  padding: 8px 8px 8px 14px;
-  border: 1px solid var(--sep);
-  border-radius: 10px;
-  background: var(--card);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
-  color: var(--tx);
-  font: 500 14px / 1.35 var(--ui);
-}
-.new-version button {
-  flex: none;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--tx);
-  color: var(--bg);
-  font: 600 14px var(--ui);
-  cursor: pointer;
-}
-.new-version button:active {
-  transform: scale(0.97);
 }

@@ -57,3 +57,7 @@ export const agentShort = (agent: string) => agent.replace(/ Code$/, "");
 
 /** "Member" for member: a role or a level, as a label. */
 export const capitalize = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+/** "Dec 3": the day something happened, where the year goes without saying. */
+export const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });

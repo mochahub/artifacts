@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { pollState } from "./poll.ts";
+import { fetchAhead, isAhead, pollState, recall } from "./poll.ts";
 import { identityEpoch, invalidateIdentity, me } from "./session.ts";
 
 const path = "/api/test-answer";
@@ -85,4 +85,43 @@ test("a fresh revalidation can replace the answer remembered by other readers", 
   expect(fresh.loading(path)).toBe(true);
   await fresh.refresh(path, current);
   expect(poll().data.value).toEqual({ title: "New page" });
+});
+
+test("what is fetched ahead is there for the page that opens, once", async () => {
+  globalThis.fetch = mock(() => Promise.resolve(reply("Next page"))) as unknown as typeof fetch;
+  expect(isAhead(path)).toBe(false);
+  expect(await fetchAhead(path)).toEqual({ title: "Next page" });
+  expect(isAhead(path)).toBe(true);
+  expect(poll().data.value).toEqual({ title: "Next page" });
+  expect(poll().loading(path)).toBe(false);
+  // An answer asked for since is no longer ahead of anything.
+  await poll().refresh(path, current);
+  expect(isAhead(path)).toBe(false);
+});
+
+test("a fetch ahead that fails keeps nothing and says nothing", async () => {
+  globalThis.fetch = mock(() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
+  expect(await fetchAhead(path)).toBeNull();
+  expect(isAhead(path)).toBe(false);
+  expect(recall(path)).toBeUndefined();
+});
+
+test("a page's words are kept as they came", async () => {
+  globalThis.fetch = mock(() => Promise.resolve(new Response("<p>12</p>"))) as unknown as typeof fetch;
+  expect(await fetchAhead<string>(path, { text: true })).toBe("<p>12</p>");
+  expect(recall<string>(path)).toBe("<p>12</p>");
+});
+
+test("an address that fails doesn't show the answer of the one before", async () => {
+  const state = poll();
+  globalThis.fetch = mock(() => Promise.resolve(reply("The one before"))) as unknown as typeof fetch;
+  await state.refresh(path, current);
+  globalThis.fetch = mock(() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
+  // Its own answer stays when it can't be asked again.
+  await state.refresh(path, current);
+  expect(state.data.value).toEqual({ title: "The one before" });
+  state.start(`${path}/next`);
+  await state.refresh(`${path}/next`, current);
+  expect(state.data.value).toBeNull();
+  expect(state.error.value?.code).toBe("network");
 });
