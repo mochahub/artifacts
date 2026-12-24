@@ -15,7 +15,7 @@ import {
 } from "@artifacts/schema";
 import { buildArticle } from "@artifacts/schema/article";
 import { sanitizeArticle } from "@artifacts/schema/sanitize";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact, toProject } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
@@ -250,7 +250,7 @@ async function attribution(
       .select({ key: blocks.blockKey, authors: blocks.authors })
       .from(blocks)
       .innerJoin(versions, eq(versions.id, blocks.versionId))
-      .where(and(eq(versions.artifactId, artifact.id), eq(versions.n, n)))
+      .where(and(eq(versions.artifactId, artifact.id), eq(versions.n, n), isNull(versions.deletedAt)))
       .limit(5000);
     for (const row of rows) if (row.authors?.length) runs[row.key] = row.authors;
   }

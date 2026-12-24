@@ -620,7 +620,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 | `POST /api/runs/:id/cancel` | The run's person, or `artifact.accept`, `writes` | Answers `Run` |
 | `POST /api/runs/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `Run` |
 | `POST /api/runs/:id/reject` | `artifact.accept`, `writes` | Body `RejectSuggestion`, answers `Run` |
-| `GET /api/artifacts/:id/authors?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | Answers `Attribution` |
+| `GET /api/artifacts/:id/authors?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | Answers `Attribution`. A removed version has none |
 | `GET /api/artifacts/:id/export.md?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | `text/markdown` |
 
 Notes on the routes:
