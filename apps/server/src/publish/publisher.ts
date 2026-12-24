@@ -630,6 +630,10 @@ export function createPublisher(deps: Deps) {
       }
 
       const [current] = await tx.select().from(artifacts).where(eq(artifacts.id, ticket.artifactId)).limit(1);
+      // Under the lock: the artifact must still be where the ticket names it.
+      if (!ticket.isNew && (current?.projectId !== project.id || current.slug !== ticket.slug)) {
+        throw new ApiError("conflict", "That artifact moved since this upload. Publish again.");
+      }
       if (ticket.isNew) {
         if (current) throw new ApiError("conflict", "This upload was already used.");
         const created = await tx
@@ -677,6 +681,8 @@ export function createPublisher(deps: Deps) {
       if (current?.archivedAt)
         throw new ApiError("read_only", "This artifact is archived, so it's read-only.");
       if (current?.deletedAt) throw new ApiError("conflict", "That artifact was just deleted.");
+      // And still the caller's to publish: a grant may have gone while this waited.
+      if (current) requireCan(caller, "artifact.publish", await toResource(inTx(deps, tx), current));
 
       // Clean-up removes a blob's row before its object, so a hash it took since the check above shows here.
       const written = safePages.flatMap(({ meta }) => [meta.htmlHash, meta.cover?.hash]);

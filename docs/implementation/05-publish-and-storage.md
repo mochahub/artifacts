@@ -128,7 +128,7 @@ Images referenced by articles are bundle files; the viewer loads them through `G
 3. **Prepare.** `POST /api/publish/prepare` with all `{ path, sha256, size, type }`. The response lists only missing hashes, each with a presigned PUT.
 4. **Upload.** Upload missing blobs with 6 parallel PUTs, sending `Content-Type` and `Cache-Control: public, max-age=31536000, immutable` as signed headers. Retry 3 times with backoff.
    Each PUT is signed with `If-None-Match: *`, so it can only create an object, never replace one. A 412 means the object already exists; the upload moves on, and commit decides whether its content is right.
-5. **Commit.** `POST /api/publish/commit` with files, pages, frames, blocks, message, `--name`, `--note` and the detected agent. The server re-anchors threads and returns the summary.
+5. **Commit.** `POST /api/publish/commit` with files, pages, frames, blocks, message, `--name`, `--note` and the detected agent. Under the artifact's lock, the server checks again that the artifact is still where the upload named it and that the caller may still publish to it. It re-anchors threads and returns the summary.
 6. **Report.** Print the result (format in [07-cli-and-skill.md](07-cli-and-skill.md#publish)). With `--json`, print the `PublishResult` as is.
 
 **Agent detection:** `CLAUDECODE=1` means "Claude Code"; `CODEX_*` environment variables mean "Codex". `ARTIFACTS_AGENT` overrides it. Otherwise it's null, and the server records `agent` for any token (04).
