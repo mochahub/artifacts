@@ -94,6 +94,16 @@ export default { fetch: () => new Response(join(deep, dep, near, helper)) };`,
     expect(build(folder({ "-api.ts": 'export default "dash";' }), "-api.ts")).toContain("dash");
   });
 
+  test("data written in the import itself is no file at all", () => {
+    expect(
+      build(
+        folder({
+          "api/index.ts": 'import n from "data:application/json,{%22n%22:%22inline%22}"; export default n;',
+        }),
+      ),
+    ).toContain("inline");
+  });
+
   const outside = { "outside.txt": "OUTSIDE", "work/x": "" };
   const refused = (source: string, more: Record<string, string> = {}, link?: [string, string]) => {
     const project = folder({ ...outside, "work/api/index.ts": source, ...more });

@@ -29,7 +29,8 @@ export function outsideInput(root: string, meta: BuildMeta): string | null {
   const from = realpathSync(helperDir());
   const realRoot = realpathSync(root);
   const outside = (input: string) => {
-    if (input.startsWith("node:")) return false; // Bun's own stand-ins for Node's modules.
+    // Bun's own stand-ins for Node's modules, and data written in the import itself.
+    if (/^(node|dataurl):/.test(input)) return false;
     const path = realpathSync(resolve(from, input));
     return !path.startsWith(realRoot + sep) && !inPackage(path, realRoot);
   };
