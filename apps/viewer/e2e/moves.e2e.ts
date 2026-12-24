@@ -187,3 +187,21 @@ test("a press with no network says so, under the bar and on the page", async ({ 
   await page.context().setOffline(false);
   await expect(page.locator(".viewer-note")).toBeHidden();
 });
+
+test("a link pressed twice while its page is on its way is one step back", async ({ page }, info) => {
+  const slug = `twice-${info.project.name}`;
+  publishPreparedCopy(slug, token());
+  await page.goto("/camerabuddy");
+  const link = page.locator(`a[href^="/camerabuddy/${slug}"]`).first();
+  await expect(link).toBeVisible();
+  const text = await holdBack(page, "**/v/*/article/*");
+  const before = await page.evaluate(() => history.length);
+  await link.dblclick();
+  await expect.poll(text.held).toBeGreaterThan(0);
+  await link.click();
+  await text.release();
+  await expect(page.locator('[data-block="phase-1"]')).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/camerabuddy$/);
+});

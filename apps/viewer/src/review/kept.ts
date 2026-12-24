@@ -1,5 +1,5 @@
 import { effect, type Signal, signal } from "@preact/signals";
-import { useEffect, useMemo } from "preact/hooks";
+import { useMemo } from "preact/hooks";
 import { me } from "../session.ts";
 import { forgetStored, readStored, writeStored } from "../storage.ts";
 
@@ -24,7 +24,6 @@ export function keptText(key: string): { text: Signal<string>; stop(): void } {
  * another page or a reload doesn't lose it. `place` is what it is about, such as the page.
  */
 export function useKeptText(place: string): Signal<string> {
-  const kept = useMemo(() => keptText(keptKey(place)), [place]);
-  useEffect(() => kept.stop, [kept]);
-  return kept.text;
+  // Not stopped with the box: a post can answer after its box was closed, and what it posted goes then too.
+  return useMemo(() => keptText(keptKey(place)).text, [place]);
 }

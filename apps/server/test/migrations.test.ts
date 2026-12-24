@@ -51,3 +51,35 @@ describe("migrations", () => {
     }
   });
 });
+
+test("a migration that loses a deadlock to the server it replaces runs again", async () => {
+  const database = await createDatabase({ empty: true });
+  const sql = postgres(database.url, { max: 1, onnotice: () => {} });
+  try {
+    await runMigrations(database.url);
+    const made = [
+      "comments_thread_idx",
+      "decisions_artifact_idx",
+      "artifact_access_person_idx",
+      "activity_artifact_created_idx",
+      "activity_project_created_idx",
+    ];
+    await sql.unsafe(`drop index ${made.join()}`);
+    await sql`delete from drizzle.__drizzle_migrations where created_at >= 1798098329888`;
+    // The old server, half way through a comment: that table first, and the log of it last.
+    const writing = Promise.withResolvers<void>();
+    const old = sql.begin(async (tx) => {
+      await tx`lock table comments in row exclusive mode`;
+      writing.resolve();
+      await Bun.sleep(300);
+      await tx`lock table activity in row exclusive mode`;
+    });
+    await writing.promise;
+    await Promise.all([old, runMigrations(database.url)]);
+    const found = await sql`select indexname from pg_indexes where indexname in ${sql(made)}`;
+    expect(found.length).toBe(made.length);
+  } finally {
+    await sql.end();
+    await database.drop();
+  }
+});

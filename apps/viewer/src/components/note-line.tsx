@@ -27,10 +27,14 @@ export function Note({
     // Browsers that hold the reader's place by themselves would count it twice.
     root.style.overflowAnchor = "none";
     scrollBy(0, shown ? height : -height);
-    const timer = setTimeout(() => {
+    const letGo = () => {
       root.style.overflowAnchor = "";
-    }, 100);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(letGo, 100);
+    return () => {
+      clearTimeout(timer);
+      letGo();
+    };
   }, [page, shown]);
   if (!note || !noteSlot.value) return null;
   return createPortal(

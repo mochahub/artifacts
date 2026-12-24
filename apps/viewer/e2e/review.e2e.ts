@@ -1,6 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
-import { box, chooseMore, here, moreSurface, settle, shot, tap, token, watchErrors } from "./helpers.ts";
+import {
+  auth,
+  box,
+  chooseMore,
+  here,
+  moreSurface,
+  settle,
+  shot,
+  tap,
+  token,
+  watchErrors,
+} from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
+import { BASE_URL } from "./stack.ts";
 
 const desktop = { desktop: true };
 
@@ -303,4 +315,37 @@ test("a half-written comment waits for the page it is on, until it is posted or 
   const kept = () =>
     page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("artifacts.comment.")));
   expect(await kept()).toHaveLength(1);
+});
+
+test("a reply that is answered after its sheet was closed isn't there to send again", async ({
+  page,
+}, info) => {
+  const slug = `sent-${info.project.name}`;
+  publishCopy(slug, token());
+  const { id } = await (await page.request.get(`/api/artifacts/by-slug/camerabuddy/${slug}`)).json();
+  await page.request.post(`/api/artifacts/${id}/threads`, {
+    headers: { ...auth(), Origin: BASE_URL },
+    data: { pageKey: "plan", anchor: null, body: "First", version: 1 },
+  });
+  const sheet = page.getByRole("dialog").filter({ hasText: "First" });
+  const answers = "**/api/threads/*/comments";
+  await page.goto(`/camerabuddy/${slug}/plan?c=1`);
+  await sheet.getByLabel("Reply").fill("Only once");
+  const slow = Promise.withResolvers<void>();
+  await page.route(answers, async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  const answered = page.waitForResponse(answers);
+  await sheet.getByRole("button", { name: "Send" }).click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+  slow.resolve();
+  await answered;
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes(".thread."))))
+    .toEqual([]);
+  await page.goto(`/camerabuddy/${slug}/plan?c=1`);
+  await expect(sheet).toContainText("Only once");
+  await expect(sheet.getByLabel("Reply")).toHaveValue("");
 });

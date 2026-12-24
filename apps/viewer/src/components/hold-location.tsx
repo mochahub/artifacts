@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useMemo, useReducer, useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { LocationProvider, useLocation } from "preact-iso";
 import { PageView } from "../routes/artifact.tsx";
 import { held } from "../routes/held.ts";
@@ -30,6 +30,21 @@ export function HoldLocation({ children }: { children: ComponentChildren }) {
   // router, which starts a pressed page at its top.
   const pushed = useRef(false);
   const onward = useRef(false);
+  /** Where the press being waited for goes. */
+  const going = useRef<string | null>(null);
+  // The page that is up keeps its links, so the same one can be pressed again: a browser goes there once.
+  // The router listens on the window as well, but after this: a parent's effects run after its children's.
+  useLayoutEffect(() => {
+    const again = (event: MouseEvent) => {
+      if (going.current === null || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const link = event.composedPath().find((el) => el instanceof HTMLAnchorElement);
+      if (!link || link.target || link.href !== location.origin + going.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    addEventListener("click", again);
+    return () => removeEventListener("click", again);
+  }, []);
 
   useMemo(() => {
     if (asked.current === next) return;
@@ -39,6 +54,7 @@ export function HoldLocation({ children }: { children: ComponentChildren }) {
     onward.current = false;
     const land = (landing: Landing | null) => {
       stopOpening();
+      going.current = null;
       if (landing?.held) held.value = landing.held;
       shown.current = { ...next, wasPush: pushed.current } as typeof next;
     };
@@ -56,6 +72,7 @@ export function HoldLocation({ children }: { children: ComponentChildren }) {
     const landing = prepare ? fetched(prepare) : loadPrepare().then(fetched);
     // One that leads on goes the long way round: the address can't change again while this is drawn.
     if (!(landing instanceof Promise) && !landing.to) return land(landing);
+    if (!latest) going.current = next.url;
     const work = withinReason(Promise.resolve(landing)).catch(() => null);
     showOpening(work);
     work.then((landing) => {
