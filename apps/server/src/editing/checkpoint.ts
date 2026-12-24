@@ -34,7 +34,7 @@ import {
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 import { commitVersion } from "../publish/publisher.ts";
 import { validateWikiSources } from "../wiki/service.ts";
 import { authorRuns, docToMarkdown, validate, yToDoc } from "./model.ts";
@@ -242,15 +242,15 @@ export async function checkpointLocked(
     pages: manifest.pages?.map((entry) => (entry.id === row.pageKey ? { ...entry, title } : entry)),
   };
   const files = { ...base.files };
-  const stored: [string, string, string][] = [
-    [src, markdown, "text/markdown"],
-    [articleHtmlPath(row.pageKey), clean, "text/html; charset=utf-8"],
-    [MANIFEST, JSON.stringify(nextManifest, null, 2), "application/json"],
+  const stored = [
+    { path: src, body: encode(markdown), type: "text/markdown" },
+    { path: articleHtmlPath(row.pageKey), body: encode(clean), type: "text/html; charset=utf-8" },
+    { path: MANIFEST, body: encode(JSON.stringify(nextManifest, null, 2)), type: "application/json" },
   ];
+  const hashes = await putBlobsIn(deps, tx, place.row.orgId, stored);
   let htmlHash = "";
-  for (const [path, body, type] of stored) {
-    const bytes = encode(body);
-    const hash = await putBlob(deps, place.row.orgId, bytes, type);
+  for (const [index, { path, body: bytes, type }] of stored.entries()) {
+    const hash = hashes[index] as string;
     const staged = await deps.bucket.get(blobKey(hash));
     await outsideTransaction(`checkpoint-verify:${hash}`, () => {
       if (

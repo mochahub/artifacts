@@ -33,7 +33,7 @@ import { agentPolicy } from "../editing/policy.ts";
 import { type Actor, authorKey, type DocLock, loadDoc, persistUpdate } from "../editing/store.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 import {
   boardLinks,
   boardModel,
@@ -350,12 +350,6 @@ async function boardVersionTail(
   const files: Files = Object.fromEntries(
     Object.entries(incoming.files).filter(([path]) => !path.startsWith("__boards/")),
   );
-  const bytes = new TextEncoder().encode(canonicalJson(snapshot));
-  files[boardPath(pageKey)] = {
-    hash: await putBlob(deps, place.row.orgId, bytes, "application/json"),
-    size: bytes.length,
-    type: "application/json",
-  };
   // The native marker is the server's: a client manifest can't drop or forge it.
   const sent = incoming.files[MANIFEST]
     ? await deps.bucket.get(blobKey(incoming.files[MANIFEST].hash))
@@ -367,12 +361,14 @@ async function boardVersionTail(
       entry.id === pageKey ? { ...entry, native: 1 } : entry,
     ),
   };
-  const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
-  files[MANIFEST] = {
-    hash: await putBlob(deps, place.row.orgId, manifestBytes, "application/json"),
-    size: manifestBytes.length,
-    type: "application/json",
-  };
+  const type = "application/json";
+  const stored = [
+    { path: boardPath(pageKey), body: new TextEncoder().encode(canonicalJson(snapshot)), type },
+    { path: MANIFEST, body: new TextEncoder().encode(JSON.stringify(manifest, null, 2)), type },
+  ];
+  const blobs = await putBlobsIn(deps, tx, place.row.orgId, stored);
+  for (const [index, { path, body }] of stored.entries())
+    files[path] = { hash: blobs[index] as string, size: body.length, type };
   const pages: PageRecord[] = incoming.pages.map((page) =>
     page.key === pageKey ? { ...page, meta: { ...page.meta, board: { schema: 1 as const, hash } } } : page,
   );

@@ -36,7 +36,7 @@ import { type CheckpointOptions, markFixed, resolveVersionMeta } from "../editin
 import { compact, type DocLock, loadDoc, persistUpdate } from "../editing/store.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 import { commitVersion } from "../publish/publisher.ts";
 
 /** The board model's entry points, behind one name so tests can see what a checkpoint relies on. */
@@ -346,14 +346,14 @@ export async function checkpointBoardLocked(
     ),
   };
   const files = { ...base.files };
-  for (const [path, body] of [
-    [boardPath(row.pageKey), bytes],
-    [MANIFEST, JSON.stringify(nextManifest, null, 2)],
-  ] as const) {
-    const encoded = new TextEncoder().encode(body);
-    const blob = await putBlob(deps, place.row.orgId, encoded, "application/json");
-    files[path] = { hash: blob, size: encoded.length, type: "application/json" };
-  }
+  const type = "application/json";
+  const stored = [
+    { path: boardPath(row.pageKey), body: new TextEncoder().encode(bytes), type },
+    { path: MANIFEST, body: new TextEncoder().encode(JSON.stringify(nextManifest, null, 2)), type },
+  ];
+  const blobs = await putBlobsIn(deps, tx, place.row.orgId, stored);
+  for (const [index, { path, body }] of stored.entries())
+    files[path] = { hash: blobs[index] as string, size: body.length, type };
 
   // Native text joins the existing search/anchor index as rows keyed by object id; never article content.
   // A native frame's title is its label, so a group is found by its name as a sticky is by its text.

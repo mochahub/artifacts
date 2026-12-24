@@ -427,9 +427,10 @@ A CLI publish, `artifacts_publish_article` or a restore, to an artifact with a d
 **One lock order** for everything that makes a version number: CLI or MCP publish commit, restore, removing a version, checkpoints and the jobs sweep.
 1. The artifact's advisory lock: the existing `lockArtifact(tx, id, "content")`, that is `pg_advisory_xact_lock(hashtextextended(artifact_id, 0))`, which publish, restore, archive and delete already take. The sweep takes the same key with `pg_try_advisory_xact_lock`.
 2. Then the `edit_docs` row, `FOR UPDATE`.
-3. Then the `artifacts` row, as the publisher does now.
+3. Then the clean-up lock, shared (`lockBlobs`, [05](05-publish-and-storage.md#clean-up)), before the version's files are looked up or stored. The publisher takes it right after the advisory locks.
+4. Then the `artifacts` row, as the publisher does now, and rows other artifacts share, such as the project's.
 
-The publisher's commit takes the advisory lock too. With one order, two replicas can't both make `n`, or deadlock.
+The publisher's commit takes the advisory lock too. With one order, two replicas can't both make `n`, or deadlock. Clean-up holds its lock exclusively and takes no other, so nothing it waits for can be waiting for it.
 
 **One connection.** Everything inside a transaction reads and writes through it. Shared helpers that use `deps.db` get `inTx(deps, tx)` (`apps/server/src/db/index.ts`), never the pool: the pool has ten connections, and ten transactions that each wait for one more never finish. Test servers use a strict pool, which refuses such a query, and `apps/server/test/pool.test.ts` runs the main writes on a pool of one.
 

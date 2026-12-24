@@ -30,7 +30,7 @@ import { type CallerFor, can, seesArtifact, seesProject } from "../auth/can.ts";
 import { signPayload, verifyPayload } from "../auth/signed.ts";
 import { carryBoardLocked, publishOntoBoardLocked } from "../boards/merge.ts";
 import { inTx, type Tx } from "../db/index.ts";
-import { lockArtifact } from "../db/locks.ts";
+import { lockArtifact, lockBlobs } from "../db/locks.ts";
 import {
   activity,
   artifacts,
@@ -57,7 +57,7 @@ import { reanchorThreads } from "../review/reanchor.ts";
 import { writeContent } from "../versions/content.ts";
 import { blockHashes, type Changes, changes, frameHashes, hashesOf, NOTHING } from "../versions/diff.ts";
 import { validateWikiSources } from "../wiki/service.ts";
-import { IMMUTABLE, knownBlobs, putBlob, verifyBlobs } from "./blobs.ts";
+import { cleanedUp, IMMUTABLE, knownBlobs, putBlob, verifyBlobs } from "./blobs.ts";
 
 const UPLOAD_INFO = "upload";
 const UPLOAD_HOURS = 2;
@@ -259,6 +259,7 @@ export async function createArtifactLocked(
   by: { personId: string; agent: string | null },
 ) {
   await lockArtifact(tx, input.artifactId, "content");
+  await lockBlobs(tx, "shared");
   const [made] = await tx
     .insert(artifacts)
     .values({
@@ -566,6 +567,8 @@ export function createPublisher(deps: Deps) {
     const result = await db.transaction(async (tx) => {
       await lockArtifact(tx, ticket.artifactId, "content");
       if (metadata.origin?.t3) await lockArtifact(tx, ticket.artifactId, "threads");
+      // From here to the commit, clean-up deletes none of the files checked below.
+      await lockBlobs(tx, "shared");
 
       let [project] = await tx
         .select()
@@ -675,14 +678,15 @@ export function createPublisher(deps: Deps) {
         throw new ApiError("read_only", "This artifact is archived, so it's read-only.");
       if (current?.deletedAt) throw new ApiError("conflict", "That artifact was just deleted.");
 
-      // GC removes a blob's row before its object, so a hash it took meanwhile shows up here.
-      const hashes = [...wanted.keys(), ...safePages.flatMap((page) => page.meta.htmlHash ?? [])];
+      // Clean-up removes a blob's row before its object, so a hash it took since the check above shows here.
+      const written = safePages.flatMap(({ meta }) => [meta.htmlHash, meta.cover?.hash]);
+      const hashes = [...wanted.keys(), ...written.filter((hash) => hash !== undefined)];
       const present = await tx
         .select({ hash: blobs.hash })
         .from(blobs)
         .where(and(eq(blobs.orgId, org.id), inArray(blobs.hash, hashes)));
       if (new Set(present.map((row) => row.hash)).size < new Set(hashes).size) {
-        throw new ApiError("conflict", "A file was cleaned up during this publish. Publish again.");
+        throw cleanedUp();
       }
 
       // A compatible republish onto a live board merges its rendered frames into the draft (14).

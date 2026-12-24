@@ -14,7 +14,7 @@ import { boardAssets } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { boardUploadKey } from "../layout.ts";
-import { IMMUTABLE, putBlob } from "../publish/blobs.ts";
+import { IMMUTABLE, putBlobsIn } from "../publish/blobs.ts";
 
 const MIME = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" } as const;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -189,7 +189,10 @@ export async function commitBoardAssets(deps: Deps, artifact: LoadedArtifact, im
       await deps.bucket.delete(key);
       throw error;
     }
-    await putBlob(deps, artifact.row.orgId, object.body, image.type);
+    // Under the clean-up lock: clean-up that began before this image was named here may be deleting its blob.
+    await deps.db.transaction((tx) =>
+      putBlobsIn(deps, tx, artifact.row.orgId, [{ body: object.body, type: image.type }]),
+    );
     await deps.bucket.delete(key);
     fresh.push(image);
   }

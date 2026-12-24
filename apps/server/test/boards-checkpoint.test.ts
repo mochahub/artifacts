@@ -9,8 +9,10 @@ import * as Y from "yjs";
 import { isAnimatedPng } from "../src/boards/assets.ts";
 import { attachThreadCrops } from "../src/boards/captures.ts";
 import { canonicalJson } from "../src/boards/checkpoint.ts";
+import { lockBlobs } from "../src/db/locks.ts";
 import {
   artifacts,
+  blobs,
   blocks,
   boardCaptures,
   boardSuggestions,
@@ -24,6 +26,7 @@ import {
 } from "../src/db/schema.ts";
 import { collectGarbage } from "../src/jobs/index.ts";
 import { blobKey } from "../src/layout.ts";
+import { putBlob } from "../src/publish/blobs.ts";
 import { claim, json, OWNER, signIn, solidImage, startTestServer, type TestServer } from "./helpers.ts";
 import { file } from "./publish-helper.ts";
 
@@ -372,6 +375,36 @@ describe("boards server", () => {
     const apng = new Uint8Array([...png.subarray(0, 33), ...actl, ...png.subarray(33)]);
     expect(isAnimatedPng(apng)).toBe(true);
     expect(isAnimatedPng(png)).toBe(false);
+  });
+
+  test("assets: an image that clean-up is deleting is stored again", async () => {
+    const { db, bucket, deps } = t.server;
+    const [row] = await db.select().from(artifacts).where(eq(artifacts.id, id));
+    const png = new Uint8Array(await solidImage(4, 4, "#00ff00", "png"));
+    const image = { hash: sha(png), type: "image/png" as const, bytes: png.length, width: 4, height: 4 };
+    await putBlob(deps, row?.orgId as string, png, image.type);
+    const post = (path: string) =>
+      t.api(`/api/artifacts/${id}/board/assets/${path}`, {
+        method: "POST",
+        cookie: owner,
+        json: { images: [image] },
+      });
+    let committing: Promise<Response> | undefined;
+    await db.transaction(async (tx) => {
+      await lockBlobs(tx, "exclusive");
+      await tx.delete(blobs).where(eq(blobs.hash, image.hash));
+      // Named by this board only now, after clean-up looked at what is used.
+      const { images } = await json<{ images: { url: string; headers: Record<string, string> }[] }>(
+        await post("prepare"),
+      );
+      await fetch(images[0]?.url as string, { method: "PUT", headers: images[0]?.headers, body: png });
+      committing = post("commit");
+      await Bun.sleep(300);
+      await bucket.delete(blobKey(image.hash));
+    });
+    expect((await committing)?.status).toBe(200);
+    expect(await bucket.head(blobKey(image.hash))).toMatchObject({ size: png.length });
+    expect(await db.select().from(blobs).where(eq(blobs.hash, image.hash))).toHaveLength(1);
   });
 
   test("a republish refreshes the frame's pixels in place, keeps the draft, and makes no new object", async () => {
