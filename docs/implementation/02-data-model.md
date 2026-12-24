@@ -297,7 +297,7 @@ Article and prototype pages may carry `meta.cover: { hash, width, height }` for 
 | `n` | int | Per-artifact thread number (#3); unique `(artifact_id, n)`. |
 | `page_key` | text | |
 | `anchor` | jsonb null | Canvas `{ type: "frame", frameKey, x, y }` (x, y are 0–1 fractions). Article `{ type: "text", blockKey, quote: { exact, prefix, suffix } }` or `{ type: "block", blockKey }`. Null = page-level. |
-| `anchor_state` | `anchor_state` | Recomputed on every publish ([05-publish-and-storage.md](05-publish-and-storage.md#re-anchoring)). |
+| `anchor_state` | `anchor_state` | Recomputed on every publish, and set at once for a comment on an older version ([05-publish-and-storage.md](05-publish-and-storage.md#re-anchoring)). |
 | `status` | `thread_status` | |
 | `created_version` | int | Version it was made on. |
 | `fixed_version` | int null | Set by an agent's `reply --fixed`. |

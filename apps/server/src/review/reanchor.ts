@@ -4,7 +4,7 @@ import type { Anchor } from "@artifacts/schema";
 import type { BoardObject, BoardSnapshot } from "@artifacts/schema/boards";
 import { and, desc, eq, ne } from "drizzle-orm";
 import type { Tx } from "../db/index.ts";
-import { blockAliases, boardVersions, threads, versions } from "../db/schema.ts";
+import { blockAliases, blocks, boardVersions, frames, pages, threads, versions } from "../db/schema.ts";
 import { hashesOf, NOTHING, type VersionHashes } from "../versions/diff.ts";
 
 export type AnchorResult = { anchor: Anchor | null; state: "ok" | "updated" | "orphaned" };
@@ -101,11 +101,18 @@ export async function reanchorThreads(
   onlyCreatedOn?: number,
   /** The new version's native boards, when the caller has them before their `board_versions` rows. */
   boards?: { pageKey: string; snapshot: BoardSnapshot }[],
+  onlyThread?: string,
 ) {
   const open = await tx
     .select()
     .from(threads)
-    .where(and(eq(threads.artifactId, artifactId), ne(threads.status, "resolved")))
+    .where(
+      and(
+        eq(threads.artifactId, artifactId),
+        ne(threads.status, "resolved"),
+        onlyThread ? eq(threads.id, onlyThread) : undefined,
+      ),
+    )
     .orderBy(threads.n);
   const pageKeys = new Set(pageRows.map((page) => page.key));
   // An edited page's first checkpoint renumbers its blocks: the legacy keys map to lasting ids (13).
@@ -201,4 +208,20 @@ export async function reanchorThreads(
     if (result.state === "updated" && thread.status === "open") threadsOnChanged.push(thread.n);
   }
   return { threadsOnChanged, orphaned };
+}
+
+/**
+ * One thread made on a version that isn't the latest any more: checked against the latest, as if it had
+ * been there when that was published. Under the artifact's content lock.
+ */
+export async function reanchorToLatest(tx: Tx, artifactId: string, latest: number, threadId: string) {
+  const [version] = await tx
+    .select({ id: versions.id })
+    .from(versions)
+    .where(and(eq(versions.artifactId, artifactId), eq(versions.n, latest)));
+  if (!version) return;
+  const pageRows = await tx.select({ key: pages.pageKey }).from(pages).where(eq(pages.versionId, version.id));
+  const frameRows = await tx.select().from(frames).where(eq(frames.versionId, version.id));
+  const blockRows = await tx.select().from(blocks).where(eq(blocks.versionId, version.id));
+  await reanchorThreads(tx, artifactId, pageRows, frameRows, blockRows, undefined, undefined, threadId);
 }

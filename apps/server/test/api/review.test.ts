@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ArtifactReviewStatus, Comment, PublishResult, Thread } from "@artifacts/schema";
+import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
+import { lockArtifact } from "../../src/db/locks.ts";
+import { threads } from "../../src/db/schema.ts";
 import {
   claim,
   code as error,
@@ -190,6 +193,29 @@ describe("the review API", () => {
     expect(refused.status).toBe(409);
   });
 
+  test("a reply goes by the thread's status when it's written, not when it was asked for", async () => {
+    const { db } = t.server;
+    const race = async (threadId: string, json: Record<string, unknown>, status: "resolved" | "fixed") => {
+      let answer: Promise<Response> | undefined;
+      await db.transaction(async (tx) => {
+        // The thread changes, and isn't committed until the reply is waiting for it.
+        await tx.update(threads).set({ status, fixedVersion: 1 }).where(eq(threads.id, threadId));
+        answer = reply(threadId, json, { bearer: token });
+        await Bun.sleep(300);
+      });
+      const code = (await answer)?.status;
+      const [row] = await db.select().from(threads).where(eq(threads.id, threadId));
+      return { code, status: row?.status };
+    };
+    const resolved = await made();
+    expect(await race(resolved.id, { body: "Done", marksFixed: true }, "resolved")).toEqual({
+      code: 409,
+      status: "resolved",
+    });
+    const fixed = await made();
+    expect(await race(fixed.id, { body: "Not quite" }, "fixed")).toEqual({ code: 200, status: "open" });
+  });
+
   test("a thread's number is never reused, even after its only comment is deleted", async () => {
     const one = await made();
     await t.api(`/api/comments/${one.comments[0]?.id}`, { method: "DELETE", bearer: token });
@@ -305,6 +331,51 @@ describe("the review API", () => {
 
     const gone = PublishResult.parse(await (await publish(t, token, { frameKey: "renamed" })).json());
     expect(gone.orphaned).toContain(before.n);
+  });
+
+  test("a comment on an older version is checked against the latest one", async () => {
+    // The latest version has no "live-view" frame, and the plan as it was.
+    const all = () => t.server.db.select().from(threads).where(eq(threads.artifactId, id)).orderBy(threads.n);
+    const others = await all();
+    const late = await made();
+    expect(late).toMatchObject({ createdVersion: 1, anchorState: "orphaned" });
+    expect(late.crop).toContain("crops/");
+    const block = { type: "block", blockKey: "intro/p1" };
+    expect((await made({ pageKey: "plan", anchor: block })).anchorState).toBe("ok");
+    expect((await made({ pageKey: "plan", anchor: null })).anchorState).toBe("ok");
+    // Only the new thread is looked at.
+    expect((await all()).slice(0, others.length)).toEqual(others);
+  });
+
+  test("a comment made during a publish is checked against the version it makes", async () => {
+    const slug = "during";
+    const { id: page } = await published(t, token, { slug });
+    let publishing: Promise<Response> | undefined;
+    let commenting: Promise<Response> | undefined;
+    await t.server.db.transaction(async (tx) => {
+      await lockArtifact(tx, page, "content");
+      const queued = async (n: number) => {
+        const waiting = sql`select 1 from pg_locks where locktype = 'advisory' and not granted
+          and database = (select oid from pg_database where datname = current_database())`;
+        while ((await tx.execute(waiting)).length < n) await Bun.sleep(20);
+      };
+      // Both wait for the lock, the publish first.
+      publishing = publish(t, token, { slug, frameKey: "renamed" });
+      await queued(1);
+      commenting = t.api(`/api/artifacts/${page}/threads`, {
+        method: "POST",
+        bearer: token,
+        json: {
+          pageKey: "mocks",
+          anchor: { type: "frame", frameKey: "live-view", x: 0.5, y: 0.5 },
+          body: "Move this up",
+          version: 1,
+        },
+      });
+      await queued(2);
+    });
+    expect((await publishing)?.status).toBe(200);
+    expect(Thread.parse(await (await commenting)?.json()).anchorState).toBe("orphaned");
   });
 
   test("a token never reads as its person, named or not, and only a browser writes as one", async () => {

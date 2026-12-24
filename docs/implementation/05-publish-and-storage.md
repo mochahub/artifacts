@@ -149,6 +149,8 @@ The server runs this inside commit, for every thread with `status ≠ resolved` 
 
 **Article block** (`anchor.type = block`): treated like a canvas frame, keyed by `blockKey`.
 
+**Comments on an older version.** Someone still reading v1 can comment on it after v2 is out. That thread alone is checked against the latest version, by the same rules, in the transaction that makes it. The transaction takes the artifact's `content` lock, then `threads`, so a publish at the same moment comes either before or after it.
+
 **Restored and removed versions:**
 - Restoring a version re-anchors exactly the same way.
 - Removing a version moves threads made on it to the next live version, with `moved_from_version` set and their anchors re-checked against that version. The API reports `anchorState: moved_version` for them while the anchor is still fine. Purging the version deletes their crops and removes quoted text, because both show what was removed.
