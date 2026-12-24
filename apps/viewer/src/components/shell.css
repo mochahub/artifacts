@@ -15,20 +15,20 @@
   margin: 0 auto;
   width: 100%;
   padding: calc(env(safe-area-inset-top) + 16px) calc(env(safe-area-inset-right) + 22px)
-    calc(env(safe-area-inset-bottom) + 100px) calc(env(safe-area-inset-left) + 22px);
+    calc(env(safe-area-inset-bottom) + 84px) calc(env(safe-area-inset-left) + 22px);
 }
 .main.wide {
   --main-max: 1120px;
 }
+/* It ends at the screen's edge: around a floating one, rows showed through at the sides and below. */
 .tabbar {
   position: fixed;
-  left: calc(env(safe-area-inset-left) + 18px);
-  right: calc(env(safe-area-inset-right) + 18px);
-  bottom: calc(env(safe-area-inset-bottom) + 12px);
-  height: 66px;
-  border-radius: 99px;
+  inset: auto 0 0;
   display: flex;
-  padding: 4px;
+  padding: 4px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 4px)
+    calc(env(safe-area-inset-left) + 10px);
+  background: var(--bg);
+  border-top: 1px solid var(--sep);
   z-index: 40;
 }
 .tab {
@@ -39,10 +39,11 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-height: 52px;
   font-size: 12px;
   font-weight: 600;
-  border-radius: 99px;
-  color: inherit;
+  border-radius: 12px;
+  color: var(--tx2);
   text-decoration: none;
 }
 .tab svg {
@@ -51,6 +52,7 @@
 }
 .tab[aria-current="page"] {
   background: var(--soft);
+  color: var(--tx);
 }
 .tab .count {
   position: absolute;
@@ -240,7 +242,7 @@
 .rail .rh {
   font-size: 13px;
   font-weight: 600;
-  color: var(--tx3);
+  color: var(--tx2);
   padding: 14px 10px 4px;
 }
 
@@ -305,17 +307,11 @@
 }
 .artifact-sheet {
   background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 .artifact-sheet [aria-current="page"] {
   background: var(--soft);
 }
 
-.tabbar {
-  background: var(--bg);
-  border: 1px solid var(--sep);
-}
 .rail-branch,
 .library-entry {
   display: flex;
@@ -419,7 +415,8 @@
 }
 .type-filters button {
   padding: 8px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   border-bottom: 2px solid transparent;
   font-size: 14px;
 }
@@ -449,10 +446,11 @@
   font: inherit;
   font-size: 16px;
 }
+:is(.library-form, .library-details) select {
+  padding-right: 40px;
+}
 .sheet:has(> .library-form, > .type-tiles) {
   background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   border-radius: 12px;
 }
 .library-details {
@@ -460,6 +458,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 12px;
   align-items: center;
+  margin: 0;
 }
 .library-details dd {
   margin: 0;
@@ -486,6 +485,6 @@
   margin: 0;
 }
 .agentword {
-  color: var(--agent, #2b8cd6);
+  color: var(--agent-word);
   font-weight: 600;
 }

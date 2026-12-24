@@ -92,12 +92,13 @@
 .guide-docs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 10px 0 0;
+  gap: 0 16px;
+  margin: 0;
 }
-.guide-docs a,
-.guide-steps a {
-  color: inherit;
+.guide-docs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 @media (hover: hover) {
   .guide-tabs > button:hover,
@@ -113,7 +114,5 @@
 /* The guide can also fill the New item sheet. Keep the existing form’s solid surface. */
 .sheet:has(> .install-guide) {
   background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   border-radius: 12px;
 }
