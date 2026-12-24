@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import rehypeParse from "rehype-parse";
+import rehypeStringify from "rehype-stringify";
+import { unified } from "unified";
 import { sanitizeArticle } from "./sanitize.ts";
 
 describe("article images", () => {
@@ -136,5 +139,32 @@ describe("hostile markup", () => {
     expect(clean).toContain('data-component="stats"');
     expect(clean).not.toContain("evil");
     expect(clean).not.toContain("style");
+  });
+});
+
+describe("output parses back to the tree that was checked", () => {
+  const reparse = unified().use(rehypeParse, { fragment: true }).use(rehypeStringify);
+  const nested = '<title><a title="</title><i data-x=1>">x</a></title>';
+
+  test.each([
+    `<p>a</p><math>${nested}</math><p>b</p>`,
+    `<math><mtext>${nested}</mtext></math>`,
+    `<svg><desc><math>${nested}</math></desc></svg>`,
+    `<svg><title><math>${nested}</math></title></svg>`,
+    `<svg>${nested}</svg>`,
+    nested,
+    '<svg><title>A chart</title><desc>Bars</desc><path d="M0 0"/></svg>',
+    '<p data-block="a">Hi<script>alert(1)</script></p><style>body{display:none}</style>',
+    '<h2 id="a" data-block="a">T</h2><table><tr><td align="left">x</td></tr></table>',
+  ])("%p", (html) => {
+    const once = sanitizeArticle(html);
+    expect(String(reparse.processSync(once))).toBe(once);
+    expect(sanitizeArticle(once)).toBe(once);
+  });
+
+  test("math goes with everything inside it", () => {
+    expect(sanitizeArticle("<p>a</p><math><mi>x</mi><title>t</title></math><p>b</p>")).toBe(
+      "<p>a</p><p>b</p>",
+    );
   });
 });
