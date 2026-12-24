@@ -10,6 +10,7 @@ import {
 } from "@artifacts/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Context } from "hono";
+import { lockLiveCaller } from "../auth/live.ts";
 import { revokeGrant } from "../auth/revoke.ts";
 import { newApiToken, randomSecret, s256, safeEqual, sha256 } from "../auth/secrets.ts";
 import { findOrg } from "../db/index.ts";
@@ -182,6 +183,8 @@ export function oauthRoutes(routes: Routes, deps: Deps) {
     const now = clock.now();
     const grantId = Bun.randomUUIDv7();
     await db.transaction(async (tx) => {
+      // The client lookup above can take seconds; the person may have been reset or removed since.
+      await lockLiveCaller(tx, caller, now);
       await tx.insert(oauthGrants).values({
         id: grantId,
         orgId,

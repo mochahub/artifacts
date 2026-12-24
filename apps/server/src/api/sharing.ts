@@ -20,8 +20,10 @@ import { getCookie } from "hono/cookie";
 import { can, effective } from "../auth/can.ts";
 import { createInvite, findPersonByEmail } from "../auth/invites.ts";
 import { findLiveLink, isLiveLink } from "../auth/links.ts";
+import { lockLiveCaller } from "../auth/live.ts";
 import { randomSecret, sha256 } from "../auth/secrets.ts";
 import { GUEST_COOKIE, isSecureRequest, personView, setSessionCookie } from "../auth/sessions.ts";
+import { inTx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -243,15 +245,18 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
           });
         return c.json({ added: { id: person.id, name: person.name, permission } } satisfies AccessAdded);
       }
-      const { url } = await createInvite(deps, {
-        orgId,
-        kind: "artifact",
-        email,
-        role: "outside",
-        artifactId: resource.id,
-        permission,
-        viaToken,
-        createdBy: me.id,
+      const { url } = await db.transaction(async (tx) => {
+        await lockLiveCaller(tx, caller, clock.now());
+        return createInvite(inTx(deps, tx), {
+          orgId,
+          kind: "artifact",
+          email,
+          role: "outside",
+          artifactId: resource.id,
+          permission,
+          viaToken,
+          createdBy: me.id,
+        });
       });
       return c.json({ url } satisfies AccessAdded);
     },

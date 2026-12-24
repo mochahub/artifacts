@@ -1,10 +1,13 @@
 import type { Me, PersonResponse, ResetPreview, SessionList } from "@artifacts/schema";
 import { ChangePassword, PASSWORD_MAX, PasswordSignIn, Reauth, ResetPassword } from "@artifacts/schema";
 import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { lockLiveCaller, lockPerson } from "../auth/live.ts";
 import type { Passkeys } from "../auth/passkeys.ts";
 import { endSignIns, revokeGrant, revokeIssued } from "../auth/revoke.ts";
 import { sha256 } from "../auth/secrets.ts";
 import { clearCookie, markReauthed, personView, SESSION_COOKIE, startSession } from "../auth/sessions.ts";
+import type { Tx } from "../db/index.ts";
+import { lockOwners } from "../db/locks.ts";
 import {
   identities,
   oauthGrants,
@@ -37,7 +40,7 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
       .limit(1);
     const ok = await Bun.password.verify(password, row?.hash ?? (await dummyHash));
     // No password row means no password can be right, whatever the dummy hash says.
-    return ok && row?.hash ? row.person : null;
+    return ok && row?.hash ? { ...row.person, hash: row.hash } : null;
   }
 
   routes.post("/api/auth/password", { public: true }, async (c) => {
@@ -54,7 +57,14 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
       throw new ApiError("unauthenticated", "That email or password isn't right.");
     }
     limits.passwordOk(account);
-    await startSession(c, deps, person.orgId, person.id);
+    // A reset while the hash was checked replaces the password this proved.
+    await startSession(c, deps, person.orgId, person.id, async (tx) => {
+      const [current] = await tx
+        .select({ hash: passwords.hash })
+        .from(passwords)
+        .where(eq(passwords.personId, person.id));
+      return current?.hash === person.hash;
+    });
     return c.json({ person: personView(person) } satisfies PersonResponse);
   });
 
@@ -190,22 +200,28 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
   routes.post("/api/me/password", { action: "account.manage", recentAuth: true }, async (c) => {
     const caller = c.var.caller;
     const { password } = await parseBody(c, ChangePassword);
-    await setPassword(c.var.org.id, caller.person.id, password);
-    await db
-      .delete(sessions)
-      .where(and(eq(sessions.personId, caller.person.id), ne(sessions.id, caller.sessionId)));
+    const hash = await hashPassword(password);
+    await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, caller, clock.now());
+      await setPassword(tx, c.var.org.id, caller.person.id, hash);
+      await tx
+        .delete(sessions)
+        .where(and(eq(sessions.personId, caller.person.id), ne(sessions.id, caller.sessionId)));
+    });
     return c.json({ ok: true });
   });
 
-  async function setPassword(orgId: string, personId: string, password: string) {
-    const hash = await Bun.password.hash(password, { algorithm: "argon2id" });
+  const hashPassword = (password: string) => Bun.password.hash(password, { algorithm: "argon2id" });
+
+  /** Under the person's lock, so the write and whatever a reset ends are never interleaved. */
+  async function setPassword(tx: Tx, orgId: string, personId: string, hash: string) {
     const updatedAt = clock.now();
-    await db
+    await tx
       .insert(passwords)
       .values({ personId, orgId, hash, updatedAt })
       .onConflictDoUpdate({ target: passwords.personId, set: { hash, updatedAt } });
     // A new password ends the reset links still out there, or a leaked one would undo it.
-    await db
+    await tx
       .update(resetLinks)
       .set({ usedAt: updatedAt })
       .where(and(eq(resetLinks.personId, personId), isNull(resetLinks.usedAt)));
@@ -241,29 +257,30 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
   routes.post("/api/reset/:token", { public: true }, async (c) => {
     const link = await liveReset(c);
     const { password } = await parseBody(c, ResetPassword);
-    const used = await db
-      .update(resetLinks)
-      .set({ usedAt: clock.now() })
-      .where(and(eq(resetLinks.id, link.id), isNull(resetLinks.usedAt)))
-      .returning({ id: resetLinks.id });
-    if (used.length === 0) throw new ApiError("gone", "This reset link was already used.");
-    const [person] = await db
-      .select()
-      .from(people)
-      .where(and(eq(people.id, link.personId), isNull(people.removedAt)))
-      .limit(1);
-    if (!person) throw new ApiError("gone", "This reset link no longer works.");
-    await setPassword(link.orgId, person.id, password);
+    const hash = await hashPassword(password);
     // A reset is the way back from a suspected takeover, so nothing the attacker holds may outlive it:
     // sessions, CLI tokens, passkeys and linked Google accounts all end, and so do the invites and reset
     // links issued as this person. (A routine password change leaves all but the sessions alone.)
-    // Org tokens aren't personal, so they stay.
+    // Org tokens aren't personal, so they stay. It all happens under the person's lock, so a request
+    // they had open either finishes first, and is ended here, or sees the reset and stops.
     const now = clock.now();
-    await db.transaction(async (tx) => {
+    const person = await db.transaction(async (tx) => {
+      // Before the person: resets of two people who issued each other's links take them in one order.
+      await lockOwners(tx);
+      const person = await lockPerson(tx, link.personId);
+      if (!person || person.removedAt) throw new ApiError("gone", "This reset link no longer works.");
+      const used = await tx
+        .update(resetLinks)
+        .set({ usedAt: now })
+        .where(and(eq(resetLinks.id, link.id), isNull(resetLinks.usedAt)))
+        .returning({ id: resetLinks.id });
+      if (used.length === 0) throw new ApiError("gone", "This reset link was already used.");
+      await setPassword(tx, link.orgId, person.id, hash);
       await endSignIns(tx, person.id, now);
       await revokeIssued(tx, person.id, now);
       await tx.delete(passkeyRows).where(eq(passkeyRows.personId, person.id));
       await tx.delete(identities).where(eq(identities.personId, person.id));
+      return person;
     });
     await startSession(c, deps, link.orgId, person.id);
     return c.json({ person: personView(person) } satisfies PersonResponse);

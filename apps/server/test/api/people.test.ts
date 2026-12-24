@@ -5,6 +5,7 @@ import {
   acceptInvite,
   claim,
   code,
+  heldRequest,
   inviteSecret,
   joinAsGuest,
   json,
@@ -381,5 +382,69 @@ describe("people, invites and tokens", () => {
     const made = await orgToken(t, second.cookie);
     expect((await role("admin")).status).toBe(200);
     expect((await t.api("/api/projects", { bearer: made.token })).status).toBe(200);
+  });
+});
+
+describe("losing admin and the requests already open", () => {
+  let t: TestServer;
+  let owner: string;
+  const queries: string[] = [];
+
+  beforeAll(async () => {
+    t = await startTestServer({}, { onQuery: (query) => queries.push(query) });
+    await claim(t);
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+  afterAll(() => t.stop());
+
+  const join = async (email: string, role: string) => {
+    const response = await t.api("/api/invites", { method: "POST", cookie: owner, json: { email, role } });
+    const { person, cookie } = await acceptInvite(t, (await json<{ url: string }>(response)).url);
+    return { id: person.id, cookie };
+  };
+  const roleOf = async (id: string) =>
+    (
+      await json<{ people: { id: string; role: string }[] }>(await t.api("/api/people", { cookie: owner }))
+    ).people.find((row) => row.id === id)?.role;
+
+  test("an admin's requests still open when they become a member change nothing", async () => {
+    const admin = await join("held-admin@example.com", "admin");
+    const other = await join("held-member@example.com", "member");
+    const held = [
+      await heldRequest(t, queries, "/api/invites", {
+        method: "POST",
+        cookie: admin.cookie,
+        json: { email: "late@example.com", role: "admin" },
+      }),
+      await heldRequest(t, queries, "/api/tokens", {
+        method: "POST",
+        cookie: admin.cookie,
+        json: { name: "late", scopes: ["read"] },
+      }),
+      await heldRequest(t, queries, `/api/people/${admin.id}`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        json: { role: "admin" },
+      }),
+      await heldRequest(t, queries, `/api/people/${other.id}`, {
+        method: "PATCH",
+        cookie: admin.cookie,
+        json: { role: "admin" },
+      }),
+    ];
+    const demote = await t.api(`/api/people/${admin.id}`, {
+      method: "PATCH",
+      cookie: owner,
+      json: { role: "member" },
+    });
+    expect(demote.status).toBe(200);
+    for (const request of held) expect((await request.finish()).status).toBe(403);
+
+    expect(await roleOf(admin.id)).toBe("member");
+    expect(await roleOf(other.id)).toBe("member");
+    const tokens = await json<{ name: string }[]>(await t.api("/api/tokens", { cookie: owner }));
+    expect(tokens.map((row) => row.name)).not.toContain("late");
+    const list = await json<{ invites: { email: string }[] }>(await t.api("/api/people", { cookie: owner }));
+    expect(list.invites.map((row) => row.email)).not.toContain("late@example.com");
   });
 });

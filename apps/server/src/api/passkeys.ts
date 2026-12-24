@@ -8,6 +8,7 @@ import {
 } from "@simplewebauthn/server";
 import { and, eq } from "drizzle-orm";
 import type { Caller } from "../auth/caller.ts";
+import { lockLiveCaller } from "../auth/live.ts";
 import { bytes, type Passkeys } from "../auth/passkeys.ts";
 import { personView, signInMethods, startSession } from "../auth/sessions.ts";
 import { passkeys, passwords } from "../db/schema.ts";
@@ -43,7 +44,15 @@ export function passkeyRoutes(routes: Routes, deps: Deps, keys: Passkeys) {
   routes.post("/api/auth/passkey/verify", { public: true }, async (c) => {
     const { challengeId, response } = await parseBody(c, PasskeyVerify);
     const person = await assertion(c.var.org, challengeId, response);
-    await startSession(c, deps, person.orgId, person.id);
+    // A reset deletes passkeys, so one that was deleted while this checked it proves nothing.
+    const credentialId = bytes((response as { id: string }).id);
+    await startSession(c, deps, person.orgId, person.id, async (tx) => {
+      const [kept] = await tx
+        .select({ id: passkeys.id })
+        .from(passkeys)
+        .where(and(eq(passkeys.personId, person.id), eq(passkeys.credentialId, credentialId)));
+      return kept !== undefined;
+    });
     return c.json({ person: personView(person) } satisfies PersonResponse);
   });
 
@@ -91,7 +100,8 @@ export function passkeyRoutes(routes: Routes, deps: Deps, keys: Passkeys) {
   });
 
   routes.post("/api/me/passkeys/verify", { action: "account.manage", recentAuth: true }, async (c) => {
-    const { person } = c.var.caller;
+    const { caller } = c.var;
+    const { person } = caller;
     const body = await parseBody(c, AddPasskeyVerify);
     const challenge = await takeChallenge(c.var.org, body.challengeId, "register", person.id);
     const { origins, rpIds } = await expected();
@@ -105,21 +115,24 @@ export function passkeyRoutes(routes: Routes, deps: Deps, keys: Passkeys) {
     if (!result?.verified || !result.registrationInfo)
       throw new ApiError("invalid", "That passkey didn't verify.");
     const { credential } = result.registrationInfo;
-    const [row] = await db
-      .insert(passkeys)
-      .values({
-        id: Bun.randomUUIDv7(),
-        orgId: c.var.org.id,
-        personId: person.id,
-        credentialId: bytes(credential.id),
-        publicKey: credential.publicKey,
-        counter: credential.counter,
-        transports: credential.transports ?? [],
-        rpId: result.registrationInfo.rpID ?? c.var.org.homeDomain,
-        name: body.name ?? "Passkey",
-        createdAt: clock.now(),
-      })
-      .returning();
+    const [row] = await db.transaction(async (tx) => {
+      await lockLiveCaller(tx, caller, clock.now());
+      return tx
+        .insert(passkeys)
+        .values({
+          id: Bun.randomUUIDv7(),
+          orgId: c.var.org.id,
+          personId: person.id,
+          credentialId: bytes(credential.id),
+          publicKey: credential.publicKey,
+          counter: credential.counter,
+          transports: credential.transports ?? [],
+          rpId: result.registrationInfo.rpID ?? c.var.org.homeDomain,
+          name: body.name ?? "Passkey",
+          createdAt: clock.now(),
+        })
+        .returning();
+    });
     return c.json({ passkey: { id: row?.id, name: row?.name } });
   });
 

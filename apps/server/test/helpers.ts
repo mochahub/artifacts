@@ -427,6 +427,66 @@ export async function lockWaiters(t: TestServer, count = 1, or: () => Promise<bo
   throw new Error("nothing waited for the lock");
 }
 
+/**
+ * A request whose body waits for `send()`, as a slow client's does. Resolves once the server has looked up
+ * the caller, which `queries` (the log a server started with `onQuery` keeps) shows.
+ */
+export async function heldRequest(
+  t: TestServer,
+  queries: string[],
+  path: string,
+  init: { method: string; json: unknown } & Auth,
+) {
+  let send = () => {};
+  const sent = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encode(" "));
+      await sent;
+      controller.enqueue(encode(JSON.stringify(init.json)));
+      controller.close();
+    },
+  });
+  const from = queries.length;
+  const response = t.api(path, {
+    method: init.method,
+    cookie: init.cookie,
+    bearer: init.bearer,
+    body,
+    duplex: "half",
+    headers: { "Content-Type": "application/json" },
+  } as RequestInit);
+  for (let i = 0; !queries.slice(from).some((query) => /from "(sessions|tokens)"/.test(query)); i++) {
+    if (i > 250) throw new Error("the server never looked up the caller");
+    await Bun.sleep(10);
+  }
+  await Bun.sleep(50);
+  return {
+    async finish() {
+      send();
+      return response;
+    },
+  };
+}
+
+/** Waits until `count` statements wait for a lock held by `tx`, a transaction the test holds open. */
+export async function rowLockWaiters(tx: { execute: TestServer["server"]["db"]["execute"] }, count = 1) {
+  for (let i = 0; i < 250; i++) {
+    // A transaction otherwise keeps its first look at the activity view.
+    await tx.execute(sql`select pg_stat_clear_snapshot()`);
+    const [row] = await tx.execute<{ n: number }>(
+      sql`select count(*)::int as n from pg_stat_activity
+        where wait_event_type = 'Lock' and datname = current_database()`,
+    );
+    if ((row?.n ?? 0) >= count) return;
+    await Bun.sleep(20);
+  }
+  throw new Error("nothing waited for the lock");
+}
+
 /** An image of one colour, for renders and crops. */
 export function solidImage(
   width: number,
