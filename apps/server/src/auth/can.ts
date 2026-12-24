@@ -286,7 +286,9 @@ export function mayComment(caller: Caller, artifact: ArtifactResource, allowLink
 function commentOnlyFromTokenGrant(caller: Caller, artifact: ArtifactResource): boolean {
   const person = personOf(caller);
   if (!person || isAdmin(person) || artifact.publisherId === person.id) return false;
-  if (person.role !== "outside" && artifact.visibility === "org" && !artifact.restricted) return false;
+  // A role settles it only if a person gave it: an invite a token made needs an admin's confirmation.
+  if (person.role !== "outside" && !person.viaToken && artifact.visibility === "org" && !artifact.restricted)
+    return false;
   const direct = artifact.access.find((row) => row.personId === person.id);
   if (direct && !direct.viaToken && atLeast(direct.permission, "comment")) return false;
   const inherited = artifact.inherited.find((row) => row.personId === person.id);

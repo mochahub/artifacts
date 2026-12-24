@@ -126,6 +126,74 @@ describe("people, invites and tokens", () => {
     expect(await code(self)).toBe("forbidden");
   });
 
+  test("someone who joined through a token's invite can't decide or resolve until a person confirms them", async () => {
+    const { id, version } = await published(t, token, { slug: "token-joined", visibility: "org" });
+    const thread = async () =>
+      (
+        await json<{ id: string }>(
+          await t.api(`/api/artifacts/${id}/threads`, {
+            method: "POST",
+            bearer: token,
+            json: {
+              pageKey: "mocks",
+              anchor: { type: "frame", frameKey: "live-view", x: 0.5, y: 0.5 },
+              body: "Check this",
+              version,
+            },
+          }),
+        )
+      ).id;
+    const marked = async (personId: string) =>
+      (
+        await json<{ people: { id: string; viaToken?: boolean }[] }>(
+          await t.api("/api/people", { cookie: owner }),
+        )
+      ).people.find((row) => row.id === personId)?.viaToken === true;
+    const reissued = async (email: string) => {
+      const made = await json<{ invite: { id: string } }>(await invite(email, "reviewer", { cookie: owner }));
+      const fresh = await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", bearer: token });
+      return (await json<{ url: string }>(fresh)).url;
+    };
+    const joins = [
+      (await json<{ url: string }>(await invite("token-reviewer@example.com", "reviewer"))).url,
+      (await json<{ url: string }>(await invite("token-member@example.com", "member"))).url,
+      await reissued("token-reissued@example.com"),
+    ];
+    for (const url of joins) {
+      const { person, cookie } = await acceptInvite(t, url, "Joined");
+      const decide = () =>
+        t.api(`/api/artifacts/${id}/decisions`, {
+          method: "POST",
+          cookie,
+          json: { version, kind: "approved" },
+        });
+      const resolve = async () => t.api(`/api/threads/${await thread()}/resolve`, { method: "POST", cookie });
+      expect((await decide()).status).toBe(403);
+      expect((await resolve()).status).toBe(403);
+      expect(await marked(person.id)).toBe(true);
+
+      // An admin choosing their role again, in the viewer, confirms them.
+      const confirmed = await t.api(`/api/people/${person.id}`, {
+        method: "PATCH",
+        cookie: owner,
+        json: { role: person.role },
+      });
+      expect(confirmed.status).toBe(200);
+      expect(await marked(person.id)).toBe(false);
+      expect((await decide()).status).toBe(200);
+      expect((await resolve()).status).toBe(200);
+    }
+
+    // Someone a person invited needs no confirming.
+    const { cookie } = await invited("person-reviewer@example.com", "reviewer");
+    const decided = await t.api(`/api/artifacts/${id}/decisions`, {
+      method: "POST",
+      cookie,
+      json: { version, kind: "approved" },
+    });
+    expect(decided.status).toBe(200);
+  });
+
   test("removing an admin ends what they issued", async () => {
     const admin = await invited("issuer@example.com", "admin");
     const made = (await (

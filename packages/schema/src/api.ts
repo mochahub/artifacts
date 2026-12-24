@@ -118,6 +118,8 @@ export const Person = z.object({
   email: z.string(),
   role: Role,
   pictureUrl: z.string().optional(),
+  /** Joined through an invite a token made, and no admin has confirmed them yet. */
+  viaToken: z.boolean().optional(),
 });
 export type Person = z.infer<typeof Person>;
 

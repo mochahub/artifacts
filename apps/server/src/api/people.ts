@@ -301,7 +301,8 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
       if (current.role === "owner" && role !== "owner" && (await ownerCount(tx, current.orgId)) <= 1) {
         throw new ApiError("conflict", "There must always be an owner.");
       }
-      await tx.update(people).set({ role }).where(eq(people.id, current.id));
+      // An admin setting the role in the viewer confirms someone who joined through a token's invite.
+      await tx.update(people).set({ role, viaToken: false }).where(eq(people.id, current.id));
       const now = clock.now();
       // A reset link made for the old role mustn't open the new one: a token may reset a member, never
       // an admin.
@@ -319,7 +320,7 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
       }
       return current;
     });
-    return c.json({ person: personView({ ...changed, role }) });
+    return c.json({ person: personView({ ...changed, role, viaToken: false }) });
   });
 
   routes.delete("/api/people/:id", { action: "people.manage" }, async (c) => {
@@ -415,6 +416,8 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
         email: body.email,
         role: body.role,
         teamIds: body.teamIds?.length ? body.teamIds : null,
+        // Whoever joins by it can't decide or resolve on their role until an admin confirms them (04).
+        viaToken: c.var.caller.kind !== "person",
         createdBy: c.var.caller.person.id,
       });
     });
@@ -483,6 +486,7 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
           tokenHash: sha256(secret),
           expiresAt: inviteExpiry(clock.now()),
           createdBy: c.var.caller.person.id,
+          ...(c.var.caller.kind !== "person" && { viaToken: true }),
         })
         .where(and(eq(invites.id, row.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
         .returning({ id: invites.id });

@@ -139,6 +139,11 @@ export const people = pgTable(
     commentSendMinutes: integer("comment_send_minutes").notNull().default(2),
     /** This person's comments wait for Send now instead (16). */
     commentHold: boolean("comment_hold").notNull().default(false),
+    /**
+     * Joined through an invite a token made or renewed, and no admin has confirmed them since. Their role
+     * alone then doesn't let them decide or resolve (04, "What no token can do").
+     */
+    viaToken: boolean("via_token").notNull().default(false),
     createdAt: createdAt(),
     removedAt: time("removed_at"),
   },

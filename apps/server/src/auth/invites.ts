@@ -127,6 +127,7 @@ export async function acceptInvite(
       email: invite.email,
       name,
       role: invite.role,
+      viaToken: invite.kind === "org" && invite.viaToken,
     })
     .returning();
   if (!row) throw new Error("no person row");

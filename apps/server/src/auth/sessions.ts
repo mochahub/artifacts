@@ -94,6 +94,7 @@ export const personView = (row: typeof people.$inferSelect) => ({
   email: row.email,
   role: row.role,
   ...(row.pictureVersion && { pictureUrl: identityImageUrl(row.pictureVersion) }),
+  ...(row.viaToken && { viaToken: true }),
 });
 
 /** A sign-in proved again just now: what "recent" means for the actions that ask for it (04). */
