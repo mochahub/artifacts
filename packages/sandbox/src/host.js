@@ -30,10 +30,13 @@ export function startChild({ onExit } = {}) {
       if (message.t === "started") inFlight.get(message.id)?.onStart?.();
       if (message.t === "data") {
         const job = inFlight.get(message.id);
+        // Begun from a resolved promise, so a handler that throws fails only that call, never this process.
         const answer = job
-          ? job
-              .onData(message.op)
-              .catch((error) => ({ error: { code: error.code ?? "failed", message: error.message } }))
+          ? Promise.resolve()
+              .then(() => job.onData(message.op))
+              .catch((error) => ({
+                error: { code: error?.code ?? "failed", message: String(error?.message ?? error) },
+              }))
           : Promise.resolve({ error: { code: "forbidden", message: "That request is over." } });
         answer.then((value) => {
           if (child.exitCode === null) {
@@ -182,7 +185,7 @@ export async function runBackend({ run, hash, code, limits, caller, request, onD
       },
       body: request.body,
     },
-    onData: (raw) => onData(JSON.parse(raw)),
+    onData: async (raw) => onData(JSON.parse(raw)),
   });
   return {
     response: answer(result.crashed || !result.response ? STOPPED : result.response, limits),

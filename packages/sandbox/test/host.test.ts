@@ -61,6 +61,27 @@ describe("runBackend", () => {
     expect(big.response.status).toBe(502);
     expect(await big.response.json()).toEqual({ error: "The response is too big." });
   });
+
+  test("a data call the app can't read fails that call, and the process running the app carries on", async () => {
+    // Its own process: the test runner would hide an exit.
+    const script = `
+      import { localSandbox, runBackend } from ${JSON.stringify(join(import.meta.dir, "../src/host.js"))};
+      const sandbox = localSandbox();
+      const code = 'export default { async fetch(r, env) { JSON.stringify = () => "{"; await env.DATA.get("x"); return new Response("ok"); } };';
+      const { response } = await runBackend({
+        run: sandbox.run, hash: "0badda7a", code: () => code, limits: ${JSON.stringify({ ...LIMITS, backendTimeoutMs: 1000 })},
+        caller: ${JSON.stringify(CALLER)},
+        request: { method: "GET", path: "x", search: "", contentType: null, body: "" },
+        onData: async () => ({ value: null }),
+      });
+      console.log(response.status);
+      await Bun.sleep(100);
+      console.log("alive");
+      sandbox.kill();`;
+    const app = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const [out, exitCode] = await Promise.all([new Response(app.stdout).text(), app.exited]);
+    expect({ out: out.trim().split("\n"), exitCode }).toEqual({ out: ["500", "alive"], exitCode: 0 });
+  }, 10_000);
 });
 
 describe("startChild", () => {
