@@ -42,3 +42,25 @@ test("a link a page sends by itself becomes a link to press, and no link reaches
   await expect(page).toHaveURL(new RegExp(`/demo/${slug}/film$`));
   await expect(live(page).getByRole("heading", { name: "The lighthouse film" })).toBeVisible();
 });
+
+test("a press on the viewer's own button doesn't open a link the page sends by itself", async ({
+  page,
+}, info) => {
+  const slug = `quiet-${info.project.name}`;
+  publishFixture("linked-pages", slug, token());
+  await page.goto(`/demo/${slug}/film`);
+  await expect(live(page).getByRole("heading", { name: "The lighthouse film" })).toBeVisible();
+  let tabs = 0;
+  page.on("popup", () => {
+    tabs += 1;
+  });
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await live(page)
+    .locator("body")
+    .evaluate(() =>
+      parent.postMessage({ artifacts: 1, kind: "link", href: "http://outside.test/folder" }, "*"),
+    );
+  await expect(page.getByRole("link", { name: "Open outside.test" })).toBeVisible();
+  expect(tabs).toBe(0);
+});

@@ -3,9 +3,10 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { message, post } from "../api.ts";
+import { ownPress } from "../own-press.ts";
 import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
-import { type Press, pressFor, resolveLink } from "./links.ts";
+import { type Press, pressedThere, pressFor, resolveLink } from "./links.ts";
 import { type FrameBase, frameBase, usable } from "./token.ts";
 
 type Props = {
@@ -73,7 +74,12 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     // those. A page beside this one only moves the frame, so those follow as fast as they are pressed.
     const now = performance.now();
     const active = navigator.userActivation?.isActive ?? true;
-    const pressed = active && (action.kind === "page" || now - followed.current > FOLLOW_GAP_MS);
+    const pressed = pressedThere(action.kind, {
+      active,
+      now,
+      ownPress: ownPress(),
+      followed: followed.current,
+    });
     followed.current = now;
     if (!pressed) offer.value = press;
     else if (press.download) saveFile(press.href);
@@ -176,8 +182,6 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
   );
 }
 
-/** Two links out of the artifact can't be followed closer together than this: a press is one of them. */
-const FOLLOW_GAP_MS = 400;
 const OFFER_MS = 10_000;
 /** Long enough to read one line twice. */
 const NOTICE_MS = 6_000;

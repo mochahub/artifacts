@@ -5,6 +5,7 @@ import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation } fro
 import { InstallSheet } from "./components/install.tsx";
 import { NotFound } from "./components/loaded.tsx";
 import { askInstall, followTapped } from "./notify.ts";
+import "./own-press.ts";
 import { Activity } from "./routes/activity.tsx";
 import { AlmostReady } from "./routes/almost-ready.tsx";
 import { ArtifactRoute } from "./routes/artifact.tsx";

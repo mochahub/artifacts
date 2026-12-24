@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { downloadHref, type LinkAction, type LinkContext, pressFor, resolveLink } from "./links.ts";
+import {
+  downloadHref,
+  type LinkAction,
+  type LinkContext,
+  pressedThere,
+  pressFor,
+  resolveLink,
+} from "./links.ts";
 
 const base = "https://content.test/t/tok/v7/";
 const context: LinkContext = {
@@ -168,4 +175,27 @@ test("a stored file's address saves it and keeps its own query", () => {
   );
   expect(downloadHref("/api/artifacts/01a2/versions/3")).toBeNull();
   expect(downloadHref("/ember-content/two-breaths")).toBeNull();
+});
+
+describe("whether a link was pressed on the page", () => {
+  const press = { active: true, now: 60_000, ownPress: Number.NEGATIVE_INFINITY, followed: 0 };
+
+  test("a press the browser counts, with none on the viewer's own controls, is followed", () => {
+    expect(pressedThere("open", press)).toBe(true);
+    expect(pressedThere("open", { ...press, active: false })).toBe(false);
+  });
+
+  test("while a press on the viewer could be the one counted, a link out is only offered", () => {
+    for (const kind of ["open", "download", "route"] as const) {
+      expect(pressedThere(kind, { ...press, ownPress: 58_000 })).toBe(false);
+      expect(pressedThere(kind, { ...press, ownPress: 54_000 })).toBe(true);
+    }
+    // Still inside the artifact, whoever pressed.
+    expect(pressedThere("page", { ...press, ownPress: 58_000 })).toBe(true);
+  });
+
+  test("one press is one link out", () => {
+    expect(pressedThere("open", { ...press, followed: 59_800 })).toBe(false);
+    expect(pressedThere("page", { ...press, followed: 59_800 })).toBe(true);
+  });
 });
