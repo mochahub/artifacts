@@ -133,7 +133,7 @@
 
 Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
-- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, environmentId)`. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
+- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
 - `GET /api/connectors/:id/deliveries?wait=25` is a long poll for at most 25 s.
   - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.

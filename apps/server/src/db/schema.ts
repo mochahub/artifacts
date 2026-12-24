@@ -1708,7 +1708,7 @@ export const connectors = pgTable(
     createdAt: createdAt(),
     revokedAt: time("revoked_at"),
   },
-  (t) => [unique("connectors_org_environment_unique").on(t.orgId, t.environmentId)],
+  (t) => [unique("connectors_org_person_environment_unique").on(t.orgId, t.personId, t.environmentId)],
 );
 
 /**

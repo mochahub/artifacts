@@ -724,6 +724,48 @@ describe("T3 deliveries", () => {
     ).toBe(200);
   });
 
+  test("each person registers their own machine whatever environment id others have registered", async () => {
+    const reviewerMachine = await json<Connector>(
+      t.api("/api/connectors", {
+        method: "POST",
+        bearer: person.token,
+        json: {
+          environmentId: "shared-env",
+          label: "Reviewer machine",
+          platform: "linux",
+          version: "1",
+          projects: [],
+          threads: [],
+        },
+      }),
+    );
+    const machine = await register("shared-env");
+    expect(machine.id).not.toBe(reviewerMachine.id);
+    expect((await register("shared-env")).id).toBe(machine.id);
+    const id = await artifact("shared-env-home");
+    expect(
+      (await api(id, "home", "PUT", { environmentId: "shared-env", threadId: "thread/one" })).status,
+    ).toBe(200);
+    expect((await state(id)).home).toMatchObject({
+      machine: "Machine shared-env",
+      personId: owner.person.id,
+    });
+    await comment(id);
+    await api(id, "deliveries/send", "POST");
+    expect(await poll(reviewerMachine, person.token)).toEqual([]);
+    const [job] = await poll(machine);
+    expect(job?.target).toEqual({ environmentId: "shared-env", threadId: "thread/one" });
+    if (!job) throw new Error("Missing job");
+    expect(
+      (await result(machine, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
+    ).toBe(200);
+    expect(
+      (await t.api(`/api/connectors/${reviewerMachine.id}`, { method: "DELETE", cookie: person.cookie }))
+        .status,
+    ).toBe(204);
+    expect((await register("shared-env")).id).toBe(machine.id);
+  });
+
   test("each person chooses their wait or to hold, and writing keeps the batch back", async () => {
     const profile = (body?: unknown) =>
       t.api("/api/profile/comment-delivery", { method: "PUT", json: body, cookie: ownerCookie });

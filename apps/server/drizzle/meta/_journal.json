@@ -239,6 +239,13 @@
       "when": 1798125169136,
       "tag": "0033_thread_origins",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798127385950,
+      "tag": "0034_connector_per_person",
+      "breakpoints": true
     }
   ]
 }

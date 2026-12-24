@@ -61,9 +61,9 @@ export function connectorRoutes(routes: Routes, deps: Deps) {
         personId: caller.person.id,
       })
       .onConflictDoUpdate({
-        target: [connectors.orgId, connectors.environmentId],
+        target: [connectors.orgId, connectors.personId, connectors.environmentId],
         set: heartbeat,
-        setWhere: and(eq(connectors.personId, caller.person.id), isNull(connectors.revokedAt)),
+        setWhere: isNull(connectors.revokedAt),
       })
       .returning();
     if (!machine) throw new ApiError("conflict", "This machine is already registered or has been revoked.");
