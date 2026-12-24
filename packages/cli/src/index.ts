@@ -11,7 +11,7 @@ import {
   usageLines,
 } from "./commands/table.ts";
 import { KeychainBlocked } from "./credentials/index.ts";
-import { CliError, createOutput, UsageError } from "./output.ts";
+import { CliError, clean, createOutput, UsageError } from "./output.ts";
 import { closePrompts } from "./prompt.ts";
 import { VERSION } from "./version.ts";
 
@@ -94,7 +94,8 @@ try {
     // The dialog still holds a thread open, so the process wouldn't end by itself.
     process.exit(1);
   } else if (error instanceof CliError) {
-    console.error(error.message);
+    // The message may quote the server, so it's cleaned as other plain output is.
+    console.error(clean(error.message));
     process.exitCode = 1;
   } else {
     throw error;
