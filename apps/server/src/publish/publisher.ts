@@ -555,9 +555,11 @@ export function createPublisher(deps: Deps) {
       taken.set(block.pageKey, at + 1);
       return list[at] ?? block;
     });
+    const origin = body.origin ?? ticket.origin;
     const metadata = {
       type: body.type ?? ticket.type ?? (await manifestType(body.files[MANIFEST])),
-      origin: body.origin ?? ticket.origin,
+      // An organization token acts for no person, so it never names a person's machine or thread (16).
+      origin: caller.kind === "orgToken" && origin?.t3 ? { ...origin, t3: undefined } : origin,
     };
     const publisher = actorOf(caller);
     const agent = agentOf(caller, body.agent);

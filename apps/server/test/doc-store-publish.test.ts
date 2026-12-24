@@ -9,7 +9,16 @@ import {
 } from "@artifacts/schema";
 import { and, eq } from "drizzle-orm";
 import { artifacts, frames, pages, versions } from "../src/db/schema.ts";
-import { claim, contentFor, mcp, OWNER, signIn, startTestServer, type TestServer } from "./helpers.ts";
+import {
+  claim,
+  contentFor,
+  mcp,
+  OWNER,
+  orgToken,
+  signIn,
+  startTestServer,
+  type TestServer,
+} from "./helpers.ts";
 import { file, makePerson, publish } from "./publish-helper.ts";
 
 describe("doc-store publishing", () => {
@@ -92,6 +101,33 @@ describe("doc-store publishing", () => {
     expect(await style.text()).toBe(css.toString());
     const [row] = await t.server.db.select().from(artifacts).where(eq(artifacts.id, card.id));
     expect(row?.home).toMatchObject({ ...origin.t3, setBy: "publish" });
+  });
+
+  test("an organization token's publish names no person's thread; a CLI token's does", async () => {
+    const cookie = await signIn(t, OWNER.email, OWNER.password);
+    const ci = (await orgToken(t, cookie, { scopes: ["read", "publish", "org"] })).token;
+    const homeAfter = async (bearer: string, slug: string) => {
+      const prepared = await t.api("/api/publish/prepare", {
+        method: "POST",
+        bearer,
+        json: { project: "store", slug, title: "Homed", files: [], origin },
+      });
+      expect(prepared.status).toBe(200);
+      const { uploadId } = (await prepared.json()) as { uploadId: string };
+      const committed = await t.api("/api/publish/commit", {
+        method: "POST",
+        bearer,
+        json: { uploadId, origin, files: {}, pages: [], frames: [], blocks: [] },
+      });
+      expect(committed.status).toBe(200);
+      const [row] = await t.server.db
+        .select({ home: artifacts.home })
+        .from(artifacts)
+        .where(eq(artifacts.id, (await detail(slug)).id));
+      return row?.home ?? null;
+    };
+    expect(await homeAfter(ci, "homed-by-ci")).toBeNull();
+    expect(await homeAfter(owner.token, "homed-by-cli")).toMatchObject({ ...origin.t3, setBy: "publish" });
   });
 
   test("refuses traversal and oversized bundles, and accepts the full decoded byte limit", async () => {

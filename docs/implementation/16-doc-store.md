@@ -110,7 +110,7 @@
   - `harness`: `claude-code`, `codex`, `cursor` or `other`, from the environment.
   - `repo` and `branch`.
 - **MCP callers** pass `origin` themselves. The skill tells them how.
-- **Delivery destination:** a first publish from T3 can link an artifact to its originating thread when there is no destination, opt-out or pending **Start in T3**. Subsequent publishes record their own `origin.t3` on the version. The artifact keeps its linked thread until a person changes it or explicitly starts a replacement. **No agent** persists across publishes. Each link records the person who set it, using the connector owner for start receipts. Older links without a recorded person belong to the artifact's publisher.
+- **Delivery destination:** a first publish from T3 can link an artifact to its originating thread when there is no destination, opt-out or pending **Start in T3**. Subsequent publishes record their own `origin.t3` on the version. The artifact keeps its linked thread until a person changes it or explicitly starts a replacement. **No agent** persists across publishes. Each link records the person who set it, using the connector owner for start receipts. An organization token acts for no person, so its publishes drop `origin.t3`: they never link a thread or name one on the version. Older links without a recorded person belong to the artifact's publisher.
 
 ### The queue
 
