@@ -425,42 +425,46 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
     },
   );
 
-  routes.get("/api/artifacts/:id/compare", { action: "artifact.read", resource: artifact }, async (c) => {
-    const { id } = c.var.resource;
-    const load = async (n: number) => {
-      const [row] = await db
-        .select()
-        .from(versions)
-        .where(and(eq(versions.artifactId, id), eq(versions.n, n), isNull(versions.deletedAt)))
-        .limit(1);
-      if (!row) throw new ApiError("not_found", "Not found.");
-      const [frameRows, blockRows] = await Promise.all([
-        db.select().from(frames).where(eq(frames.versionId, row.id)),
-        db.select().from(blocks).where(eq(blocks.versionId, row.id)),
+  routes.get(
+    "/api/artifacts/:id/compare",
+    { action: "artifact.read", resource: artifact, compress: true },
+    async (c) => {
+      const { id } = c.var.resource;
+      const load = async (n: number) => {
+        const [row] = await db
+          .select()
+          .from(versions)
+          .where(and(eq(versions.artifactId, id), eq(versions.n, n), isNull(versions.deletedAt)))
+          .limit(1);
+        if (!row) throw new ApiError("not_found", "Not found.");
+        const [frameRows, blockRows] = await Promise.all([
+          db.select().from(frames).where(eq(frames.versionId, row.id)),
+          db.select().from(blocks).where(eq(blocks.versionId, row.id)),
+        ]);
+        return { row, frameRows, blockRows };
+      };
+      const [from, to] = await Promise.all([
+        load(Number(c.req.query("from"))),
+        load(Number(c.req.query("to"))),
       ]);
-      return { row, frameRows, blockRows };
-    };
-    const [from, to] = await Promise.all([
-      load(Number(c.req.query("from"))),
-      load(Number(c.req.query("to"))),
-    ]);
-    const frameChanges = changes(frameHashes(from.frameRows), frameHashes(to.frameRows));
-    return etagJson(c, {
-      frames: {
-        ...frameChanges,
-        regions: await changedRegions(
-          frameChanges.changed,
-          from.frameRows,
-          to.frameRows,
-          callerKey(c.var.caller) ?? deps.clientIp(c),
-        ),
-      },
-      blocks: changes(blockHashes(from.blockRows), blockHashes(to.blockRows)),
-      notes: to.row.notes,
-    } satisfies Compare);
-  });
+      const frameChanges = changes(frameHashes(from.frameRows), frameHashes(to.frameRows));
+      return etagJson(c, {
+        frames: {
+          ...frameChanges,
+          regions: await changedRegions(
+            frameChanges.changed,
+            from.frameRows,
+            to.frameRows,
+            callerKey(c.var.caller) ?? deps.clientIp(c),
+          ),
+        },
+        blocks: changes(blockHashes(from.blockRows), blockHashes(to.blockRows)),
+        notes: to.row.notes,
+      } satisfies Compare);
+    },
+  );
 
-  routes.get("/api/activity", { action: "home.read" }, async (c) => {
+  routes.get("/api/activity", { action: "home.read", compress: true }, async (c) => {
     const { caller } = c.var;
     const orgId = c.var.org.id;
     const filter = c.req.query("filter") ?? "all";

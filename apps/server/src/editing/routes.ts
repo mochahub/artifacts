@@ -375,7 +375,7 @@ export function editingRoutes(routes: Routes, deps: Deps) {
   );
   routes.get(
     "/api/artifacts/:id/doc/markdown",
-    { action: "artifact.read", resource: artifact },
+    { action: "artifact.read", resource: artifact, compress: true },
     async (c) => {
       const draft = draftQuery(c.req.query("draft"));
       if (draft) requireEdit(c.var.caller, c.var.resource);

@@ -13,6 +13,7 @@ import { runMigrations } from "./db/migrate.ts";
 import type { Deps } from "./deps.ts";
 import { type Env, EnvError } from "./env.ts";
 import { createApp } from "./http/app.ts";
+import { compressJson } from "./http/compress.ts";
 import { apiGuards } from "./http/guards.ts";
 import { MCP_PATH, viewerOrigins } from "./http/origins.ts";
 import { artifactParam } from "./http/resources.ts";
@@ -124,6 +125,7 @@ export async function startServer(env: Env, options: StartOptions) {
   docs.attach(deps);
 
   const viewer = createApp(log) as unknown as ReturnType<typeof createApp> & import("hono").Hono<ApiVars>;
+  viewer.use(compressJson);
   viewer.use(viewerHeaders(env, bucketOrigin(env.s3)));
   // Exempt from the host check: Railway's and Docker's health checks send their own Host.
   const viewerHost = requireViewerHost(env, currentHomeDomain);

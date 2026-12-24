@@ -75,7 +75,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     return new Set([...direct, ...through].map((row) => row.id));
   }
 
-  routes.get("/api/search/options", { action: "home.read" }, async (c) => {
+  routes.get("/api/search/options", { action: "home.read", compress: true }, async (c) => {
     const options = await searchOptions(deps, c.var.caller, await visibleSearchIds(c));
     return etagJson(c, options);
   });
@@ -85,7 +85,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     return (await visible(deps, c)).filter(({ row }) => !row.archivedAt).map(({ row }) => row.id);
   }
 
-  routes.get("/api/search", { action: "home.read" }, async (c) => {
+  routes.get("/api/search", { action: "home.read", compress: true }, async (c) => {
     const parsed = parseSearchQuery((c.req.query("q") ?? "").slice(0, 2048));
     const q = parsed.text.toLowerCase().slice(0, 100);
     const filters = { ...parsed.filters };
@@ -177,7 +177,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     } satisfies SearchResults);
   });
 
-  routes.get("/api/home", { action: "home.read" }, async (c) => {
+  routes.get("/api/home", { action: "home.read", compress: true }, async (c) => {
     const type = c.req.query("type");
     const list = ofType(await visible(deps, c), type);
     const caller = c.get("caller");
@@ -232,7 +232,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     return etagJson(c, body);
   });
 
-  routes.get("/api/projects", { action: "project.list" }, async (c) => {
+  routes.get("/api/projects", { action: "project.list", compress: true }, async (c) => {
     const caller = c.get("caller");
     const list = ofType(await visible(deps, c), c.req.query("type"));
     const orgId = c.get("org").id;
@@ -297,7 +297,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
     return etagJson(c, body);
   });
 
-  routes.get("/api/projects/:slug/artifacts", { action: "project.read" }, async (c) => {
+  routes.get("/api/projects/:slug/artifacts", { action: "project.read", compress: true }, async (c) => {
     const [project] = await db
       .select()
       .from(projects)
@@ -442,7 +442,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
 
   routes.get(
     "/api/artifacts/by-slug/:project/:slug",
-    { action: "artifact.read", resource: artifactBySlug(deps), page: true },
+    { action: "artifact.read", resource: artifactBySlug(deps), page: true, compress: true },
     async (c) => {
       const { project, row } = c.var.resource;
       if (project.slug !== c.req.param("project") || row.slug !== c.req.param("slug")) {
@@ -457,7 +457,7 @@ export function listRoutes(routes: Routes, deps: Deps) {
 
   routes.get(
     "/api/artifacts/:id",
-    { action: "artifact.read", resource: artifactById, page: true },
+    { action: "artifact.read", resource: artifactById, page: true, compress: true },
     async (c) => etagJson(c, await detail(c.var.caller, c.var.resource)),
   );
 

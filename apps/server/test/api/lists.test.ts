@@ -151,7 +151,9 @@ describe("lists and artifacts", () => {
   });
 
   test("GETs carry an ETag, and a match answers 304", async () => {
-    const first = await get(`/api/artifacts/${id}`);
+    // As it is: a compressed answer's tag is weak already (compress.test.ts).
+    const plain = { "Accept-Encoding": "identity" };
+    const first = await t.api(`/api/artifacts/${id}`, { bearer: token, headers: plain });
     const etag = first.headers.get("etag") as string;
     expect(etag).toBeTruthy();
     const again = await t.api(`/api/artifacts/${id}`, { bearer: token, headers: { "If-None-Match": etag } });
