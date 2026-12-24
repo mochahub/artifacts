@@ -27,7 +27,13 @@ export function startChild({ onExit } = {}) {
     ipc(message) {
       if (message.t === "ready") ready();
       if (message.t === "pong") pong?.(message.env);
-      if (message.t === "started") inFlight.get(message.id)?.onStart?.();
+      if (message.t === "started") {
+        const job = inFlight.get(message.id);
+        if (job) {
+          job.started = true;
+          job.onStart?.();
+        }
+      }
       if (message.t === "data") {
         const job = inFlight.get(message.id);
         // Begun from a resolved promise, so a handler that throws fails only that call, never this process.
@@ -58,7 +64,8 @@ export function startChild({ onExit } = {}) {
   });
 
   child.exited.then(() => {
-    for (const job of inFlight.values()) job.finish({ crashed: true, logs: [] });
+    // A request still waiting its turn ran nothing, so the caller may run it again elsewhere.
+    for (const job of inFlight.values()) job.finish({ crashed: true, notStarted: !job.started, logs: [] });
     inFlight.clear();
     onExit?.();
   });

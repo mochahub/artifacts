@@ -391,6 +391,34 @@ describe("the backend sandbox", () => {
     });
   }, 30_000);
 
+  test("a backend stuck where the deadline can't reach fails alone, and the backend waiting behind it answers", async () => {
+    await withLimits({ backendTimeoutMs: 500 }, async () => {
+      // A long built-in loop never checks the deadline, so only the child's backstop can stop it.
+      const stuck = await deploy(
+        onFirstChild(
+          (i) =>
+            `// s${i}\nexport default { fetch() { Array.prototype.indexOf.call({ length: 2 ** 53 - 1 }, 1); return Response.json("done"); } };`,
+        ),
+      );
+      const others = await Promise.all(
+        [1, 2].map((n) =>
+          deploy(
+            onFirstChild(
+              (i) => `// o${n}.${i}\nexport default { fetch() { return Response.json("alive"); } };`,
+            ),
+          ),
+        ),
+      );
+      for (const other of others) expect((await other.call("x")).status).toBe(200); // Warm.
+      // Its second request waits behind its first, so it reaches the new child too.
+      const hung = [stuck.call("x"), stuck.call("x")];
+      await Bun.sleep(100);
+      const waiting = others.map((other) => other.call("x"));
+      for (const answer of await Promise.all(hung)) expect([502, 504]).toContain(answer.status);
+      expect(await Promise.all(waiting.map(async (r) => (await r).status))).toEqual([200, 200]);
+    });
+  }, 30_000);
+
   for (const [name, source] of [
     ["typed arrays", "const k = []; while (true) k.push(new Uint8Array(1 << 20));"],
     ["strings", 'const k = []; while (true) k.push("x".repeat(1 << 20) + k.length);'],

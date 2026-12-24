@@ -32,7 +32,8 @@ export type Job = {
   request: SandboxRequest;
   onData(raw: string): Promise<DataAnswer>;
 };
-export type Ran = { response?: SandboxResponse; logs: Log[]; crashed?: boolean };
+/** `notStarted`: the child died before it picked the request up, so none of the backend's code ran for it. */
+export type Ran = { response?: SandboxResponse; logs: Log[]; crashed?: boolean; notStarted?: boolean };
 
 export type Child = {
   up: Promise<void>;
