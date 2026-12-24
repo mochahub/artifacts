@@ -789,7 +789,8 @@ export class DocHub {
 
   /** Images this artifact validated since the document was held, on any replica. */
   private async refreshAssets(held: Held, wanted: string[]) {
-    const missing = wanted.filter((hash) => !held.atoms.has(hash));
+    // Only well-formed hashes reach the query; anything else can't be an uploaded image.
+    const missing = wanted.filter((hash) => /^[0-9a-f]{64}$/.test(hash) && !held.atoms.has(hash));
     if (missing.length === 0) return;
     const rows = await this.d.db
       .select({ hash: boardAssets.hash })
@@ -1025,12 +1026,16 @@ export class DocHub {
     }
     const held = this.held.get(ws.data.artifactId);
     if (!held?.conns.has(conn)) return;
-    let incoming: ReturnType<typeof readMessage>;
+    // Anything thrown while reading or dispatching closes this socket alone, never the process.
     try {
-      incoming = readMessage(data);
-    } catch {
-      return this.close(conn, SYNC_CLOSE.invalidUpdate, "malformed");
+      this.dispatch(held, conn, readMessage(data));
+    } catch (error) {
+      this.log.warn("refused a sync message", { artifact: held.artifactId, error: String(error) });
+      this.close(conn, SYNC_CLOSE.invalidUpdate, "malformed");
     }
+  }
+
+  private dispatch(held: Held, conn: Conn, incoming: ReturnType<typeof readMessage>) {
     switch (incoming.type) {
       case "sync":
         if (incoming.step === SYNC_STEP.step1) this.write(conn, syncStep2(held.ydoc, incoming.payload));
@@ -1065,137 +1070,144 @@ export class DocHub {
    * `answer`: the client's answer to our state vector, which holds everything it has that we lack.
    */
   private update(held: Held, conn: Conn, sent: Uint8Array, answer: boolean) {
-    held.chain = held.chain.then(async () => {
-      if (conn.closed || !this.held.has(held.artifactId)) return;
-      const collect: Collector = {
-        touched: new Set(),
-        problem: null,
-        foreign: false,
-        own: conn.author,
-        assets: new Set(),
-      };
-      held.collect = collect;
-      let update = sent;
-      let parked = false;
-      try {
-        if (this.takesOver(held, conn, sent)) {
-          this.log.info("refused a draft update", {
-            artifact: held.artifactId,
-            reason: "another person's place",
-          });
-          return this.close(conn, 1011, "out of step");
+    held.chain = held.chain
+      .then(async () => {
+        if (conn.closed || !this.held.has(held.artifactId)) return;
+        const collect: Collector = {
+          touched: new Set(),
+          problem: null,
+          foreign: false,
+          own: conn.author,
+          assets: new Set(),
+        };
+        held.collect = collect;
+        let update = sent;
+        let parked = false;
+        try {
+          if (this.takesOver(held, conn, sent)) {
+            this.log.info("refused a draft update", {
+              artifact: held.artifactId,
+              reason: "another person's place",
+            });
+            return this.close(conn, 1011, "out of step");
+          }
+          Y.applyUpdate(held.shadow, update, conn);
+          parked = dropParked(held.shadow);
+        } catch {
+          collect.problem = "an update that doesn't decode";
+        } finally {
+          held.collect = null;
         }
-        Y.applyUpdate(held.shadow, update, conn);
-        parked = dropParked(held.shadow);
-      } catch {
-        collect.problem = "an update that doesn't decode";
-      } finally {
-        held.collect = null;
-      }
-      let problem = collect.problem;
-      let overBlocks = false;
-      if (!problem && held.kind === "article") {
-        for (const name of held.shadow.share.keys())
-          if (name !== FRAGMENT && BOARD_SHARES.has(name)) problem = "a board change in an article";
-        if (!problem && collect.touched.size > 0) {
-          const result = validate(held.shadow, collect.touched, { atoms: (hash) => held.atoms.has(hash) });
+        let problem = collect.problem;
+        let overBlocks = false;
+        if (!problem && held.kind === "article") {
+          for (const name of held.shadow.share.keys())
+            if (name !== FRAGMENT && BOARD_SHARES.has(name)) problem = "a board change in an article";
+          if (!problem && collect.touched.size > 0) {
+            const result = validate(held.shadow, collect.touched, { atoms: (hash) => held.atoms.has(hash) });
+            if (!result.ok) {
+              problem = result.reason;
+              overBlocks = result.reason === TOO_MANY_BLOCKS;
+            }
+          }
+        } else if (!problem) {
+          // Shared types, graph and limits on every update; each touched object in full.
+          const check = () => validateBoard(held.shadow, { assets: held.atoms, touched: collect.touched });
+          let result = check();
+          if (!result.ok && /image/.test(result.reason)) {
+            // Committed on another replica a moment ago: look again before refusing.
+            const images = [
+              ...collect.assets,
+              ...[...collect.touched].flatMap((id) => {
+                const data = held.shadow.getMap<Y.Map<unknown>>(OBJECTS).get(id)?.get("data") as
+                  | { value?: { asset?: unknown } }
+                  | undefined;
+                return typeof data?.value?.asset === "string" ? [data.value.asset] : [];
+              }),
+            ];
+            await this.refreshAssets(held, images);
+            if (this.held.get(held.artifactId) !== held) return;
+            // Not checked through, so it can't stay: sent again, it would look like nothing changed.
+            if (conn.closed) return this.renewShadow(held);
+            result = check();
+          }
           if (!result.ok) {
             problem = result.reason;
-            overBlocks = result.reason === TOO_MANY_BLOCKS;
+            overBlocks = result.reason === "too many objects";
           }
         }
-      } else if (!problem) {
-        // Shared types, graph and limits on every update; each touched object in full.
-        const check = () => validateBoard(held.shadow, { assets: held.atoms, touched: collect.touched });
-        let result = check();
-        if (!result.ok && /image/.test(result.reason)) {
-          // Committed on another replica a moment ago: look again before refusing.
-          const images = [
-            ...collect.assets,
-            ...[...collect.touched].flatMap((id) => {
-              const data = held.shadow.getMap<Y.Map<unknown>>(OBJECTS).get(id)?.get("data") as
-                | { value?: { asset?: unknown } }
-                | undefined;
-              return typeof data?.value?.asset === "string" ? [data.value.asset] : [];
-            }),
-          ];
-          await this.refreshAssets(held, images);
-          if (this.held.get(held.artifactId) !== held) return;
-          // Not checked through, so it can't stay: sent again, it would look like nothing changed.
-          if (conn.closed) return this.renewShadow(held);
-          result = check();
+        let counts: Map<string, number> | null = null;
+        if (!problem && collect.foreign) {
+          counts = countsOf(held.kind, held.shadow);
+          for (const [key, n] of counts)
+            if (key !== conn.author && n > (held.high.get(key) ?? 0))
+              problem = "text marked with someone else's key";
         }
-        if (!result.ok) {
-          problem = result.reason;
-          overBlocks = result.reason === "too many objects";
+        if (!problem && parked) {
+          if (!answer) {
+            // It builds on something we don't have, so nobody could check what it does. The client keeps the
+            // change, and its answer on the next connection brings it with whatever it builds on.
+            this.renewShadow(held);
+            this.log.info("refused a draft update", { artifact: held.artifactId, reason: "a gap before it" });
+            return this.close(conn, 1011, "out of step");
+          }
+          // All a client holds is in its answer, so what is still parked was parked on the client as well,
+          // where no editor ever showed it. The rest is kept, worked out on a copy of the saved document:
+          // the shadow would add what others haven't saved yet, as this person's.
+          const copy = new Y.Doc();
+          Y.applyUpdate(copy, Y.encodeStateAsUpdate(held.ydoc));
+          Y.applyUpdate(copy, sent);
+          dropParked(copy);
+          update = Y.encodeStateAsUpdate(copy, Y.encodeStateVector(held.ydoc));
+          copy.destroy();
         }
-      }
-      let counts: Map<string, number> | null = null;
-      if (!problem && collect.foreign) {
-        counts = countsOf(held.kind, held.shadow);
-        for (const [key, n] of counts)
-          if (key !== conn.author && n > (held.high.get(key) ?? 0))
-            problem = "text marked with someone else's key";
-      }
-      if (!problem && parked) {
-        if (!answer) {
-          // It builds on something we don't have, so nobody could check what it does. The client keeps the
-          // change, and its answer on the next connection brings it with whatever it builds on.
+        let tooLarge = false;
+        if (!problem && held.size + update.length > EDIT_DOC_MAX) {
+          held.size = Y.encodeStateAsUpdate(held.shadow).length;
+          tooLarge = held.size > EDIT_DOC_MAX;
+        }
+        if (overBlocks) tooLarge = true;
+        if (problem || tooLarge) {
           this.renewShadow(held);
-          this.log.info("refused a draft update", { artifact: held.artifactId, reason: "a gap before it" });
-          return this.close(conn, 1011, "out of step");
-        }
-        // All a client holds is in its answer, so what is still parked was parked on the client as well,
-        // where no editor ever showed it. The rest is kept, worked out on a copy of the saved document:
-        // the shadow would add what others haven't saved yet, as this person's.
-        const copy = new Y.Doc();
-        Y.applyUpdate(copy, Y.encodeStateAsUpdate(held.ydoc));
-        Y.applyUpdate(copy, sent);
-        dropParked(copy);
-        update = Y.encodeStateAsUpdate(copy, Y.encodeStateVector(held.ydoc));
-        copy.destroy();
-      }
-      let tooLarge = false;
-      if (!problem && held.size + update.length > EDIT_DOC_MAX) {
-        held.size = Y.encodeStateAsUpdate(held.shadow).length;
-        tooLarge = held.size > EDIT_DOC_MAX;
-      }
-      if (overBlocks) tooLarge = true;
-      if (problem || tooLarge) {
-        this.renewShadow(held);
-        if (tooLarge) {
+          if (tooLarge) {
+            this.write(
+              conn,
+              controlMessage({
+                t: "error",
+                code: "too_large",
+                message: overBlocks
+                  ? held.kind === "board"
+                    ? "This board has too many objects."
+                    : "This page has too many blocks."
+                  : "This page is too large to grow.",
+              }),
+            );
+            return this.close(conn, SYNC_CLOSE.tooLarge, "too large");
+          }
+          this.log.info("refused a draft update", { artifact: held.artifactId, reason: problem });
           this.write(
             conn,
-            controlMessage({
-              t: "error",
-              code: "too_large",
-              message: overBlocks
-                ? held.kind === "board"
-                  ? "This board has too many objects."
-                  : "This page has too many blocks."
-                : "This page is too large to grow.",
-            }),
+            controlMessage({ t: "error", code: "invalid_update", message: problem ?? "invalid" }),
           );
-          return this.close(conn, SYNC_CLOSE.tooLarge, "too large");
+          return this.close(conn, SYNC_CLOSE.invalidUpdate, "invalid update");
         }
-        this.log.info("refused a draft update", { artifact: held.artifactId, reason: problem });
-        this.write(
-          conn,
-          controlMessage({ t: "error", code: "invalid_update", message: problem ?? "invalid" }),
-        );
-        return this.close(conn, SYNC_CLOSE.invalidUpdate, "invalid update");
-      }
-      held.size += update.length;
-      if (counts) for (const [key, n] of counts) held.high.set(key, Math.max(held.high.get(key) ?? 0, n));
-      else if (collect.touched.size > 0) {
-        // Own words only: the writer's count can only have grown.
-        const own = countsOf(held.kind, held.shadow).get(conn.author) ?? 0;
-        held.high.set(conn.author, Math.max(held.high.get(conn.author) ?? 0, own));
-      }
-      conn.updates.push(update);
-      conn.accepted += 1;
-      conn.flush ??= setTimeout(() => this.flush(held, conn), EDIT_COALESCE_MS);
-    });
+        held.size += update.length;
+        if (counts) for (const [key, n] of counts) held.high.set(key, Math.max(held.high.get(key) ?? 0, n));
+        else if (collect.touched.size > 0) {
+          // Own words only: the writer's count can only have grown.
+          const own = countsOf(held.kind, held.shadow).get(conn.author) ?? 0;
+          held.high.set(conn.author, Math.max(held.high.get(conn.author) ?? 0, own));
+        }
+        conn.updates.push(update);
+        conn.accepted += 1;
+        conn.flush ??= setTimeout(() => this.flush(held, conn), EDIT_COALESCE_MS);
+      })
+      .catch((error) => {
+        // A failed step refuses this update only: the chain stays open for everyone else's.
+        this.log.warn("refused a draft update", { artifact: held.artifactId, error: String(error) });
+        if (this.held.get(held.artifactId) === held) this.renewShadow(held);
+        this.close(conn, SYNC_CLOSE.invalidUpdate, "invalid update");
+      });
   }
 
   /**

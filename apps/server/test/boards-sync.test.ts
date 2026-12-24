@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { createHash } from "node:crypto";
 import {
   addBoardObject,
+  assetsMap,
   type BoardObjectInput,
   boardStamp,
   deleteBoardObject,
@@ -400,6 +401,61 @@ describe("board sync", () => {
     deletedMap(client.ydoc).delete("~sticky0001");
     await until(async () => objectOf(await persisted(), "~sticky0001") !== undefined);
     expect(client.codes).toEqual([]);
+  });
+
+  test("a message the server can't process closes only its socket; the board keeps saving", async () => {
+    const escaped: unknown[] = [];
+    const record = (error: unknown) => escaped.push(error);
+    process.on("unhandledRejection", record);
+    process.on("uncaughtException", record);
+    try {
+      // A sync step 1 whose state vector stops mid-number.
+      const raw = new WebSocket(`ws://127.0.0.1:${a.port}/api/artifacts/${id}/doc/sync?epoch=0`, {
+        headers: { Cookie: cookie, Origin: "http://viewer.test", Host: "viewer.test" },
+      } as never);
+      raw.binaryType = "arraybuffer";
+      const closed = new Promise<number>((resolve) => raw.addEventListener("close", (e) => resolve(e.code)));
+      await new Promise((resolve) => raw.addEventListener("message", resolve, { once: true }));
+      raw.send(new Uint8Array([0, 0, 1, 0xff]));
+      expect(await closed).toBe(SYNC_CLOSE.invalidUpdate);
+
+      // An image key the database can't store.
+      const odd = await open(a);
+      assetsMap(odd.ydoc).set("x\u0000y", {
+        hash: "x\u0000y",
+        type: "image/png",
+        bytes: 1,
+        width: 1,
+        height: 1,
+      });
+      await until(() => odd.codes.includes(SYNC_CLOSE.invalidUpdate));
+      odd.provider.destroy();
+
+      const other = await open(a);
+      addBoardObject(
+        other.ydoc,
+        newObject(
+          {
+            id: "~afterodd01",
+            kind: "sticky",
+            pose: { x: 0, y: 400, w: 200, h: 200, angle: 0 },
+            parent: null,
+            order: "a7",
+            label: "",
+            style: STYLE,
+            text: "Still here",
+          } as BoardObjectInput,
+          me(other),
+        ),
+      );
+      await until(async () => objectOf(await persisted(), "~afterodd01") !== undefined);
+      expect(other.codes).toEqual([]);
+      expect((await a.api("/api/health")).status).toBe(200);
+      expect(escaped).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", record);
+      process.off("uncaughtException", record);
+    }
   });
 
   test("Delegate to Write bypasses the one-second presence throttle", async () => {
