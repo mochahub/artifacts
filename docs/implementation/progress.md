@@ -273,7 +273,7 @@ In this order. Nothing here has been done or tested by the agent.
 - **Turning Google off leaves Google-only people with no way in** until an admin issues a reset link.
 
 - **A project manager can't make a link for their own `me` artifact in a restricted project.** Project grants don't reach `me`, so `can()` doesn't see them there. An admin can, or they can make it `org`. It fails closed.
-- **`/api/deleted` shows what someone deleted, after they lose access to it,** until it's purged: only the title of something they could already see.
+- **`/api/deleted` shows an artifact someone deleted, after they lose access to it,** until it's purged: only the title of something they could already see, because a deleted artifact can't be renamed or moved. A removed version of a live artifact is listed only while they could still restore it.
 - **Taking `manage` from someone leaves their pending project invites live.** An admin sees them in Settings, People, and can revoke them.
 - **A few body-dependent token guards sit in routes, not `can()`:** a token giving a team `publish`, inviting into a team, and the reset-link guard. They follow `guardTokenInvite`, because `can()` doesn't see a request's body.
 

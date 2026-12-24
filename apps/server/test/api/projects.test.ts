@@ -404,6 +404,36 @@ describe("project access", () => {
     expect(body).toMatchObject({ permissions: { manage: true, share: true } });
   });
 
+  test("Recently deleted lists a removed version only while its remover can still restore it", async () => {
+    const project = unique("vault");
+    const id = await put(token, project, "plan", { visibility: "org", title: "Old title" });
+    await publish(t, token, { project, slug: "plan", title: "Old title" });
+    await publish(t, token, { project, slug: "plan", title: "Old title" });
+    expect((await grant(project, `person:${member.id}`, "manage")).status).toBe(200);
+    expect((await grant(project, `person:${other.id}`, "manage")).status).toBe(200);
+    const remove = (n: number, cookie: string) =>
+      t.api(`/api/artifacts/${id}/versions/${n}/delete`, { method: "POST", cookie });
+    expect((await remove(1, member.cookie)).status).toBe(200);
+    expect((await remove(2, other.cookie)).status).toBe(200);
+    const listed = async (cookie: string) =>
+      (
+        await json<{ kind: string; version?: number; artifact: { id: string; title: string } }[]>(
+          await t.api("/api/deleted", { cookie }),
+        )
+      ).filter((entry) => entry.kind === "version" && entry.artifact.id === id);
+    expect(await listed(member.cookie)).toEqual([
+      expect.objectContaining({ version: 1, artifact: expect.objectContaining({ title: "Old title" }) }),
+    ]);
+
+    await t.api(`/api/projects/${project}/access/person:${member.id}`, { method: "DELETE", cookie: owner });
+    await restrict(project);
+    await publish(t, token, { project, slug: "plan", title: "New title" });
+    expect(await listed(member.cookie)).toEqual([]);
+    expect(await listed(other.cookie)).toEqual([
+      expect.objectContaining({ version: 2, artifact: expect.objectContaining({ title: "New title" }) }),
+    ]);
+  });
+
   test("a reviewer given manage can comment and no more", async () => {
     const project = unique("capped");
     const id = await put(token, project, "work");

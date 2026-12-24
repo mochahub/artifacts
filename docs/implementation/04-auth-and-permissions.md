@@ -251,7 +251,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 | `artifact.share_outside` | Links, outside invites, adding an outside person, sharing with a team that has one in it, and moving an artifact out of a restricted project. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
 | `artifact.archive`, `artifact.delete` | Same as `manage` (archive and delete are undoable) |
 | `artifact.purge` | The publisher or an admin, as a **person** with `recentAuth`. Never a token, and not a project manager, who can delete but not erase. |
-| `deleted.read` | People, and cliTokens with `manage`: their own deletions; admins: all. Agents can undelete, so they need to find what they deleted. |
+| `deleted.read` | People, and cliTokens with `manage`: their own deletions, and a removed version only while they could still restore it (`artifact.delete` on its live artifact); admins: all. Agents can undelete, so they need to find what they deleted. |
 | `data.read` | Anyone with `artifact.read` (for `me`, only their own key space) |
 | `data.write` | Anyone except orgToken with `artifact.comment`, on their own `me` space or `shared`. Not on archived artifacts. A backend's `env.DATA` writes follow the same rule for the caller of that request: read-only for viewers and on archived artifacts (08). |
 | `data.export` | The publisher and admins (people or cliToken with `data`) |
