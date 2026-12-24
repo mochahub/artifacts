@@ -225,7 +225,7 @@ Index: unique `(org_id, lower(email)) where removed_at is null`.
 
 Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_at is null`; `(purge_after) where deleted_at is not null`.
 
-**`artifact_access`**: people added to one artifact. PK `(artifact_id, person_id)`, `org_id`, `permission`, `granted_by`, `via_token` (boolean not null default false), `created_at`. Used for "Only me plus people I add", and for outside people. `via_token` is true while the access was granted by a token and no person has granted it again: the person can comment (when the permission allows) but can't approve, request changes or resolve threads (04). A person creating or changing the row sets it to false; a token creating it, or changing its permission, sets it to true.
+**`artifact_access`**: people added to one artifact. PK `(artifact_id, person_id)`, `org_id`, `permission`, `granted_by`, `via_token` (boolean not null default false), `created_at`. Index `(person_id)`. Used for "Only me plus people I add", and for outside people. `via_token` is true while the access was granted by a token and no person has granted it again: the person can comment (when the permission allows) but can't approve, request changes or resolve threads (04). A person creating or changing the row sets it to false; a token creating it, or changing its permission, sets it to true.
 
 **`artifact_team_access`**: a team's access to one artifact. PK `(artifact_id, team_id)`, `org_id`, `permission`, `granted_by`, `via_token` (boolean not null default false, as on `artifact_access`), `created_at`. Index `(team_id)`. It's separate from `artifact_access` because that table's key needs a person, and widening it wouldn't be additive.
 
@@ -308,15 +308,15 @@ Article and prototype pages may carry `meta.cover: { hash, width, height }` for 
 | `created_at`, `resolved_at` | timestamptz | |
 | `resolved_by` | uuid null | A person; never an agent (SPEC §6). |
 
-**`comments`**: `id`, `thread_id`, `org_id`, `author_person_id` / `author_guest_id` (one set), `author_name`, `agent` text null (always set when a token wrote it: the client's name for itself, or `agent` if it gave none. Shown with its person, as "Zahin's agent". Comments from before this rule were saved with none, and can't be told apart), `body` text (Markdown, 10 000 chars max), `version` int, `marks_fixed` bool, `created_at`, `edited_at`. GIN index on `to_tsvector('english', body)`.
+**`comments`**: `id`, `thread_id`, `org_id`, `author_person_id` / `author_guest_id` (one set), `author_name`, `agent` text null (always set when a token wrote it: the client's name for itself, or `agent` if it gave none. Shown with its person, as "Zahin's agent". Comments from before this rule were saved with none, and can't be told apart), `body` text (Markdown, 10 000 chars max), `version` int, `marks_fixed` bool, `created_at`, `edited_at`. Index `(thread_id)`; GIN index on `to_tsvector('english', body)`.
 
-**`decisions`**: `id`, `org_id`, `artifact_id`, `version` int, `person_id`, `kind` `decision_kind`, `note` text, `created_at`. The latest row per artifact is the current decision.
+**`decisions`**: `id`, `org_id`, `artifact_id`, `version` int, `person_id`, `kind` `decision_kind`, `note` text, `created_at`. The latest row per artifact is the current decision. Index `(artifact_id)`.
 
 **`views`**: per person per artifact. PK `(person_id, artifact_id)`, `org_id`, `last_seen_version` int, `last_seen_at`, `positions` jsonb (`{ "<pageKey>": { scrollY | blockKey } }`). Guests: PK `(guest_id, artifact_id)` in **`guest_views`** with the same columns.
 
 ### Activity, lifecycle and operations
 
-**`activity`**: `id`, `org_id`, `artifact_id` null, `project_id` null, `actor_person_id` null, `actor_guest_id` null, `agent` text null, `kind` `activity_kind`, `payload` jsonb (version, thread n, message…), `created_at`. Index `(org_id, created_at desc)`. Kept forever except rows whose artifact is purged (replaced by one `purged` row).
+**`activity`**: `id`, `org_id`, `artifact_id` null, `project_id` null, `actor_person_id` null, `actor_guest_id` null, `agent` text null, `kind` `activity_kind`, `payload` jsonb (version, thread n, message…), `created_at`. Indexes `(org_id, created_at desc)`, `(artifact_id, created_at desc)` and `(project_id, created_at desc)`. Kept forever except rows whose artifact is purged (replaced by one `purged` row).
 
 **`tombstones`**: one line left by a purge. `id`, `org_id`, `kind` (`artifact` \| `version`), `project_slug`, `slug`, `title`, `version` int null, `deleted_by`, `purged_at`. No content.
 
