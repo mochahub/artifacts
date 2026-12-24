@@ -22,7 +22,7 @@
   3. Starts the bridge for that iframe.
 - **Done:** removes the iframe and puts the image back.
 - **One at a time:** only one live iframe at a time on phones; two on desktop.
-- **Notice:** the first time a frame reads or saves data, a one-line notice shows: "Saved for everyone" or "Saved for you", and "Its author can see what's saved".
+- **Notice:** the first time a frame reads or saves data, a one-line notice shows: "Saved for everyone" or "Saved for you", and "Its author can see what's saved". It goes after a few seconds, so it never stays over the page's own controls, and what is under it can still be pressed.
 
 ## The bridge
 

@@ -179,6 +179,8 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
 /** Two links out of the artifact can't be followed closer together than this: a press is one of them. */
 const FOLLOW_GAP_MS = 400;
 const OFFER_MS = 10_000;
+/** Long enough to read one line twice. */
+const NOTICE_MS = 6_000;
 
 /** False when the browser refused: it only opens a tab for a click it counts as the person's own. */
 function openTab(url: string) {
@@ -204,12 +206,30 @@ function saveFile(url: string) {
   link.remove();
 }
 
-/** Where a frame's saves go, once it first saves or reads. */
+/**
+ * Where a frame's saves go, told when it first saves or reads. Then it goes: it lies over the foot of the
+ * page, where many a page keeps its own buttons. A page that uses both kinds is told the wider one, and a
+ * page that keeps reading isn't told again.
+ */
 export function SavedNotice({ scope }: { scope: DataScope | null }) {
-  if (!scope) return null;
+  const showing = useSignal<DataScope | null>(null);
+  const told = useRef<DataScope | null>(null);
+  useEffect(() => {
+    if (scope && (told.current === "shared" || told.current === scope)) return;
+    told.current = scope;
+    showing.value = scope;
+  }, [scope, showing]);
+  useEffect(() => {
+    if (!showing.value) return;
+    const timer = setTimeout(() => {
+      showing.value = null;
+    }, NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [showing.value, showing]);
+  if (!showing.value) return null;
   return (
     <div class="notice">
-      {scope === "shared" ? "Saved for everyone" : "Saved for you"}. Its author can see what's saved.
+      {showing.value === "shared" ? "Saved for everyone" : "Saved for you"}. Its author can see what's saved.
     </div>
   );
 }
