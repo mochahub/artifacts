@@ -522,7 +522,16 @@ export class DocHub {
           for (const [key, n] of countsOf(held.kind, held.ydoc))
             held.high.set(key, Math.max(held.high.get(key) ?? 0, n));
         // Only an older server, still running while this one starts, writes a row like that.
-        if (parked) await this.scrub(held.artifactId);
+        // So does a compaction between the reads above, which takes away the rows this one builds on.
+        if (parked) {
+          await this.scrub(held.artifactId);
+          const { ydoc, row: now } = await loadDoc(deps, held.artifactId);
+          if (now.epoch === held.epoch && this.held.get(held.artifactId) === held) {
+            this.applyRemote(held, Y.encodeStateAsUpdate(ydoc));
+            held.lastSeq = Math.max(held.lastSeq, now.seq);
+          }
+          ydoc.destroy();
+        }
       })
       .catch((error) => this.log.warn("couldn't catch a draft up", { error: String(error) }));
   }
@@ -1069,6 +1078,13 @@ export class DocHub {
       let update = sent;
       let parked = false;
       try {
+        if (this.takesOver(held, conn, sent)) {
+          this.log.info("refused a draft update", {
+            artifact: held.artifactId,
+            reason: "another person's place",
+          });
+          return this.close(conn, 1011, "out of step");
+        }
         Y.applyUpdate(held.shadow, update, conn);
         parked = dropParked(held.shadow);
       } catch {
@@ -1180,6 +1196,29 @@ export class DocHub {
       conn.accepted += 1;
       conn.flush ??= setTimeout(() => this.flush(held, conn), EDIT_COALESCE_MS);
     });
+  }
+
+  /**
+   * Whether an update has content, not saved yet, under a Yjs client id that is another person's: one that
+   * their connection introduced, or one in a change of theirs still being saved. Yjs keeps whichever content
+   * it sees first for a client's clock, and the shadow already holds theirs, so nothing would look changed
+   * here while these bytes took the place of theirs in the document.
+   */
+  private takesOver(held: Held, conn: Conn, update: Uint8Array): boolean {
+    const theirs = new Set<number>();
+    for (const [client, owner] of held.owners) if (owner.personId !== conn.personId) theirs.add(client);
+    const unsaved = [...held.saving].map(([batch, by]) => ({ by, updates: [batch] }));
+    for (const by of held.conns) unsaved.push({ by, updates: by.updates });
+    for (const { by, updates } of unsaved)
+      if (by.personId !== conn.personId)
+        for (const batch of updates)
+          for (const { id } of Y.decodeUpdate(batch).structs) theirs.add(id.client);
+    return Y.decodeUpdate(update).structs.some(
+      (struct) =>
+        !(struct instanceof Y.Skip) &&
+        theirs.has(struct.id.client) &&
+        struct.id.clock + struct.length > Y.getState(held.ydoc.store, struct.id.client),
+    );
   }
 
   /**

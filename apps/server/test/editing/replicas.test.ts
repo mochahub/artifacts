@@ -20,7 +20,7 @@ import {
   tokens,
   versions,
 } from "../../src/db/schema.ts";
-import { loadDoc, persistUpdate } from "../../src/editing/store.ts";
+import { compact, loadDoc, persistUpdate } from "../../src/editing/store.ts";
 import type { DocHub } from "../../src/realtime/sync.ts";
 import { startServer } from "../../src/server.ts";
 import {
@@ -724,6 +724,85 @@ describe("sync across replicas", () => {
     await until(() => plain(one.ydoc).includes("Mine. "));
     expect(await loaded()).not.toContain("Not mine. ");
     await rowsStandAlone();
+  });
+
+  test("unsaved words keep their place when someone else sends others in it", async () => {
+    const member = await makeAccount(a as never, orgId, "member");
+    await a.server.db.insert(artifactAccess).values({
+      orgId,
+      artifactId: id,
+      personId: member.id,
+      permission: "edit",
+      grantedBy: member.id,
+    });
+    const [one] = await alone();
+    const writer = await rawEditor(a);
+    const { socket, closed, author } = await raw(a, member.cookie);
+    raws.push(socket);
+    const send = (message: Uint8Array) => socket.send(message as Uint8Array<ArrayBuffer>);
+    const mine = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    const theirs = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    theirs.clientID = writer.ydoc.clientID;
+    const replaced = typed(theirs, () => words(theirs, 0, "Swapped in. ", writer.author));
+    // Their own change first, so their save would come before the writer's.
+    send(syncUpdate(typed(mine, () => words(mine, 1, "Ordinary. ", author))));
+    await Bun.sleep(30);
+    writer.send(syncUpdate(typed(writer.ydoc, () => words(writer.ydoc, 0, "Kept words. ", writer.author))));
+    await Bun.sleep(30);
+    send(syncUpdate(replaced));
+    expect(await Promise.race([closed, Bun.sleep(3000).then(() => null)])).toBe(1011);
+    await saved("Kept words. ");
+    await until(() => plain(one.ydoc).includes("Kept words. "));
+    expect(await loaded()).not.toContain("Swapped in. ");
+    await rowsStandAlone();
+  });
+
+  test("a draft compacted while a replica catches up isn't left short", async () => {
+    const [one] = await alone();
+    const elsewhere = { ...c.server.deps, docs: undefined } as never;
+    const server = { origin: "server", personId: null, agent: null, tokenId: null } as never;
+    const doc = (await loadDoc(c.server.deps, id)).ydoc;
+    const first = typed(doc, () => words(doc, 0, "Before it. ", "a1"));
+    const next = typed(doc, () => words(doc, 0, "After it. ", "a1"));
+    // The replica's own read of the rows, with a commit, a compaction and one more commit just before it.
+    const hub = a.hub as unknown as {
+      deps: typeof a.server.deps;
+      held: Map<string, unknown>;
+      catchUp(held: unknown): void;
+    };
+    const real = hub.deps;
+    let done = false;
+    const between = async () => {
+      done = true;
+      await persistUpdate(elsewhere, id, first, server);
+      await c.server.db.transaction((tx) => compact(tx, id));
+      await persistUpdate(elsewhere, id, next, server);
+    };
+    const db = new Proxy(real.db, {
+      get(target, key) {
+        if (key !== "select" || done) return Reflect.get(target, key);
+        return (columns: never) => ({
+          from: (table: never) => {
+            const query = () => target.select(columns).from(table);
+            if (table !== (editUpdates as never) || done) return query();
+            return {
+              where: (where: never) => ({
+                orderBy: (order: never) => between().then(() => query().where(where).orderBy(order)),
+              }),
+            };
+          },
+        });
+      },
+    });
+    hub.deps = { ...real, db };
+    try {
+      hub.catchUp(hub.held.get(id));
+      await until(() => done);
+    } finally {
+      hub.deps = real;
+    }
+    await until(() => plain(one.ydoc).includes("After it. "));
+    expect(plain(one.ydoc)).toContain("Before it. ");
   });
 
   test("two people keep typing while saves are slow, someone's update is refused and someone leaves", async () => {
