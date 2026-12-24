@@ -84,6 +84,7 @@ test("concrete source promotion and reviewed creation: atomic receipt, rollback,
       orgId: setup.orgId,
       wikiId: wiki.id,
       owner: crypto.randomUUID(),
+      inboxId: item.item.id,
     });
     if (!fence) throw Error("no fence");
     await db

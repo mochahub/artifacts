@@ -1,15 +1,7 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { findArtifact } from "../auth/access.ts";
-import type { Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
-import {
-  librarianConfig,
-  librarianInbox,
-  librarianRuns,
-  librarianWikis,
-  people,
-  tokens,
-} from "../db/schema.ts";
+import { librarianConfig, librarianInbox, librarianRuns, librarianWikis } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { claimRun } from "./budget.ts";
 import { ensureConfig, fenceAll } from "./config.ts";
@@ -22,6 +14,7 @@ import { finishLocked, locked, type RunFence, withRunFence } from "./leases.ts";
 import { type RunnerIntegration, registerLibrarianJob } from "./runner/index.ts";
 import { guardedAnthropicProvider } from "./runner/provider.ts";
 import { subscribeRunCancellation } from "./signals.ts";
+import { submissionCaller } from "./source-access.ts";
 
 /** Trusted construction only. Defaults use fenced content services and the guarded, late-loaded SDK.
  * Private tests may inject adapters; request data never selects them. Extraction needs explicit config. */
@@ -146,31 +139,6 @@ export async function finalizeExecution(
     if (!run || run.owner !== fence.owner || run.state !== "running" || run.fence !== fence.fence) return;
     await finishLocked(deps, tx, run, state);
   });
-}
-
-/** Reload current submission authority; never reuse the admin creator as the model identity. */
-async function submissionCaller(deps: Deps, orgId: string, id: string): Promise<Caller> {
-  const [token] = await deps.db
-    .select()
-    .from(tokens)
-    .where(and(eq(tokens.orgId, orgId), eq(tokens.id, id)));
-  if (token) {
-    if (token.kind !== "org" || token.revokedAt || (token.expiresAt && token.expiresAt <= deps.clock.now()))
-      throw new Error("submission_unavailable");
-    return {
-      kind: "orgToken",
-      tokenId: token.id,
-      createdBy: token.createdBy,
-      scopes: token.scopes,
-      projectIds: token.projectIds,
-    };
-  }
-  const [person] = await deps.db
-    .select()
-    .from(people)
-    .where(and(eq(people.orgId, orgId), eq(people.id, id)));
-  if (!person) throw new Error("submission_unavailable");
-  return { kind: "person", person, sessionId: "librarian-ingestion", recentAuth: false };
 }
 
 /** No Docker launcher or socket exists in the public server. Missing config never enables parsing. */

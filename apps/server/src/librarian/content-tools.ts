@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { findArtifact, findArtifactBySlug, toProject } from "../auth/access.ts";
+import { findArtifact, findArtifactBySlug, type LoadedArtifact, toProject } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import type { Tx } from "../db/index.ts";
@@ -10,6 +10,7 @@ import {
   blocks,
   comments,
   librarianConfig,
+  librarianInbox,
   librarianProposals,
   pages,
   projects,
@@ -27,8 +28,7 @@ import { ApiError } from "../http/errors.ts";
 import { guard, type RunFence } from "./leases.ts";
 import type { RunnerIntegration } from "./runner/index.ts";
 import { parseTool, schemas } from "./runner/tools.ts";
-
-import { canReadPromotedSource } from "./source-access.ts";
+import { canReadPromotedSource, submissionCaller } from "./source-access.ts";
 
 const missing = () => new ApiError("not_found", "Not found.");
 /** Transaction adapters. Trusted checkpoint staging precedes the final durable fence check. */
@@ -90,6 +90,18 @@ export function createContentTools(deps: Deps): Pick<RunnerIntegration, "authori
       .from(projects)
       .where(and(eq(projects.id, wikiId), eq(projects.orgId, fence.orgId), eq(projects.kind, "wiki")));
     if (!wiki || !can(caller, "project.read", await toProject(scoped, wiki))) throw missing();
+    // The promoted-source grant covers only this run's submission, or what its submitter can read now.
+    const [item] = run.inboxId
+      ? await tx
+          .select()
+          .from(librarianInbox)
+          .where(and(eq(librarianInbox.id, run.inboxId), eq(librarianInbox.orgId, fence.orgId)))
+      : [];
+    const submitter = item ? await submissionCaller(scoped, fence.orgId, item.submittedBy) : null;
+    const runMayRead = (resource: LoadedArtifact) =>
+      !!item &&
+      !!submitter &&
+      (resource.id === item.sourceArtifactId || can(submitter, "artifact.read", resource));
     const page = async (id: string, edit = false) => {
       const slug = id.startsWith(`${wiki.slug}/`) ? id.slice(wiki.slug.length + 1) : id;
       let resource = /^[0-9a-f-]{36}$/i.test(id)
@@ -105,7 +117,7 @@ export function createContentTools(deps: Deps): Pick<RunnerIntegration, "authori
         !resource ||
         resource.projectId !== wikiId ||
         (!can(caller, edit ? "artifact.edit" : "artifact.read", resource) &&
-          (edit || !(await canReadPromotedSource(scoped, caller, resource))))
+          (edit || !runMayRead(resource) || !(await canReadPromotedSource(scoped, caller, resource))))
       )
         throw missing();
       captureSnapshot(`artifact:${resource.id}`, resource);

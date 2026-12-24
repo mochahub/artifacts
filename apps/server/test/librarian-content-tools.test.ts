@@ -701,3 +701,60 @@ test("large immutable source creator: complete Unicode pagination, canonical slu
     await cancelRun(deps, orgId, fence.runId);
   }
 });
+
+test("a run reads only its own submission's source and what its submitter can read", async () => {
+  const { extractSource, promoteSource } = await import("../src/librarian/ingestion/index.ts");
+  const member = async (name: string) => {
+    const id = crypto.randomUUID();
+    const [person] = await deps.db
+      .insert(people)
+      .values({ id, orgId, email: `${name}@fixture.test`, name, role: "member" })
+      .returning();
+    if (!person) throw Error("person missing");
+    return {
+      orgId,
+      wikiId,
+      caller: { kind: "person" as const, person, sessionId: crypto.randomUUID(), recentAuth: true },
+    };
+  };
+  const submit = async (submission: Awaited<ReturnType<typeof member>>, title: string, text: string) => {
+    const queued = await enqueueSource(deps, submission, {
+      idempotencyKey: crypto.randomUUID(),
+      source: { kind: "text", title, text },
+    });
+    const claimed = await claimRun(deps, {
+      orgId,
+      wikiId,
+      owner: crypto.randomUUID(),
+      inboxId: queued.item.id,
+    });
+    if (!claimed) throw Error("missing claim");
+    fence = claimed;
+    const extracted = await extractSource(deps, submission, queued.item.id, fence, async () => text);
+    const id = await promoteSource(deps, submission, queued.item.id, fence, extracted);
+    if (!id) throw Error("source missing");
+    return id;
+  };
+  const a = await member("alpha-submitter");
+  const b = await member("beta-submitter");
+  const aSource = await submit(a, "Alpha private", "alpha marker");
+  try {
+    expect(JSON.stringify(await invoke("source_read", { page: aSource }))).toContain("alpha marker");
+  } finally {
+    await cancelRun(deps, orgId, fence.runId);
+  }
+  const bSource = await submit(b, "Beta notes", "beta marker");
+  try {
+    expect(JSON.stringify(await invoke("source_read", { page: bSource }))).toContain("beta marker");
+    await expect(invoke("source_read", { page: aSource })).rejects.toThrow("Not found");
+    const search = (await invoke("wiki_search", { query: "Alpha", limit: 5 })) as {
+      results: { page: string }[];
+    };
+    expect(search.results.map((r) => r.page)).not.toContain(aSource);
+    await expect(
+      invoke("propose_page", { title: "Cited", summary: "S", markdown: "M", sources: [aSource] }),
+    ).rejects.toThrow("Not found");
+  } finally {
+    await cancelRun(deps, orgId, fence.runId);
+  }
+});
