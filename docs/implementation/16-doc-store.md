@@ -148,7 +148,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
 - **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
 - **The artifact sheet** shows:
   - **Comments go to** \<thread\> on \<machine\>, with **Change**. The picker lists the home first, then the connectors' recent threads ranked by same repo, unsettled, then most recent. It also offers *A new thread, linked to the old one* and *No agent*.
-  - **N new comments**, with when they go and **Send now**.
+  - **N new comments**, with when they go and **Send now**. Once the batch is on its way to a live connector, it reads *Sending to* \<machine\> and **Send now** goes away.
   - Held guest comments, with **Send to the agent**.
   - Waiting for the linked connector, or for a person to pick a destination.
   - Last T3 delivery, its outcome, destination and time.
