@@ -1,9 +1,19 @@
 import type { ActivityKind, TeamCreated, TeamDetail, TeamList } from "@artifacts/schema";
 import { CreateTeam, PatchTeam, PutTeamMember } from "@artifacts/schema";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { toProjects } from "../auth/access.ts";
 import { type CallerFor, can, type TeamResource } from "../auth/can.ts";
 import { isUniqueViolation, type OrgRow } from "../db/index.ts";
-import { activity, artifactTeamAccess, people, projectAccess, teamMembers, teams } from "../db/schema.ts";
+import {
+  activity,
+  artifacts,
+  artifactTeamAccess,
+  people,
+  projectAccess,
+  projects,
+  teamMembers,
+  teams,
+} from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
@@ -205,6 +215,34 @@ export function teamRoutes(routes: Routes, deps: Deps) {
     return person;
   }
 
+  /**
+   * Restricted projects a team reaches, through the project or one of its artifacts. Adding an outside
+   * person to the team lets them in, so it takes what sharing outside there takes: managing each (04).
+   */
+  async function mayLetInOutsider(caller: CallerFor<"team.members">, teamId: string, orgId: string) {
+    const viaArtifacts = db
+      .select({ id: artifacts.projectId })
+      .from(artifactTeamAccess)
+      .innerJoin(artifacts, eq(artifacts.id, artifactTeamAccess.artifactId))
+      .where(eq(artifactTeamAccess.teamId, teamId));
+    const viaProject = db
+      .select({ id: projectAccess.projectId })
+      .from(projectAccess)
+      .where(eq(projectAccess.teamId, teamId));
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(
+        and(
+          eq(projects.orgId, orgId),
+          eq(projects.restricted, true),
+          sql`(${inArray(projects.id, viaProject)} or ${inArray(projects.id, viaArtifacts)})`,
+        ),
+      );
+    const places = await toProjects(deps, orgId, rows);
+    return places.every((place) => can(caller, "project.access.write", place));
+  }
+
   routes.put(
     "/api/teams/:slug/members/:personId",
     { action: "team.members", resource: findTeam },
@@ -215,6 +253,19 @@ export function teamRoutes(routes: Routes, deps: Deps) {
       // Leading a team hands out its access, which a role capped at commenting shouldn't do.
       if (role === "lead" && (person.role === "outside" || person.role === "reviewer")) {
         throw new ApiError("invalid", "Only members of the organization can lead a team.");
+      }
+      if (person.role === "outside") {
+        const [already] = await db
+          .select({ id: teamMembers.personId })
+          .from(teamMembers)
+          .where(and(eq(teamMembers.teamId, team.id), eq(teamMembers.personId, person.id)))
+          .limit(1);
+        if (!already && !(await mayLetInOutsider(c.var.caller, team.id, team.row.orgId))) {
+          throw new ApiError(
+            "forbidden",
+            "This team reaches a restricted project. Only someone who manages it can add an outside person.",
+          );
+        }
       }
       const added = await db
         .insert(teamMembers)
