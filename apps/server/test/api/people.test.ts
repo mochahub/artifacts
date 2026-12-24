@@ -391,6 +391,38 @@ describe("people, invites and tokens", () => {
     });
   });
 
+  test("a fresh invite link ends when whoever made it is demoted, removed or reset", async () => {
+    const ends = {
+      demoted: (id: string) =>
+        t.api(`/api/people/${id}`, { method: "PATCH", cookie: owner, json: { role: "member" } }),
+      removed: (id: string) => t.api(`/api/people/${id}`, { method: "DELETE", cookie: owner }),
+      reset: async (id: string) => {
+        const { url } = await json<{ url: string }>(
+          await t.api(`/api/people/${id}/reset-link`, { method: "POST", cookie: owner }),
+        );
+        return t.api(`/api/reset/${url.split("/reset/")[1]}`, {
+          method: "POST",
+          json: { password: "a brand new password" },
+        });
+      },
+    };
+    const kept = await json<{ url: string }>(
+      await invite("kept-invite@example.com", "admin", { cookie: owner }),
+    );
+    for (const [how, end] of Object.entries(ends)) {
+      const admin = await invited(`reissuer-${how}@example.com`, "admin");
+      const made = await json<{ invite: { id: string } }>(
+        await invite(`reissued-${how}@example.com`, "admin", { cookie: owner }),
+      );
+      const fresh = await json<{ url: string }>(
+        await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", cookie: admin.cookie }),
+      );
+      expect((await end(admin.id)).status).toBe(200);
+      expect((await t.api(`/api/invites/${inviteSecret(fresh.url)}`)).status).toBe(410);
+    }
+    expect((await t.api(`/api/invites/${inviteSecret(kept.url)}`)).status).toBe(200);
+  });
+
   test("losing admin ends what they issued, like removal does", async () => {
     const admin = await invited("demoted@example.com", "admin");
     const sam = await idOf("sam@example.com");

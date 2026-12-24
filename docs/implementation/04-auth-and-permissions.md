@@ -56,7 +56,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 - the **organization tokens they created** (`tokens` with `kind = org` and `created_by` = them), as `revoked_at`, so a token an admin made can't outlive the admin
 - the **share links they created** (`share_links.created_by` = them), as `revoked_at`, the same as revoking the link from the Share sheet. A guest's access is read from the link on every request, so guests who came in by those links lose access at once; nothing else is needed.
 
-Links and tokens made by other people are untouched.
+Links and tokens made by other people are untouched. A fresh link for a pending invite (`POST /api/invites/:id/link`) counts as made by whoever asked for it: the invite then names them as its inviter, and it ends with their access as their own invites do.
 
 **Losing admin** (`PATCH /api/people/:id`, from admin or owner to member or reviewer) ends what only an admin may issue: their unused invites and reset links, and the organization tokens they created. Any of them would hand the same power back. The viewer says so before the change is made. Their share links stay, because a member may make those.
 

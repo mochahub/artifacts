@@ -466,9 +466,14 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     const secret = randomSecret();
     await db.transaction(async (tx) => {
       await lockLiveCaller(tx, c.var.caller, clock.now());
+      // Whoever made the only live link answers for it, so losing admin, removal or a reset ends it.
       await tx
         .update(invites)
-        .set({ tokenHash: sha256(secret), expiresAt: inviteExpiry(clock.now()) })
+        .set({
+          tokenHash: sha256(secret),
+          expiresAt: inviteExpiry(clock.now()),
+          createdBy: c.var.caller.person.id,
+        })
         .where(eq(invites.id, row.id));
     });
     return c.json({ url: inviteUrl(env, secret) } satisfies UrlResponse);
