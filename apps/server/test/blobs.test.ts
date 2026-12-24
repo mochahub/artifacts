@@ -252,4 +252,36 @@ describe("stored files", () => {
     const rows = await t.server.db.select().from(blobs).where(eq(blobs.hash, words));
     expect(rows).toHaveLength(1);
   });
+
+  test("clean-up that the bucket keeps waiting gives way to people who publish", async () => {
+    const old = `unused ${crypto.randomUUID()}`;
+    await upload(hash(old), old);
+    t.clock.advance(3 * 24 * 3600_000);
+    const { bucket } = t.server;
+    const asked = Promise.withResolvers<void>();
+    const head = bucket.head.bind(bucket);
+    Object.assign(bucket, {
+      head: (key: string) => {
+        if (key !== blobKey(hash(old))) return head(key);
+        asked.resolve();
+        return new Promise(() => {});
+      },
+    });
+    try {
+      const cleaning = collectGarbage(t.server.deps, 500).then(
+        () => "finished",
+        (error) => String(error),
+      );
+      await asked.promise;
+      const made = await Promise.race([
+        putBlob(t.server.deps, orgId, bytes(`new ${crypto.randomUUID()}`), "text/plain").catch(String),
+        Bun.sleep(5000).then(() => "still waiting"),
+      ]);
+      expect(await cleaning).toContain("too long");
+      expect(made).not.toBe("still waiting");
+    } finally {
+      Reflect.deleteProperty(bucket, "head");
+    }
+    expect(await stored(hash(old))).toBe(old);
+  });
 });

@@ -36,7 +36,8 @@ type PutOptions = {
 const statusOf = (error: unknown) =>
   (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
 
-const cleanEtag = (etag: string | undefined) => (etag ?? "").replaceAll('"', "");
+/** Bare, so one store's GET and HEAD compare equal however each writes it. */
+const cleanEtag = (etag: string | undefined) => (etag ?? "").replace(/^W\//, "").replaceAll('"', "");
 
 function client(config: Env["s3"], endpoint: string) {
   return new S3Client({
@@ -199,9 +200,11 @@ export class Bucket {
     return { etag, pieces: pieces() };
   }
 
-  async head(key: string): Promise<ObjectHead | null> {
+  async head(key: string, options: { signal?: AbortSignal } = {}): Promise<ObjectHead | null> {
     try {
-      const result = await this.s3.send(new HeadObjectCommand({ Bucket: this.name, Key: key }));
+      const result = await this.s3.send(new HeadObjectCommand({ Bucket: this.name, Key: key }), {
+        abortSignal: options.signal,
+      });
       return {
         key,
         etag: cleanEtag(result.ETag),
@@ -254,9 +257,11 @@ export class Bucket {
     }
   }
 
-  async delete(key: string, options: { ifMatch?: string } = {}): Promise<void> {
+  async delete(key: string, options: { ifMatch?: string; signal?: AbortSignal } = {}): Promise<void> {
     await this.conditional(async () => {
-      await this.s3.send(new DeleteObjectCommand({ Bucket: this.name, Key: key, IfMatch: options.ifMatch }));
+      await this.s3.send(new DeleteObjectCommand({ Bucket: this.name, Key: key, IfMatch: options.ifMatch }), {
+        abortSignal: options.signal,
+      });
     }, options.ifMatch !== undefined);
   }
 
