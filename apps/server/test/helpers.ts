@@ -182,6 +182,8 @@ export async function startTestServer(
     clientMetadata?: (url: URL) => Promise<unknown>;
     heartbeatMs?: number;
     google?: GoogleProvider;
+    /** Connections in the pool. One shows up anything that asks for a second while holding the first. */
+    pool?: number;
   } = {},
 ) {
   const database = await createDatabase();
@@ -192,6 +194,7 @@ export async function startTestServer(
     clock,
     viewerDir: viewerFixture(),
     jobs: false,
+    pool: { max: options.pool, strict: true },
     pushAllow: options.pushAllow,
     clientMetadata: options.clientMetadata,
     google: options.google,

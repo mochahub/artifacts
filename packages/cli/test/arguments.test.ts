@@ -64,6 +64,55 @@ describe("arguments that end up in a URL or a port", () => {
   });
 });
 
+describe("a mistake on the command line", () => {
+  const box = sandbox();
+  const failing = async (...args: string[]) => {
+    const { code, stderr, stdout } = await cli(args, box.env, box.home);
+    expect({ code, stdout }).toEqual({ code: 2, stdout: "" });
+    return stderr.trimEnd().split("\n");
+  };
+
+  test("an unknown command names the ones there are, and an unknown flag the command's own", async () => {
+    const unknown = await failing("publsh");
+    expect(unknown[0]).toContain('Unknown command "publsh"');
+    expect(unknown[0]).toContain(" publish,");
+    expect(unknown.at(-1)).toContain("--help");
+    expect(await failing("lint", "--bogus")).toEqual([
+      "Unknown option '--bogus'.",
+      "Usage: artifacts lint [<slug>]",
+    ]);
+  });
+
+  test("--help after a command shows that command", async () => {
+    const { code, stdout } = await cli(["pull", "--help"], box.env);
+    expect(code).toBe(0);
+    expect(stdout.trimEnd().split("\n")).toEqual([
+      "Usage: artifacts pull <project>/<slug> [--version <n>] [--dir <path>] [--force]",
+      "It also takes --json and --server <url|name>.",
+    ]);
+  });
+
+  test("a subcommand's error shows its own form", async () => {
+    expect(await failing("wiki", "show")).toEqual(["Usage: artifacts wiki show <slug> [--json]"]);
+    expect((await failing("page", "save"))[0]).toStartWith("Usage: artifacts page save ");
+    expect((await failing("data"))[0]).toStartWith("Usage: artifacts data ls");
+  });
+
+  test("words left over are refused, so a reply without quotes isn't cut to its first word", async () => {
+    expect((await failing("reply", "3", "moved", "the", "button", "--fixed"))[0]).toContain(
+      '"the" is one argument',
+    );
+    expect((await failing("logs", "demo/small"))[0]).toContain('"demo/small" is one argument');
+  });
+
+  test("with no folder or no server, it says how to get one", async () => {
+    const at = async (...args: string[]) => (await cli(args, box.env, box.home)).stderr;
+    expect(await at("lint")).toContain("artifacts pull <project>/<slug>");
+    expect(await at("dev", "plan")).toContain("artifacts init plan");
+    expect(await at("search", "forest")).toContain("artifacts login <url>");
+  });
+});
+
 describe("the server list", () => {
   test("signing in again keeps the name, which the Railway folder is named after", () => {
     const box = sandbox();

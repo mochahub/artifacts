@@ -111,6 +111,9 @@ export function pickServer(option?: string): string {
     return named ? requireHttps(named.url) : normalizeUrl(option);
   }
   const url = defaultServer();
-  if (!url) throw new CliError("No server yet. Run artifacts setup.");
+  if (!url)
+    throw new CliError(
+      "No server yet. Run artifacts login <url> to use one your team has, or artifacts setup to start one.",
+    );
   return url;
 }

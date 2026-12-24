@@ -264,7 +264,7 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 | `published_at` | timestamptz | |
 | `deleted_at`, `deleted_by`, `purge_after` | | Removing one version (SPEC §5.5). The latest and the only version can't be removed. |
 
-**`blobs`**: bucket objects the server has hashed itself. PK `(org_id, hash)`, `size` bigint, `verified_at`. Files are shared by hash across artifacts, so "the bucket has this key" isn't proof of its content: anyone with a presigned PUT could have stored something else there. A hash counts as already stored only with a row here; commit downloads and hashes anything without one (05).
+**`blobs`**: bucket objects the server has hashed itself. PK `(org_id, hash)`, `size` bigint, `verified_at`. Files are shared by hash across artifacts, so "the bucket has this key" isn't proof of its content: anyone with a presigned PUT could have stored something else there. A hash counts as already stored only with a row here; commit downloads and hashes anything without one (05). A row also promises that the object is still there, so clean-up deletes the row before the object.
 
 **`pages`**: `id`, `org_id`, `version_id`, `page_key` text (manifest page `id`), `kind` `page_kind`, `title`, `group` text null, `position` int, `meta` jsonb (article: `{ readingMinutes, htmlHash, outline: [{ id, title, level }], theme?: { accent, font, display, radius } }`; canvas: `{ boards: [{ key, title, subtitle, x, y, w, h }] }`; gallery: `{ items: [{ hash, caption?, type? }] }`, `type` being the file's content type, so a video plays as one). Unique `(version_id, page_key)`.
 
@@ -297,7 +297,7 @@ Article and prototype pages may carry `meta.cover: { hash, width, height }` for 
 | `n` | int | Per-artifact thread number (#3); unique `(artifact_id, n)`. |
 | `page_key` | text | |
 | `anchor` | jsonb null | Canvas `{ type: "frame", frameKey, x, y }` (x, y are 0–1 fractions). Article `{ type: "text", blockKey, quote: { exact, prefix, suffix } }` or `{ type: "block", blockKey }`. Null = page-level. |
-| `anchor_state` | `anchor_state` | Recomputed on every publish ([05-publish-and-storage.md](05-publish-and-storage.md#re-anchoring)). |
+| `anchor_state` | `anchor_state` | Recomputed on every publish, and set at once for a comment on an older version ([05-publish-and-storage.md](05-publish-and-storage.md#re-anchoring)). |
 | `status` | `thread_status` | |
 | `created_version` | int | Version it was made on. |
 | `fixed_version` | int null | Set by an agent's `reply --fixed`. |

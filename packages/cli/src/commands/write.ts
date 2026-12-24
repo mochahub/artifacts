@@ -39,7 +39,11 @@ export async function renderCommand({ args: { slug } }: Input<"slug">, out: Outp
   out.result({ frames: rendered.frames.length, contactSheet, problems }, () => {
     printProblems(problems, out);
     out.say(`✓ render   ${rendered.frames.length} frames in WebKit at 1x, 2x and 3x`);
-    if (contactSheet) out.say(`Look at it: ${contactSheet}`);
+    out.say(
+      contactSheet
+        ? `Look at it: ${contactSheet}`
+        : "No frames to picture. See the pages with artifacts dev.",
+    );
   });
 }
 
@@ -186,7 +190,7 @@ export function initCommand(
     () => {
       out.say(`✓ Wrote ${project}/${slug} in ${root}`);
       out.say(
-        `  Next: ${template ? "write your own" : "add a"} "summary" in artifact.json, then artifacts render`,
+        '  Next: write your own "title" and "summary" in artifact.json. artifacts dev shows the page as you work.',
       );
     },
   );

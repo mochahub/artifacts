@@ -166,12 +166,12 @@ Backends run in **QuickJS compiled to WebAssembly** (`quickjs-emscripten`, pinne
 | `packages/sandbox/src/child.js` | Each sandbox process | Holds QuickJS instances and runs requests |
 
 **Processes:**
-- The app starts `sandboxProcesses` children (default 2) with `Bun.spawn([process.execPath, child.js], { env: { BUN_BE_BUN: "1" }, ipc })` (`packages/sandbox/src/host.js`). The environment holds **nothing but `BUN_BE_BUN=1`**, which lets a compiled CLI binary run itself as Bun: a child never has the database URL, bucket keys, `SESSION_SECRET` or `OPS_SECRET`. Its only channel is IPC to the app.
+- The app starts `sandboxProcesses` children (default 2) with `Bun.spawn([process.execPath, child.js], { cwd, env: { BUN_BE_BUN: "1" }, ipc })` (`packages/sandbox/src/host.js`). `cwd` is the folder `child.js` is in, because Bun obeys the `bunfig.toml` of the folder it starts in, and `artifacts dev` runs in an artifact's. The environment holds **nothing but `BUN_BE_BUN=1`**, which lets a compiled CLI binary run itself as Bun: a child never has the database URL, bucket keys, `SESSION_SECRET` or `OPS_SECRET`. Its only channel is IPC to the app.
 - If a child exits, its in-flight requests answer 502 and the app starts a new one.
 
 **Instances:**
 - **One WebAssembly instance per artifact and backend hash**, so two artifacts with the same code share nothing, created with its own `WebAssembly.Memory` whose maximum is `backendMemoryMb`; QuickJS's own limit is set 8 MB below that, and the stack to 512 KB. Never the shared `getQuickJS()` instance: a QuickJS bug in one backend must not be able to read another's memory.
-- **The code** is the bundled backend: one ES module with no imports, built by the CLI (05). The sandbox evaluates it as a module and refuses any `import`. The app sends it to the child by hash on first use.
+- **The code** is the bundled backend: one ES module with no imports, built by the CLI (05). Its imports may name files in the artifact's folder and installed packages, found in a `node_modules` there or in a folder above it. Anything else outside the folder stops the build (`files/outside`), a workspace package linked into `node_modules` included, because what a build takes in is published. Bun macros are off, because they run on the machine that builds. The sandbox evaluates it as a module and refuses any `import`. The app sends it to the child by hash on first use.
 - **What the sandbox has:** the JavaScript language, small `Request`, `Response`, `Headers`, `URL`, `URLSearchParams`, `TextEncoder` and `TextDecoder` (`packages/sandbox/src/prelude.js`, loaded before the backend), `console`, and `env.DATA`:
   - `get(key)` → the value or `null`; `getWithEtag(key)` → `{ value, etag } | null`
   - `put(key, value, { ifMatch })` → `{ etag }`; `ifMatch: "*"` means only if new

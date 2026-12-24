@@ -1,10 +1,10 @@
-import { RUN_MAX_MS, type Run, SUGGESTIONS_OPEN_MAX } from "@artifacts/schema";
+import { RUN_MAX_MS, type Run, SUGGESTIONS_OPEN_MAX, type SuggestionStatus } from "@artifacts/schema";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { acceptBoardLocked } from "../boards/suggestions.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import {
   activity,
   boardSuggestions,
@@ -19,8 +19,8 @@ import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { checkpoint, checkpointLocked } from "./checkpoint.ts";
 import { basePolicy, ownsRun } from "./policy.ts";
-import { withDocLock } from "./store.ts";
-import { applySuggestion, logDecision } from "./suggestions.ts";
+import { type DocLock, inSavepoint, withDocLock } from "./store.ts";
+import { applySuggestionLocked, logDecision } from "./suggestions.ts";
 
 export type RunRow = typeof editRuns.$inferSelect;
 type Member = Extract<Caller, { kind: "person" | "cliToken" | "orgToken" }>;
@@ -246,9 +246,19 @@ const openOf = (deps: Deps, runId: string) =>
     .orderBy(asc(suggestions.createdAt), asc(suggestions.id))
     .limit(SUGGESTIONS_OPEN_MAX);
 
+const openBatches = (deps: Deps, runId: string) =>
+  deps.db
+    .select()
+    .from(boardSuggestions)
+    .where(and(eq(boardSuggestions.runId, runId), eq(boardSuggestions.status, "open")))
+    .orderBy(asc(boardSuggestions.createdAt), asc(boardSuggestions.id))
+    .limit(SUGGESTIONS_OPEN_MAX);
+
 /**
- * A person accepts a suggestion run's change set: its open suggestions apply in creation order (stale
- * ones skipped unless `force`), then one `delegate` checkpoint by the person who accepted.
+ * A person accepts a suggestion run's change set (13, "Runs"; 14, "Suggestions, runs and acceptance"): its
+ * open suggestions apply in creation order, then one `delegate` checkpoint by the person who accepted, all
+ * in one transaction under the page's lock. Each applies in its own savepoint, so a held or stale one is
+ * skipped and stays open. If the checkpoint fails, nothing was accepted and the run can be accepted again.
  */
 export async function acceptRun(
   deps: Deps,
@@ -258,80 +268,26 @@ export async function acceptRun(
   force: boolean,
 ): Promise<Run> {
   if (row.edits !== "suggestion") throw notActive();
-
-  const [doc] = await deps.db
-    .select({ kind: editDocs.kind })
-    .from(editDocs)
-    .where(eq(editDocs.artifactId, artifact.id))
-    .limit(1);
-  if (doc?.kind === "board") return acceptBoardRun(deps, caller, artifact, row, force);
-  await claim(deps, row, "accepted", caller.person.id);
-  // Each applies through the page's lock as its own author, so this stays one call per suggestion; a run
-  // holds at most SUGGESTIONS_OPEN_MAX open ones.
-  let count = 0;
-  for (const suggestion of await openOf(deps, row.id)) {
-    try {
-      await applySuggestion(deps, caller, artifact, suggestion, force);
-      count += 1;
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== "conflict") throw error;
-    }
-  }
-  const made = await checkpoint(deps, artifact.id, {
-    kind: "delegate",
-    personId: caller.person.id,
-    agent: row.agent,
-    message: row.goal,
-  });
-  const [done] = await deps.db
-    .update(editRuns)
-    .set({
-      status: "accepted",
-      finishedAt: row.finishedAt ?? deps.clock.now(),
-      decidedBy: caller.person.id,
-      version: made.version,
-    })
-    .where(and(eq(editRuns.id, row.id), eq(editRuns.status, "accepted")))
-    .returning();
-  await logDecision(deps, artifact, caller.person.id, "suggestion_accepted", { run: row.id, count });
-  await log(deps, artifact, done as RunRow, "run_finished");
-  return one(deps, done as RunRow);
-}
-
-/**
- * A board run's change set (14, "Suggestions, runs and acceptance"): every open batch in creation order
- * under one lock, each in its own savepoint so a held or stale one is skipped (and stays open) without
- * undoing the others, then one `delegate` checkpoint by the person, all in one transaction.
- */
-async function acceptBoardRun(
-  deps: Deps,
-  caller: Extract<Caller, { kind: "person" }>,
-  artifact: LoadedArtifact,
-  row: RunRow,
-  force: boolean,
-): Promise<Run> {
   let count = 0;
   const done = await withDocLock(deps, artifact.id, async (lock) => {
-    await claim({ ...deps, db: lock.tx } as unknown as Deps, row, "accepted", caller.person.id);
-    const open = await lock.tx
-      .select({ id: boardSuggestions.id })
-      .from(boardSuggestions)
-      .where(and(eq(boardSuggestions.runId, row.id), eq(boardSuggestions.status, "open")))
-      .orderBy(asc(boardSuggestions.createdAt), asc(boardSuggestions.id))
-      .limit(SUGGESTIONS_OPEN_MAX);
-    for (const { id } of open) {
-      const kept = lock.row;
+    const locked = inTx(deps, lock.tx);
+    await claim(locked, row, "accepted", caller.person.id);
+    const accepts =
+      lock.row?.kind === "board"
+        ? (await openBatches(locked, row.id)).map(
+            ({ id }) =>
+              (point: DocLock) =>
+                acceptBoardLocked(deps, caller, artifact, id, force, point),
+          )
+        : (await openOf(locked, row.id)).map(
+            (suggestion) => (point: DocLock) =>
+              applySuggestionLocked(deps, caller, artifact, suggestion, force, point),
+          );
+    for (const accept of accepts) {
       try {
-        const done = await lock.tx.transaction((sp) =>
-          acceptBoardLocked(deps, caller, artifact, id, force, { ...lock, tx: sp }),
-        );
-        if (done.status === "accepted") {
-          count += 1;
-          const [current] = await lock.tx.select().from(editDocs).where(eq(editDocs.artifactId, artifact.id));
-          lock.row = current ?? null;
-        }
+        const { status } = await inSavepoint<{ status: SuggestionStatus }>(lock, accept);
+        if (status === "accepted") count += 1;
       } catch (error) {
-        lock.row = kept;
         if (!(error instanceof ApiError) || error.code !== "conflict") throw error;
       }
     }
@@ -343,13 +299,8 @@ async function acceptBoardRun(
     );
     const [done] = await lock.tx
       .update(editRuns)
-      .set({
-        status: "accepted",
-        finishedAt: row.finishedAt ?? deps.clock.now(),
-        decidedBy: caller.person.id,
-        version: made.version,
-      })
-      .where(and(eq(editRuns.id, row.id), eq(editRuns.status, "accepted")))
+      .set({ version: made.version })
+      .where(eq(editRuns.id, row.id))
       .returning();
     return done as RunRow;
   });
@@ -358,8 +309,8 @@ async function acceptBoardRun(
     count,
     ...(await documentContext(deps, artifact)),
   });
-  await log(deps, artifact, done as RunRow, "run_finished");
-  return one(deps, done as RunRow);
+  await log(deps, artifact, done, "run_finished");
+  return one(deps, done);
 }
 
 export async function rejectRun(

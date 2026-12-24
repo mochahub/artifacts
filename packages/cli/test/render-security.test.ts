@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asBun } from "../src/bun.ts";
 import { cli, copyFixture, fixture, sandbox } from "./sandbox.ts";
@@ -9,7 +8,7 @@ describe("the render helper", () => {
   test("is not given the sign-in token", () => {
     process.env.ARTIFACTS_TOKEN = "art_secret";
     try {
-      const seen = asBun(["-e", "console.log(process.env.ARTIFACTS_TOKEN ?? 'none')"], tmpdir());
+      const seen = asBun(["-e", "console.log(process.env.ARTIFACTS_TOKEN ?? 'none')"]);
       expect(seen.stdout.toString().trim()).toBe("none");
     } finally {
       delete process.env.ARTIFACTS_TOKEN;

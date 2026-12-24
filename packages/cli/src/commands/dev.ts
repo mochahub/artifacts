@@ -119,9 +119,12 @@ const fail = (status: number, code: string, message: string) =>
  * machine, comments are off, and saved data lives in .artifacts/data/. Each change renders again as
  * the next version, so an open viewer picks it up on its next poll.
  */
-export async function devCommand({ flags: given }: Input<never, { port?: string }>, out: Output) {
+export async function devCommand(
+  { args: { slug: want }, flags: given }: Input<"slug", { port?: string }>,
+  out: Output,
+) {
   const flags = { port: portOption(given.port) ?? 4321 };
-  const root = findRoot();
+  const root = findRoot(undefined, want);
   const assets = await viewerAssets();
   if (assets.size === 0) throw new CliError("The viewer isn't built. Run: bun run build");
   const viewerOrigin = `http://localhost:${flags.port}`;

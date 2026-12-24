@@ -15,7 +15,7 @@ import { articleLinks } from "@artifacts/schema/wiki";
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { ArtifactRow, ProjectRow } from "../auth/access.ts";
 import { checkpointBoardLocked } from "../boards/checkpoint.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import {
   activity,
   artifacts,
@@ -34,7 +34,7 @@ import {
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 import { commitVersion } from "../publish/publisher.ts";
 import { validateWikiSources } from "../wiki/service.ts";
 import { authorRuns, docToMarkdown, validate, yToDoc } from "./model.ts";
@@ -109,7 +109,7 @@ export async function resolveVersionMeta(
     if (!person) return fail("The page's author is gone.");
     try {
       await validateWikiSources(
-        deps,
+        inTx(deps, tx),
         current.orgId,
         { kind: "person", person, sessionId: "checkpoint", recentAuth: false },
         current.projectId,
@@ -130,11 +130,12 @@ export async function resolveVersionMeta(
  * draft fails it, keeps the draft, and tells the editors.
  */
 export async function checkpointLocked(
-  deps: Deps,
+  pool: Deps,
   lock: DocLock,
   place: Place,
   options: CheckpointOptions,
 ): Promise<CheckpointResult> {
+  const deps = inTx(pool, lock.tx);
   // One dispatch on the draft's kind, inside this lock: saved, quiet, handoff, run and sweep alike (14).
   if (lock.row?.kind === "board") return checkpointBoardLocked(deps, lock, place, options);
   const { tx, row } = lock;
@@ -241,15 +242,15 @@ export async function checkpointLocked(
     pages: manifest.pages?.map((entry) => (entry.id === row.pageKey ? { ...entry, title } : entry)),
   };
   const files = { ...base.files };
-  const stored: [string, string, string][] = [
-    [src, markdown, "text/markdown"],
-    [articleHtmlPath(row.pageKey), clean, "text/html; charset=utf-8"],
-    [MANIFEST, JSON.stringify(nextManifest, null, 2), "application/json"],
+  const stored = [
+    { path: src, body: encode(markdown), type: "text/markdown" },
+    { path: articleHtmlPath(row.pageKey), body: encode(clean), type: "text/html; charset=utf-8" },
+    { path: MANIFEST, body: encode(JSON.stringify(nextManifest, null, 2)), type: "application/json" },
   ];
+  const hashes = await putBlobsIn(deps, tx, place.row.orgId, stored);
   let htmlHash = "";
-  for (const [path, body, type] of stored) {
-    const bytes = encode(body);
-    const hash = await putBlob(deps, place.row.orgId, bytes, type);
+  for (const [index, { path, body: bytes, type }] of stored.entries()) {
+    const hash = hashes[index] as string;
     const staged = await deps.bucket.get(blobKey(hash));
     await outsideTransaction(`checkpoint-verify:${hash}`, () => {
       if (

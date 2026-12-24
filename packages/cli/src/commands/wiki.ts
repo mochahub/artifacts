@@ -180,7 +180,7 @@ async function exportWiki(client: Client, wiki: string, dir: string, out: Output
         cache,
       );
       files += done.written;
-      left.push(...done.skipped);
+      left.push(...done.skipped.map((file) => file.path));
       writeFileSync(join(root, `${entry.slug}.md`), page);
       written += 1;
     } catch (error) {

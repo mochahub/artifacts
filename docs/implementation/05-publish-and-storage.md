@@ -149,6 +149,8 @@ The server runs this inside commit, for every thread with `status ≠ resolved` 
 
 **Article block** (`anchor.type = block`): treated like a canvas frame, keyed by `blockKey`.
 
+**Comments on an older version.** Someone still reading v1 can comment on it after v2 is out. That thread alone is checked against the latest version, by the same rules, in the transaction that makes it. The transaction takes the artifact's `content` lock, then `threads`, so a publish at the same moment comes either before or after it.
+
 **Restored and removed versions:**
 - Restoring a version re-anchors exactly the same way.
 - Removing a version moves threads made on it to the next live version, with `moved_from_version` set and their anchors re-checked against that version. The API reports `anchorState: moved_version` for them while the anchor is still fine. Purging the version deletes their crops and removes quoted text, because both show what was removed.
@@ -173,7 +175,11 @@ Article threads have no crop; their quote is the context.
 - **Endpoint:** `S3_ENDPOINT` (Railway's bucket endpoint, or SeaweedFS's).
 - **GET URLs:** signed with the time rounded down to the UTC day and an expiry of 24 hours plus a margin, so URLs are stable within a day (03).
 - **PUT URLs:** signed per request, valid 15 minutes, with `Content-Type`, `Content-Length`, `Cache-Control` and `If-None-Match: *` signed.
-- **Verifying content:** the `blobs` table (02) lists hashes the server has checked. `prepare` calls a hash missing unless it has a row. `commit` downloads every referenced hash without a row, hashes it, and adds the row; a mismatch deletes the object and answers 400 `invalid`. Reading from the bucket is free, and each blob is only read once.
+- **Verifying content:** the `blobs` table (02) lists hashes the server has checked. `prepare` calls a hash missing unless it has a row. `commit` downloads every referenced hash without a row, hashes it, and adds the row. Reading from the bucket is free, and each blob is only read once. It's read in 8 MB pieces (`Bucket.open`), six files at a time, so a publish of big files holds tens of megabytes, not all of them.
+  - **A row is a promise** that the object is there and holds those bytes. So a row is only written while holding the clean-up lock (below), after a `HEAD` shows the same ETag that was hashed.
+  - **Bytes that don't match their hash** are deleted, so the file can be sent again, and the commit answers 400 `invalid`. The delete carries `If-Match` with the ETag just read, so it never takes bytes that replaced them. The bucket must honour `If-Match` on `DELETE`, as SeaweedFS and Railway's do.
+  - **Bytes that match their hash are never deleted by a commit.** One that declares the wrong size for them gets 400 `invalid`, and the object stays for whoever else uses it.
+  - **A file that clean-up took in the meantime** makes the commit a 409 `conflict`: publishing again uploads it.
 
 ## Clean-up
 
@@ -184,9 +190,10 @@ A job in the app (`apps/server/src/jobs/`) runs daily, guarded by `pg_try_adviso
    - Insert one `tombstones` row and one `purged` activity row.
    - Delete the `crops/<thread id>.webp` objects and every object under `data/<artifact id>/`.
 2. **Collect garbage.**
-   - **`blobs` rows** are deleted with their objects.
+   - **The clean-up lock** (`lockBlobs`, an advisory lock) keeps this apart from anyone counting on a stored file. Recording a blob and making a version (publish, checkpoint) hold it shared until they commit. Clean-up holds it exclusively, and no other lock, only while it checks and deletes one listed page of objects; a page with nothing to delete doesn't take it.
+   - **Rows first, then objects,** in two transactions, each checking again what is used. A crash between them leaves an object without a row, which the next day's run deletes, never a row without its object.
    - **Referenced set:** every hash in `versions.files`, `versions.backend_hash`, `frames.renders`, `pages.meta.htmlHash` and a gallery's `pages.meta.items` of non-purged versions, and every font in `org.brand` and in `brand_proposals`, which outlive the sample that brought them.
-   - **Sweep:** list `blobs/` (paginated `ListObjectsV2`) and delete objects not in the set whose `LastModified` is more than 24 hours old. The age check protects uploads from a publish that hasn't committed yet.
+   - **Sweep:** list `blobs/` (paginated `ListObjectsV2`) and delete objects not in the set whose `LastModified` is more than 24 hours old. The age check protects uploads from a publish that hasn't committed yet, and is repeated on the object just before it's deleted, in case it was uploaded again.
    - **Orphans:** objects under `crops/` and `data/` whose thread or artifact row no longer exists, and are more than 24 hours old, are deleted too. That catches a purge whose bucket step failed after its rows were gone.
    - **Log:** record counts and bytes freed.
 3. **Expire leftovers** (`expire`): `webauthn_challenges`, `device_codes`, ended `sessions` (with their push subscriptions), used or expired `invites` and `reset_links` older than 30 days, and `backend_logs` older than 24 hours.

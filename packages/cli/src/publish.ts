@@ -1,8 +1,9 @@
-import { TEMPLATE_SUMMARY } from "@artifacts/kit/templates";
+import { TEMPLATE_SUMMARY, TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
 import { type Manifest, type Origin, PublishPrepared, PublishResult, SUMMARY_MAX } from "@artifacts/schema";
 import { detectAgent } from "./agent.ts";
 import { type LocalBrand, loadBrand } from "./brand/cache.ts";
 import { renderPath } from "./bundle/layout.ts";
+import { leftOutProblems } from "./bundle/left-out.ts";
 import { loadManifest } from "./bundle/manifest.ts";
 import type { Client } from "./client.ts";
 import { gitRepo, repoRoot } from "./git.ts";
@@ -25,7 +26,8 @@ export async function collect(
   const { manifest, problems } = loadManifest(root);
   if (!manifest) return { manifest: null, problems, rendered: null };
   const checked = await staticLint(root, manifest);
-  problems.push(...checked.problems, ...(await projectRules(root, manifest)));
+  problems.push(...checked.problems, ...leftOutProblems(root, checked.files));
+  problems.push(...(await projectRules(root, manifest)));
   // After the render check: a missing summary shouldn't stop someone looking at the contact sheet.
   const summary: Problem[] =
     options.lint && !manifest.summary
@@ -52,6 +54,15 @@ export async function collect(
   return { manifest, problems, rendered };
 }
 
+/** What `init` writes as a summary, for any starter. */
+const STARTER_SUMMARIES = new Set([
+  TEMPLATE_SUMMARY,
+  ...[...Object.values(TEMPLATES), ...Object.values(TYPE_STARTERS)].map(
+    (files) => JSON.parse(files["artifact.json"] as string).summary as string,
+  ),
+]);
+export const isStarterSummary = (summary: string | undefined) => STARTER_SUMMARIES.has(summary ?? "");
+
 /** The gate everything published goes through, with a sign-in or (for artifacts pack) without. */
 export async function collectForPublish(root: string, out: Output, brand?: LocalBrand, client?: Client) {
   const { manifest, problems, rendered } = await collect(root, out, { lint: true, brand, covers: true });
@@ -67,7 +78,7 @@ export async function collectForPublish(root: string, out: Output, brand?: Local
       })),
     );
   }
-  if (manifest.summary === TEMPLATE_SUMMARY) {
+  if (isStarterSummary(manifest.summary)) {
     problems.push({
       rule: "manifest/summary",
       severity: "warning",
