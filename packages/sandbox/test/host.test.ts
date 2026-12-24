@@ -1,5 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { type DataOp, type LocalStore, localData, localSandbox, runBackend } from "@artifacts/sandbox";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type DataOp,
+  type LocalStore,
+  localData,
+  localSandbox,
+  runBackend,
+  startChild,
+} from "@artifacts/sandbox";
 
 const LIMITS = {
   backendTimeoutMs: 5000,
@@ -50,6 +60,22 @@ describe("runBackend", () => {
     const big = await call(`export default { fetch() { return new Response("x".repeat(2000)); } };`);
     expect(big.response.status).toBe(502);
     expect(await big.response.json()).toEqual({ error: "The response is too big." });
+  });
+});
+
+describe("startChild", () => {
+  test("doesn't take Bun settings from the folder the parent is in, which may be an artifact's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "artifacts-sandbox-"));
+    writeFileSync(join(dir, "bunfig.toml"), 'preload = ["./first.js"]\n');
+    writeFileSync(join(dir, "first.js"), 'require("node:fs").writeFileSync("mark", "ran");');
+    const before = process.cwd();
+    process.chdir(dir);
+    const child = startChild();
+    process.chdir(before);
+    await child.up;
+    expect(await child.env()).toEqual(["BUN_BE_BUN"]);
+    child.kill();
+    expect(existsSync(join(dir, "mark"))).toBe(false);
   });
 });
 
