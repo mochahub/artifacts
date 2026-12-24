@@ -74,7 +74,8 @@ const server = Bun.serve({
   fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (path === "/api/wikis/brain")
+    const wiki = /^\/api\/wikis\/(brain|team)$/.exec(path)?.[1];
+    if (wiki)
       return Response.json({
         project: {
           slug: "brain",
@@ -85,7 +86,10 @@ const server = Bun.serve({
           canShare: true,
         },
         rules: null,
-        pages: ["../x", "a/b", "..", "good"].map(wikiPage),
+        pages: (wiki === "brain"
+          ? ["../x", "a/b", "..", "good"]
+          : ["agents", "claude", "gemini", "good"]
+        ).map(wikiPage),
         sources: [],
         log: [],
         garden: [],
@@ -160,4 +164,14 @@ test("wiki export leaves out pages whose slug isn't one, and still writes the re
   expect(summary.skipped.map((item: { slug: string }) => item.slug)).toEqual(["../x", "a/b", ".."]);
   expect(readdirSync(parent)).toEqual(["out"]);
   expect(readdirSync(dir)).toEqual(["good.md"]);
+});
+
+test("wiki export writes a page whose name agents act on under a name they don't, and says so", async () => {
+  const { dir } = target();
+  const result = await cli(["wiki", "export", "team", dir, "--json"], env);
+  expect(result.code).toBe(0);
+  const summary = JSON.parse(result.stdout);
+  expect(summary.pages).toBe(4);
+  expect(summary.left).toEqual(["agents.md", "claude.md", "gemini.md"]);
+  expect(readdirSync(dir).sort()).toEqual(["agents.page.md", "claude.page.md", "gemini.page.md", "good.md"]);
 });

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { posix, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import {
   Artifact,
   ArtifactLinks,
@@ -10,6 +10,7 @@ import {
   WikiCreated,
   WikiSpace,
 } from "@artifacts/schema";
+import { refusal } from "../bundle/left-out.ts";
 import { ApiCallError, type Client } from "../client.ts";
 import type { Input } from "../command.ts";
 import { CliError, type Output, UsageError } from "../output.ts";
@@ -182,7 +183,11 @@ async function exportWiki(client: Client, wiki: string, dir: string, out: Output
       );
       files += done.written;
       left.push(...done.skipped.map((file) => file.path));
-      writeFileSync(`${base}.md`, page);
+      // Pull and export never write a name agents or tools act on, so neither does this: the page keeps a neutral one.
+      const name = `${entry.slug}.md`;
+      const kept = refusal(name) ? `${entry.slug}.page.md` : name;
+      if (kept !== name) left.push(name);
+      writeFileSync(join(root, kept), page);
       written += 1;
     } catch (error) {
       if (!(error instanceof CliError)) throw error;
