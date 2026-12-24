@@ -43,6 +43,7 @@ import * as Y from "yjs";
 import type { LoadedArtifact } from "../auth/access.ts";
 import { type Caller, limiterKey } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
+import { inTx } from "../db/index.ts";
 import {
   activity,
   boardRequests,
@@ -1230,13 +1231,14 @@ const suggestionReason = (policy: AgentPolicy, suggest?: boolean): Reason | null
  * no policy, but other people's holds still keep it a suggestion.
  */
 export async function applyBoardBatchLocked(
-  deps: Deps,
+  pool: Deps,
   caller: Caller,
   artifact: LoadedArtifact,
   request: BoardEditRequest,
   lock: DocLock,
   accept?: BoardAcceptActor,
 ): Promise<BoardEditResult> {
+  const deps = inTx(pool, lock.tx);
   if (Buffer.byteLength(JSON.stringify(request)) > BOARD_CALL_MAX)
     throw new ApiError("too_large", "That batch is over 256 KiB. Send fewer ops at a time.", {
       limit: BOARD_CALL_MAX,

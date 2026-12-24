@@ -32,8 +32,10 @@
   align-items: center;
   gap: 12px;
   min-height: 44px;
+  overflow-wrap: anywhere;
 }
 .librarian .wiki-choice input {
+  flex: none;
   width: 20px;
   height: 20px;
 }

@@ -110,6 +110,12 @@ test("with a mouse, Comment waits for the drag to end, and C comments on the sel
   await expect(sheet).toBeVisible();
   await expect(sheet.locator(".quote")).not.toBeEmpty();
   await expect(page.getByText("Tap where your comment goes")).toHaveCount(0);
+
+  // Closed without a comment, the box gives focus back to the page: its own keys work again.
+  await expect(sheet.getByLabel("Comment")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator("iframe.live")).toBeFocused();
 });
 
 test("on desktop, comments on a free-form page open on the right, beside the page", async ({

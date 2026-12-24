@@ -130,7 +130,7 @@ export function ArtifactRow({ card, showStatus = true }: { card: ArtifactCard; s
       <TypeIcon type={card.type} />
       <div class="grow">
         <div class="tt">{card.title}</div>
-        <div class="ss">{card.project}</div>
+        <div class="ss">{card.projectName ?? card.project}</div>
       </div>
       {showStatus && <StatusWord card={card} />}
     </a>

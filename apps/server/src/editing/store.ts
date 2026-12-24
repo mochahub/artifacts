@@ -9,6 +9,7 @@ import {
 } from "@artifacts/doc/board";
 import { mintBoardObjectId } from "@artifacts/doc/board-ids";
 import { keysBetween } from "@artifacts/doc/board-order";
+import { dropParked } from "@artifacts/doc/sync";
 import {
   type AtomKind,
   EDIT_COMPACT_BYTES,
@@ -25,7 +26,7 @@ import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   blockAliases,
@@ -47,7 +48,6 @@ import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { legacyBlockIds } from "./legacy-ids.ts";
 import { docToY, markdownToDoc, contentHash as nodeHash, topBlocks } from "./model.ts";
-
 import { afterCommit, captureSnapshot } from "./transaction.ts";
 
 export type DocRow = typeof editDocs.$inferSelect;
@@ -104,6 +104,24 @@ export async function withDocLock<T>(
     return fn({ tx, row: row ?? null, after: (next) => queued.push(next) });
   });
   for (const next of queued) next();
+  return result;
+}
+
+/**
+ * Part of a lock's work, in a savepoint: if it throws, the draft, the lock and what waits for the commit
+ * are as they were, and the rest of the transaction can go on.
+ */
+export async function inSavepoint<T>(lock: DocLock, fn: (point: DocLock) => Promise<T>): Promise<T> {
+  const queued: (() => void)[] = [];
+  const { row, result } = await lock.tx.transaction(async (tx) => {
+    const point: DocLock = { tx, row: lock.row, after: (next) => queued.push(next) };
+    const result = await fn(point);
+    const id = point.row?.artifactId;
+    const [row] = id ? await tx.select().from(editDocs).where(eq(editDocs.artifactId, id)) : [];
+    return { row: row ?? null, result };
+  });
+  lock.row = row;
+  for (const next of queued) lock.after(next);
   return result;
 }
 
@@ -176,7 +194,8 @@ function markAll(node: PmNode, mark: { type: "author"; attrs: { a: string; t: nu
  * the version's publisher's. A retired draft (empty snapshot, after a publish outside it) keeps its row,
  * so `seq` never goes back.
  */
-async function seed(deps: Deps, lock: DocLock, artifact: LoadedArtifact): Promise<DocRow> {
+async function seed(pool: Deps, lock: DocLock, artifact: LoadedArtifact): Promise<DocRow> {
+  const deps = inTx(pool, lock.tx);
   const state = await editability(deps, artifact);
   if (!state.editable) throw notEditable(state.reason);
   if (state.kind === "board") return seedBoard(deps, lock, artifact, state.pageKey);
@@ -573,41 +592,52 @@ export async function ensureDocLocked(deps: Deps, lock: DocLock, artifact: Loade
 
 /**
  * The draft as a Y.Doc: the snapshot, then every update after it in this epoch, in order (13, "Loading").
- * Seeds first if needed. Pass a lock to read inside it.
+ * Seeds first if needed. Pass a lock to read inside it. Without one, the row and its updates come from one
+ * read-only snapshot of the database, so a compaction between the two reads can't drop any. `parked`: the rows
+ * held content that never landed, which the document leaves out.
  */
 export async function loadDoc(
-  deps: Deps,
+  pool: Deps,
   artifactId: string,
   lock?: DocLock,
-): Promise<{ ydoc: Y.Doc; row: DocRow }> {
-  let row: DocRow;
+): Promise<{ ydoc: Y.Doc; row: DocRow; parked: boolean }> {
   if (lock) {
+    const deps = inTx(pool, lock.tx);
     const artifact = lock.row?.snapshot.length
       ? null
       : await findArtifact(deps, await orgOf(deps, artifactId), artifactId);
-    row = artifact ? await ensureDocLocked(deps, lock, artifact) : (lock.row as DocRow);
-  } else {
-    const [found] = await deps.db.select().from(editDocs).where(eq(editDocs.artifactId, artifactId));
-    if (found && found.snapshot.length > 0) row = found;
-    else {
-      const artifact = await findArtifact(deps, await orgOf(deps, artifactId), artifactId);
-      if (!artifact) throw new ApiError("not_found", "No such artifact.");
-      row = await ensureDoc(deps, artifact);
-    }
+    return replay(lock.tx, artifact ? await ensureDocLocked(deps, lock, artifact) : (lock.row as DocRow));
   }
-  const db = lock?.tx ?? deps.db;
+  for (;;) {
+    const read = await pool.db.transaction(
+      async (tx) => {
+        const [row] = await tx.select().from(editDocs).where(eq(editDocs.artifactId, artifactId));
+        return row && row.snapshot.length > 0 ? replay(tx, row) : null;
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+    if (read) return read;
+    // No draft yet, or a publish has just retired it: seed it, then read again.
+    const artifact = await findArtifact(pool, await orgOf(pool, artifactId), artifactId);
+    if (!artifact) throw new ApiError("not_found", "No such artifact.");
+    await ensureDoc(pool, artifact);
+  }
+}
+
+/** A draft's row as a document, with the updates since its snapshot. */
+async function replay(tx: Tx, row: DocRow): Promise<{ ydoc: Y.Doc; row: DocRow; parked: boolean }> {
   const ydoc = new Y.Doc();
   Y.applyUpdate(ydoc, row.snapshot);
   // In pages, so a long run of updates since the snapshot is read whole, never cut off.
   const PAGE = EDIT_COMPACT_UPDATES * 20;
   let last = row.snapshotSeq;
   for (;;) {
-    const page = await db
+    const page = await tx
       .select({ seq: editUpdates.seq, update: editUpdates.update })
       .from(editUpdates)
       .where(
         and(
-          eq(editUpdates.artifactId, artifactId),
+          eq(editUpdates.artifactId, row.artifactId),
           eq(editUpdates.epoch, row.epoch),
           gt(editUpdates.seq, last),
         ),
@@ -618,7 +648,7 @@ export async function loadDoc(
     last = page.at(-1)?.seq ?? last;
     if (page.length < PAGE) break;
   }
-  return { ydoc, row: { ...row, seq: Math.max(row.seq, last) } };
+  return { ydoc, row: { ...row, seq: Math.max(row.seq, last) }, parked: dropParked(ydoc) };
 }
 
 async function orgOf(deps: Deps, artifactId: string) {
@@ -724,8 +754,11 @@ async function maybeCompact(
   await compact(tx, artifactId);
 }
 
-/** Folds the updates since the snapshot into it, and deletes them (13, "Compaction"). Under the row lock. */
-export async function compact(tx: Tx, artifactId: string) {
+/**
+ * Folds the updates since the snapshot into it, and deletes them (13, "Compaction"). Under the row lock.
+ * `rewrite` writes the snapshot again even with no updates, to take parked content out of it.
+ */
+export async function compact(tx: Tx, artifactId: string, rewrite = false) {
   const [row] = await tx
     .select({
       seq: editDocs.seq,
@@ -748,12 +781,13 @@ export async function compact(tx: Tx, artifactId: string) {
       ),
     )
     .orderBy(asc(editUpdates.seq));
-  if (updates.length === 0) return;
+  if (updates.length === 0 && !rewrite) return;
   // Through a document, not Y.mergeUpdates: merging keeps deleted text, and a document collects it, so
   // what someone deleted (a pasted secret, say) doesn't live on in the snapshot.
   const folded = new Y.Doc({ gc: true });
   Y.applyUpdate(folded, row.snapshot);
   for (const entry of updates) Y.applyUpdate(folded, entry.update);
+  dropParked(folded);
   const snapshot = Y.encodeStateAsUpdate(folded);
   folded.destroy();
   const upTo = updates.at(-1)?.seq ?? row.seq;

@@ -7,8 +7,11 @@ Start with `artifacts init --type sheets --slug <slug>` and keep its free-form H
 ## Keep the grid plain
 
 Start with a descriptive title, a short editing instruction and a single table.
-Give each column one field and put its unit in the header. Include one realistic
-example row when starting a blank sheet for people to fill in. Put any source
+Give each column one field and put its unit in the header. Put the first rows in
+`#starting-cells` in `index.html`, or one realistic example row when people will fill
+the sheet in. Readers see those until someone saves a cell; from then on the saved
+sheet wins, and a new version doesn't change it. `fixtures/data.json` only feeds
+`artifacts render`, so readers never see it. Put any source
 or assumption beside the grid. Use literal values in this starter.
 
 Use 28 px `--art-ui` for the title, 14 px semibold headers and 16 px cells.
@@ -98,8 +101,8 @@ reloading. Check the keyboard path through editable and read-only cells.
 
 Artifacts' forbidden patterns override the upstream guidance. Avoid coloured
 bars down card edges, sparkle icons, violet for agents, tinted pill labels,
-frosted glass, gradient washes and middle dots between text. Use sentence case
-and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
+frosted glass, gradient washes, middle dots between text and arrows after link
+text. Use sentence case and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 The viewer's bar sits above the page and nothing of the viewer's lies over it, so

@@ -6,6 +6,7 @@ import {
   type RestoreResult,
   type Thread,
   Thread as ThreadSchema,
+  UNTRUSTED_NOTICE,
   type VersionRow,
 } from "@artifacts/schema";
 import type { BoardObjectAnchor } from "@artifacts/schema/boards";
@@ -48,12 +49,37 @@ function threadJson(thread: Thread) {
     authorKind: thread.author.kind,
     replies: replies.map((reply) => ({
       author: reply.author.name,
+      authorKind: reply.author.kind,
       agent: reply.agent,
       text: reply.body,
       version: reply.version,
       marksFixed: reply.marksFixed,
     })),
   };
+}
+
+/** Text on one line, whatever its author put in it. */
+const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+/** Every line of a comment, further in than any line of ours, so none of them can pass for one. */
+const indented = (text: string) =>
+  text.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/).map((line) => `      ${line.replace(/\p{Cc}+/gu, " ")}`);
+/** The name comes last on its line, so a guest's can't add to what the line says. */
+const from = (kind: string, name: string) => `${kind === "guest" ? "a guest, " : ""}${oneLine(name)}`;
+
+/** Threads for a person or an agent to read: what they hold is data (UNTRUSTED_NOTICE). */
+export function threadLines(threads: ReturnType<typeof threadJson>[]): string[] {
+  return [
+    UNTRUSTED_NOTICE,
+    ...threads.flatMap((thread) => [
+      `#${thread.id} ${thread.page} / ${oneLine(thread.frame ?? thread.block ?? thread.anchor ?? "page")} (v${thread.version}, ${thread.status}), from ${from(thread.authorKind, thread.author)}`,
+      ...(thread.quote ? [`  about "${oneLine(thread.quote)}"`] : []),
+      ...indented(thread.text),
+      ...thread.replies.flatMap((reply) => [
+        `  reply${reply.marksFixed ? ", marked fixed" : ""}, from ${from(reply.authorKind, reply.author)}`,
+        ...indented(reply.text),
+      ]),
+    ]),
+  ];
 }
 
 type Server = { server?: string };
@@ -88,7 +114,7 @@ export async function statusCommand({ args: { target }, flags }: Target, out: Ou
       if (status.decision === "changes_requested") {
         out.say(`Changes requested on v${status.decisionVersion} by ${artifact.decision?.by}.`);
       }
-      if (status.note) out.say(`Note: ${status.note}`);
+      if (status.note) out.say(`Note:\n${indented(status.note).join("\n")}`);
       if (!status.decision) out.say("No decision yet.");
       out.say(
         `${status.open.length} open, ${status.fixedAwaiting.length} fixed and waiting for a person to resolve.`,
@@ -113,14 +139,7 @@ export async function commentsCommand(
     .parse(await client.get(`/api/artifacts/${artifact.id}/threads?status=${status}${page}`));
   out.result(threads.map(threadJson), () => {
     if (threads.length === 0) out.say("No comments.");
-    for (const thread of threads) {
-      const json = threadJson(thread);
-      const where = json.frame ?? json.block ?? json.anchor ?? "page";
-      out.say(`#${json.id} ${json.page} / ${where} (${json.author}, v${json.version}, ${json.status})`);
-      if (json.quote) out.say(`  "${json.quote}"`);
-      out.say(`  ${json.text}`);
-      for (const reply of json.replies) out.say(`  ${reply.author}: ${reply.text}`);
-    }
+    else for (const line of threadLines(threads.map(threadJson))) out.say(line);
   });
 }
 

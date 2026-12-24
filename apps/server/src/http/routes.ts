@@ -5,7 +5,9 @@ import type { OrgRow } from "../db/index.ts";
 import type { createApp } from "./app.ts";
 import { ApiError } from "./errors.ts";
 
-export type ApiVars = { Variables: { requestId: string; caller: Caller; org: OrgRow } };
+export type ApiVars = {
+  Variables: { requestId: string; caller: Caller; org: OrgRow; compress?: boolean };
+};
 export type ApiContext = Context<ApiVars>;
 
 const ORG: Resource = { type: "org" };
@@ -36,6 +38,11 @@ type Checked<A extends Action, R extends Resource> = {
   page?: boolean;
   /** Changes the artifact, so an archived one answers read_only (03, "Lifecycle"). */
   writes?: boolean;
+  /**
+   * Its JSON may be compressed (03, "Conventions"). Only where it can hold no secret, such as a token or a
+   * signed address, whatever people have written in it.
+   */
+  compress?: boolean;
 };
 
 /** Either a route is public (the test in routes.test.ts holds the allowlist), or it names an action. */
@@ -129,6 +136,7 @@ export class Routes {
   ) {
     this.list.push({ method, path, guard });
     const guarded: Handler<ApiVars> = async (c) => {
+      if ("compress" in guard && guard.compress) c.set("compress", true);
       if ("action" in guard) {
         const caller = c.get("caller");
         // Before the resource: an unknown id and a real one must look the same to nobody (03).

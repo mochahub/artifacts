@@ -10,6 +10,9 @@ import type { ApiVars } from "./routes.ts";
 
 const SETUP_ROUTES = new Set(["/api/health", "/api/meta", "/api/setup"]);
 
+/** What an HTML form can send. The API takes JSON, and files by PUT, which no form can make. */
+const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
+
 const newerThan = (a: string, b: string) => {
   const parts = (v: string) => v.split("-")[0]?.split(".").map(Number) ?? [];
   const [x, y] = [parts(a), parts(b)];
@@ -71,6 +74,11 @@ export function apiGuards(deps: Deps): MiddlewareHandler<ApiVars> {
       // A cookie needs a good Origin. So does anything a browser sends, which stops forged sign-ins too.
       if ((hasCookie && !origin) || (origin && !(await deps.origins()).includes(origin))) {
         throw new ApiError("csrf", "This request came from another site.");
+      }
+      // Our own pages show what people publish, so a form in one of them has the right Origin.
+      const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+      if (hasCookie && c.req.method === "POST" && FORM_TYPES.has(type)) {
+        throw new ApiError("csrf", "Send this as JSON, not as a form.");
       }
     }
 

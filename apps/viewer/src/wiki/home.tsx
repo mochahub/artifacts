@@ -76,7 +76,7 @@ export function WikiHome({ slug }: { slug: string }) {
       <Shell>
         <a class="back" href="/projects">
           <ChevronLeft />
-          Projects
+          Library
         </a>
         <Loaded from={[poll]} value={poll.loading ? null : poll.data.value} placeholder={<PlaceholderRows />}>
           {(wiki) => (
@@ -101,7 +101,9 @@ export function WikiHome({ slug }: { slug: string }) {
                   {wiki.project.audience.label}
                 </div>
               </div>
-              <a href={`/wikis/${encodeURIComponent(slug)}/inbox`}>Sources and inbox</a>
+              <a class="linkish" href={`/wikis/${encodeURIComponent(slug)}/inbox`}>
+                Sources and inbox
+              </a>
               <section class="wiki-section">
                 <h2 class="t3">Rules</h2>
                 {wiki.rules ? (

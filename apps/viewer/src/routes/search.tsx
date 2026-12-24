@@ -1,4 +1,5 @@
-import { SEARCH_FILTER_KEYS, type SearchFilters } from "@artifacts/schema";
+import type { SearchFilters } from "@artifacts/schema";
+import { SEARCH_FILTER_KEYS } from "@artifacts/schema/search";
 import { useLocation } from "preact-iso";
 import { SignedIn } from "../components/guard.tsx";
 import { SearchBox } from "../components/search-box.tsx";

@@ -19,6 +19,8 @@ export function startChild({ onExit } = {}) {
   let pong = null;
 
   const child = Bun.spawn([process.execPath, join(here, "child.js")], {
+    // Bun obeys the bunfig.toml of the folder it starts in, and `artifacts dev` runs from an artifact's.
+    cwd: here,
     env: { BUN_BE_BUN: "1" },
     stdio: ["ignore", "ignore", "ignore"],
     serialization: "json",

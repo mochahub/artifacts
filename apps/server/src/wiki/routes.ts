@@ -10,12 +10,14 @@ export function wikiRoutes(routes: Routes, deps: Deps) {
     const result = await createWiki(deps, c.var.org.id, c.var.caller, await parseBody(c, CreateWiki));
     return c.json(result.body, result.created ? 201 : 200);
   });
-  routes.get("/api/wikis/:slug", { action: "project.read", resource: projectParam(deps) }, async (c) =>
-    etagJson(c, await wikiSpace(deps, c.var.org.id, c.var.caller, c.var.resource)),
+  routes.get(
+    "/api/wikis/:slug",
+    { action: "project.read", resource: projectParam(deps), compress: true },
+    async (c) => etagJson(c, await wikiSpace(deps, c.var.org.id, c.var.caller, c.var.resource)),
   );
   routes.get(
     "/api/artifacts/:id/links",
-    { action: "artifact.read", resource: artifactParam(deps) },
+    { action: "artifact.read", resource: artifactParam(deps), compress: true },
     async (c) => etagJson(c, await artifactLinks(deps, c.var.org.id, c.var.caller, c.var.resource)),
   );
 }

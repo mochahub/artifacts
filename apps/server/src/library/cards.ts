@@ -6,7 +6,7 @@ import {
   type PageMeta,
   SUMMARY_MAX,
 } from "@artifacts/schema";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { LoadedArtifact } from "../auth/access.ts";
 import { type Caller, viewerId } from "../auth/caller.ts";
@@ -181,6 +181,131 @@ export async function libraryCards(
   });
 }
 
+type Ids = { row: { id: string } }[];
+const idsOf = (list: Ids) => list.map(({ row }) => row.id);
+
+/** What a card's status is worked out from, for a set of artifacts: one row for each, or none. */
+export async function reviewsOf({ db }: Pick<Deps, "db">, caller: Caller, list: Ids) {
+  const ids = idsOf(list);
+  const who = viewerId(caller);
+  const reader = who.person
+    ? {
+        id: who.person,
+        views,
+        viewer: views.personId,
+        asked: threads.authorPersonId,
+        by: comments.authorPersonId,
+      }
+    : who.guest
+      ? {
+          id: who.guest,
+          views: guestViews,
+          viewer: guestViews.guestId,
+          asked: threads.authorGuestId,
+          by: comments.authorGuestId,
+        }
+      : null;
+  const [decisionRows, viewRows, replyRows] = await Promise.all([
+    db
+      .selectDistinctOn([decisions.artifactId], {
+        artifactId: decisions.artifactId,
+        kind: decisions.kind,
+        version: decisions.version,
+        createdAt: decisions.createdAt,
+      })
+      .from(decisions)
+      .where(inArray(decisions.artifactId, ids))
+      .orderBy(decisions.artifactId, desc(decisions.createdAt)),
+    reader
+      ? db
+          .select({ artifactId: reader.views.artifactId, version: reader.views.lastSeenVersion })
+          .from(reader.views)
+          .where(and(eq(reader.viewer, reader.id), inArray(reader.views.artifactId, ids)))
+      : [],
+    // Answers to the reader's own threads since they last looked, from anyone else or an agent.
+    reader
+      ? db
+          .select({ artifactId: threads.artifactId, n: count() })
+          .from(comments)
+          .innerJoin(threads, eq(threads.id, comments.threadId))
+          .leftJoin(
+            reader.views,
+            and(eq(reader.viewer, reader.id), eq(reader.views.artifactId, threads.artifactId)),
+          )
+          .where(
+            and(
+              eq(reader.asked, reader.id),
+              inArray(threads.artifactId, ids),
+              or(isNull(reader.views.lastSeenAt), gt(comments.createdAt, reader.views.lastSeenAt)),
+              or(isNotNull(comments.agent), sql`${reader.by} is distinct from ${reader.id}`),
+            ),
+          )
+          .groupBy(threads.artifactId)
+      : [],
+  ]);
+  return {
+    decisions: new Map(decisionRows.map((row) => [row.artifactId, row])),
+    seen: new Map(viewRows.map((row) => [row.artifactId, row.version])),
+    replies: new Map(replyRows.map((row) => [row.artifactId, row.n])),
+  };
+}
+type Reviews = Awaited<ReturnType<typeof reviewsOf>>;
+
+/** The latest live version of each artifact, before its card is built. */
+type Head = { artifactId: string; n: number; publishedAt: Date };
+
+function statusKind({ artifactId, n, publishedAt }: Head, reviews: Reviews): ArtifactCard["status"]["kind"] {
+  const decision = reviews.decisions.get(artifactId);
+  if (decision?.kind === "approved" && decision.version === n) return "approved";
+  if (decision?.kind === "changes_requested" && decision.createdAt > publishedAt) return "with_agent";
+  const unseen = n > (reviews.seen.get(artifactId) ?? 0) || (reviews.replies.get(artifactId) ?? 0) > 0;
+  return unseen ? "waiting" : "not_reviewed";
+}
+
+/** `publishedAt` is null while the artifact is still being made. */
+type Outline = { artifact: LoadedArtifact; waiting: boolean; publishedAt: Date | null };
+
+/**
+ * Whether each artifact waits for the caller, and when it was published. Home asks this of everything, to
+ * build cards for only what it shows.
+ */
+export async function outlines(deps: Deps, caller: Caller, list: LoadedArtifact[]): Promise<Outline[]> {
+  if (list.length === 0) return [];
+  const [headRows, reviews] = await Promise.all([
+    deps.db
+      .selectDistinctOn([versions.artifactId], {
+        artifactId: versions.artifactId,
+        n: versions.n,
+        publishedAt: versions.publishedAt,
+      })
+      .from(versions)
+      .where(and(inArray(versions.artifactId, idsOf(list)), isNull(versions.deletedAt)))
+      .orderBy(versions.artifactId, desc(versions.n)),
+    reviewsOf(deps, caller, list),
+  ]);
+  const heads = new Map(headRows.map((head) => [head.artifactId, head]));
+  return list.flatMap((artifact): Outline[] => {
+    const head = heads.get(artifact.row.id);
+    if (!head)
+      return artifact.row.latestVersion === 0 ? [{ artifact, waiting: false, publishedAt: null }] : [];
+    const waiting = statusKind(head, reviews) === "waiting";
+    return [{ artifact, waiting, publishedAt: head.publishedAt }];
+  });
+}
+
+/** Open threads on each artifact, as its card counts them. */
+export async function openCounts({ db }: Pick<Deps, "db">, list: Ids): Promise<Map<string, number>> {
+  if (list.length === 0) return new Map();
+  const rows = await db
+    .select({ artifactId: threads.artifactId, n: count() })
+    .from(threads)
+    .where(and(inArray(threads.artifactId, idsOf(list)), eq(threads.status, "open")))
+    .groupBy(threads.artifactId);
+  return new Map(rows.map((row) => [row.artifactId, row.n]));
+}
+
+const byVersion = <T extends { versionId: string }>(rows: T[]) => Map.groupBy(rows, (row) => row.versionId);
+
 /** Status, counts and cover for a set of artifacts, in as few queries as possible (02, "Derived state"). */
 export async function buildCards(
   deps: Deps,
@@ -189,67 +314,39 @@ export async function buildCards(
 ): Promise<ArtifactCard[]> {
   if (list.length === 0) return [];
   const { db } = deps;
-  const ids = list.map(({ row }) => row.id);
-  const who = viewerId(caller);
   const draftIds = [
     ...new Set(list.filter(({ row }) => row.latestVersion === 0).map(({ row }) => row.publisherId)),
   ];
+  const recent = db
+    .select({
+      id: versions.id,
+      artifactId: versions.artifactId,
+      n: versions.n,
+      agent: versions.agent,
+      publishedAt: versions.publishedAt,
+      publisher: people.name,
+      summary: versions.summary,
+      rank: sql<number>`row_number() over (partition by ${versions.artifactId} order by ${versions.n} desc)`.as(
+        "rank",
+      ),
+    })
+    .from(versions)
+    .innerJoin(people, eq(people.id, versions.publishedBy))
+    .where(and(inArray(versions.artifactId, idsOf(list)), isNull(versions.deletedAt)))
+    .as("recent");
 
-  const [versionRows, decisionRows, threadRows, viewRows, draftPublishers] = await Promise.all([
-    db
-      .select({
-        id: versions.id,
-        artifactId: versions.artifactId,
-        n: versions.n,
-        agent: versions.agent,
-        publishedAt: versions.publishedAt,
-        publisher: people.name,
-        summary: versions.summary,
-      })
-      .from(versions)
-      .innerJoin(people, eq(people.id, versions.publishedBy))
-      .where(and(inArray(versions.artifactId, ids), isNull(versions.deletedAt)))
-      .orderBy(desc(versions.n)),
-    db.select().from(decisions).where(inArray(decisions.artifactId, ids)).orderBy(desc(decisions.createdAt)),
-    db
-      .select({
-        id: threads.id,
-        artifactId: threads.artifactId,
-        status: threads.status,
-        person: threads.authorPersonId,
-        guest: threads.authorGuestId,
-      })
-      .from(threads)
-      .where(inArray(threads.artifactId, ids)),
-    who.person
-      ? db
-          .select({
-            artifactId: views.artifactId,
-            lastSeenVersion: views.lastSeenVersion,
-            lastSeenAt: views.lastSeenAt,
-          })
-          .from(views)
-          .where(and(eq(views.personId, who.person), inArray(views.artifactId, ids)))
-      : who.guest
-        ? db
-            .select({
-              artifactId: guestViews.artifactId,
-              lastSeenVersion: guestViews.lastSeenVersion,
-              lastSeenAt: guestViews.lastSeenAt,
-            })
-            .from(guestViews)
-            .where(and(eq(guestViews.guestId, who.guest), inArray(guestViews.artifactId, ids)))
-        : Promise.resolve([]),
+  const [versionRows, reviews, open, draftPublishers] = await Promise.all([
+    // The latest, and the one it's compared with.
+    db.select().from(recent).where(lte(recent.rank, 2)).orderBy(desc(recent.n)),
+    reviewsOf(deps, caller, list),
+    openCounts(deps, list),
     draftIds.length
       ? db.select({ id: people.id, name: people.name }).from(people).where(inArray(people.id, draftIds))
       : [],
   ]);
 
-  const latestByArtifact = new Map<string, (typeof versionRows)[number][]>();
-  for (const version of versionRows) {
-    latestByArtifact.set(version.artifactId, [...(latestByArtifact.get(version.artifactId) ?? []), version]);
-  }
-  const heads = [...latestByArtifact.values()].flatMap((recent) => recent.slice(0, 2).map(({ id }) => id));
+  const latestByArtifact = Map.groupBy(versionRows, (version) => version.artifactId);
+  const heads = versionRows.map(({ id }) => id);
   const latestIds = [...latestByArtifact.values()].flatMap(([latest]) => (latest ? [latest.id] : []));
   const [frameRows, pageRows, boardCovers] = heads.length
     ? await Promise.all([
@@ -285,44 +382,9 @@ export async function buildCards(
       ])
     : [[], [], []];
 
-  const replies = new Map<string, number>();
-  const mine = threadRows.filter(
-    (t) => (who.person && t.person === who.person) || (who.guest && t.guest === who.guest),
-  );
-  if (mine.length > 0) {
-    const replyRows = await db
-      .select({
-        threadId: comments.threadId,
-        createdAt: comments.createdAt,
-        person: comments.authorPersonId,
-        agent: comments.agent,
-        guest: comments.authorGuestId,
-      })
-      .from(comments)
-      .where(
-        inArray(
-          comments.threadId,
-          mine.map((t) => t.id),
-        ),
-      );
-    for (const thread of mine) {
-      const seenAt = viewRows.find((row) => row.artifactId === thread.artifactId)?.lastSeenAt ?? new Date(0);
-      const count = replyRows.filter(
-        (reply) =>
-          reply.threadId === thread.id &&
-          reply.createdAt > seenAt &&
-          (reply.agent !== null || (who.person ? reply.person !== who.person : reply.guest !== who.guest)),
-      ).length;
-      replies.set(thread.artifactId, (replies.get(thread.artifactId) ?? 0) + count);
-    }
-  }
-
-  const pagesByVersion = new Map<string, typeof pageRows>();
-  for (const page of pageRows) {
-    const own = pagesByVersion.get(page.versionId) ?? [];
-    own.push(page);
-    pagesByVersion.set(page.versionId, own);
-  }
+  const framesOf = byVersion(frameRows);
+  const pagesOf = byVersion(pageRows);
+  const boardsOf = byVersion(boardCovers);
 
   return list.flatMap(({ row, project }) => {
     const [latest, previous] = latestByArtifact.get(row.id) ?? [];
@@ -332,6 +394,7 @@ export async function buildCards(
         {
           id: row.id,
           project: project.slug,
+          projectName: project.name,
           slug: row.slug,
           title: row.title,
           cover: { title: row.title },
@@ -349,27 +412,19 @@ export async function buildCards(
         },
       ];
     }
-    const decision = decisionRows.find((entry) => entry.artifactId === row.id);
-    const view = viewRows.find((entry) => entry.artifactId === row.id);
-    const unseen = latest.n > (view?.lastSeenVersion ?? 0) || (replies.get(row.id) ?? 0) > 0;
+    const kind = statusKind(latest, reviews);
+    const status: ArtifactCard["status"] =
+      kind === "approved"
+        ? { kind, version: latest.n }
+        : kind === "with_agent"
+          ? { kind, agent: latest.agent ? agentLabel(latest.publisher, latest.agent) : latest.publisher }
+          : { kind };
 
-    let status: ArtifactCard["status"];
-    if (decision?.kind === "approved" && decision.version === latest.n) {
-      status = { kind: "approved", version: latest.n };
-    } else if (decision?.kind === "changes_requested" && decision.createdAt > latest.publishedAt) {
-      status = {
-        kind: "with_agent",
-        agent: latest.agent ? agentLabel(latest.publisher, latest.agent) : latest.publisher,
-      };
-    } else if (unseen) status = { kind: "waiting" };
-    else status = { kind: "not_reviewed" };
-
-    const framesOf = (versionId: string) => frameRows.filter((frame) => frame.versionId === versionId);
-    const own = framesOf(latest.id);
+    const own = framesOf.get(latest.id) ?? [];
     const changedFrames = previous
-      ? changes(frameHashes(framesOf(previous.id)), frameHashes(own)).changed.length
+      ? changes(frameHashes(framesOf.get(previous.id) ?? []), frameHashes(own)).changed.length
       : 0;
-    const ownPages = pagesByVersion.get(latest.id) ?? [];
+    const ownPages = pagesOf.get(latest.id) ?? [];
     const sortedFrames = [...own].sort((a, b) => a.y - b.y || a.x - b.x);
     const image = ({ hash, width, height }: { hash: string; width?: number; height?: number }) => ({
       renderHash: hash,
@@ -378,7 +433,7 @@ export async function buildCards(
     });
     const frameImage = (frame: (typeof own)[number]) =>
       image({ hash: frame.renders.thumb, width: frame.w, height: frame.h });
-    const thumbnail = boardCovers.find((board) => board.versionId === latest.id)?.renders?.thumbnail;
+    const thumbnail = boardsOf.get(latest.id)?.[0]?.renders?.thumbnail;
     let cover: ArtifactCard["cover"] | undefined = thumbnail ? image(thumbnail) : undefined;
     for (const page of ownPages) {
       if (cover) break;
@@ -393,6 +448,7 @@ export async function buildCards(
       {
         id: row.id,
         project: project.slug,
+        projectName: project.name,
         slug: row.slug,
         title: row.title,
         type: row.type,
@@ -404,8 +460,8 @@ export async function buildCards(
         latestVersion: latest.n,
         status,
         counts: {
-          open: threadRows.filter((t) => t.artifactId === row.id && t.status === "open").length,
-          repliesToYou: replies.get(row.id) ?? 0,
+          open: open.get(row.id) ?? 0,
+          repliesToYou: reviews.replies.get(row.id) ?? 0,
           changedFrames,
         },
         publishedBy: latest.publisher,

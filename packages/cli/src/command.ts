@@ -25,6 +25,8 @@ export type Command<A extends string = string, O extends Options = Options> = {
   /** The lines in `artifacts --help`, when they aren't the first form; null for a command listed with another. */
   help?: readonly string[] | null;
   args?: readonly A[];
+  /** It takes any number of words, in `rest`. */
+  words?: boolean;
   options: O;
   run(input: Input<A, Flags<O> & { json?: boolean }>, out: Output): unknown;
 };

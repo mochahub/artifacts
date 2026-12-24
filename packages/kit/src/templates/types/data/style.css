@@ -55,6 +55,13 @@ svg {
 .guide {
   stroke: var(--art-sep);
 }
+/* The bar the headline is about stands out from the rest. */
+.other {
+  fill: color-mix(in srgb, var(--art-tx2) 72%, var(--art-card));
+}
+a {
+  color: inherit;
+}
 @media (max-width: 700px) {
   .charts {
     grid-template-columns: minmax(0, 1fr);

@@ -9,6 +9,7 @@ import { Avatar } from "../../components/cards.tsx";
 import { Loaded } from "../../components/loaded.tsx";
 import { LoadFailed, PlaceholderRows } from "../../components/placeholder.tsx";
 import { useAction } from "../../components/reauth.tsx";
+import { Select } from "../../components/select.tsx";
 import { LEVELS, Picker } from "../../components/share.tsx";
 import { Sheet } from "../../components/sheet.tsx";
 import { capitalize, plural } from "../../format.ts";
@@ -171,8 +172,8 @@ function TeamView({ slug, body, refresh }: { slug: string; body: TeamPage; refre
                 </div>
               </div>
               {permissions.members && !["outside", "reviewer"].includes(member.orgRole) ? (
-                <select
-                  class="level"
+                <Select
+                  wrap="level"
                   aria-label={`Role for ${member.name}`}
                   value={member.role}
                   onChange={(e) => {
@@ -182,7 +183,7 @@ function TeamView({ slug, body, refresh }: { slug: string; body: TeamPage; refre
                 >
                   <option value="member">Member</option>
                   <option value="lead">Lead</option>
-                </select>
+                </Select>
               ) : (
                 member.role === "lead" && <span class="word">Lead</span>
               )}
@@ -200,8 +201,8 @@ function TeamView({ slug, body, refresh }: { slug: string; body: TeamPage; refre
           ))}
         </div>
       )}
-      <a class="fn" href={`/projects?team=${team.slug}`}>
-        See its projects
+      <a class="linkish" href={`/projects?team=${team.slug}`}>
+        See its spaces
       </a>
       <p class="fn">
         Anyone added here gets what the team has. Reviewers and outside people stop at commenting.

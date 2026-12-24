@@ -293,13 +293,13 @@ export function boardRoutes(routes: Routes, deps: Deps) {
   );
   routes.get(
     "/api/artifacts/:id/board/snapshot",
-    { action: "artifact.read", resource: artifact },
+    { action: "artifact.read", resource: artifact, compress: true },
     async (c) =>
       c.json(await versionView(deps, c.var.caller, c.var.resource, numberQuery(c.req.query("version")))),
   );
   routes.get(
     "/api/artifacts/:id/board/objects",
-    { action: "artifact.read", resource: artifact },
+    { action: "artifact.read", resource: artifact, compress: true },
     async (c) => {
       const draft = c.req.query("draft");
       const cursor = c.req.query("cursor");

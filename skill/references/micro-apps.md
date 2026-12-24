@@ -91,6 +91,8 @@ export default {
 };
 ```
 
+A backend may import its own files and installed packages. Any other file outside the artifact's folder stops the build (`files/outside`), because what it imports gets published, and Bun macros are off.
+
 Declare it with `"backend": { "src": "api/index.ts" }`, and call it from the frontend with a relative URL: `fetch("api/votes")`.
 
 A backend has only `env.DATA`. It has no network, timers, file system or secrets, and gets 10 seconds and 64 MB. Writes are refused for people who can only view. `artifacts logs` shows its console output.

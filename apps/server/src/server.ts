@@ -8,11 +8,12 @@ import { type GoogleProvider, googleProvider } from "./auth/google.ts";
 import { RateLimits } from "./auth/rate-limit.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import { createContentApp } from "./content/app.ts";
-import { connect, findOrg } from "./db/index.ts";
+import { connect, findOrg, type PoolOptions } from "./db/index.ts";
 import { runMigrations } from "./db/migrate.ts";
 import type { Deps } from "./deps.ts";
 import { type Env, EnvError } from "./env.ts";
 import { createApp } from "./http/app.ts";
+import { compressJson } from "./http/compress.ts";
 import { apiGuards } from "./http/guards.ts";
 import { MCP_PATH, viewerOrigins } from "./http/origins.ts";
 import { artifactParam } from "./http/resources.ts";
@@ -37,6 +38,8 @@ export type StartOptions = {
   hostname?: string;
   /** The built viewer. Found automatically: beside server.js in the image, in apps/viewer in the repo. */
   viewerDir?: string | null;
+  /** The database pool, which tests make small or strict. */
+  pool?: PoolOptions;
   /** Runs the daily jobs on a timer. Without it they run only when POST /internal/jobs/:name asks. */
   jobs?: boolean;
   /** The services outside: Google, the browsers' push services and OAuth clients' metadata documents. */
@@ -72,7 +75,7 @@ export async function startServer(env: Env, options: StartOptions) {
   const { log, clock = systemClock } = options;
 
   await runMigrations(env.databaseUrl);
-  const { db, close } = connect(env.databaseUrl);
+  const { db, close } = connect(env.databaseUrl, options.pool);
 
   const org = await findOrg(db);
   if (org && env.contentUrl && new URL(env.contentUrl).hostname === org.homeDomain) {
@@ -122,6 +125,7 @@ export async function startServer(env: Env, options: StartOptions) {
   docs.attach(deps);
 
   const viewer = createApp(log) as unknown as ReturnType<typeof createApp> & import("hono").Hono<ApiVars>;
+  viewer.use(compressJson);
   viewer.use(viewerHeaders(env, bucketOrigin(env.s3)));
   // Exempt from the host check: Railway's and Docker's health checks send their own Host.
   const viewerHost = requireViewerHost(env, currentHomeDomain);

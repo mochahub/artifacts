@@ -31,6 +31,28 @@
   pointer-events: none;
   -webkit-user-drag: none;
 }
+/* A frame whose picture didn't come. The words sit where it would be, on the canvas's own dark. */
+.fr.lost img {
+  display: none;
+}
+.fr-lost {
+  position: absolute;
+  inset: 0;
+  padding: 0.5em;
+  border: 1px solid #4a4f59;
+  border-radius: 0;
+  background: #20232a;
+  color: #f2f3f5;
+  font-family: var(--ui);
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+}
+.fr-lost:focus-visible {
+  outline: 0.15em solid #f2f3f5;
+  outline-offset: 0.1em;
+}
 .fr.chg::after {
   content: "";
   position: absolute;

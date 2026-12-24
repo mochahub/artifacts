@@ -50,5 +50,9 @@ export const googleStart = (intent: string, params: Record<string, string>) =>
 export const artifactApi = ({ project, slug }: Ref) =>
   `/api/artifacts/by-slug/${encodeURIComponent(project)}/${encodeURIComponent(slug)}`;
 export const renderUrl = (artifactId: string, hash: string) => `/api/artifacts/${artifactId}/r/${hash}`;
+export const versionUrl = (artifactId: string, version: number) =>
+  `/api/artifacts/${artifactId}/versions/${version}`;
+export const boardUrl = (artifactId: string, version: number) =>
+  `/api/artifacts/${artifactId}/board/snapshot?version=${version}`;
 export const articleUrl = (artifactId: string, version: number, page: string) =>
   `/api/artifacts/${artifactId}/v/${version}/article/${page}`;

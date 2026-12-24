@@ -2,7 +2,14 @@
 import { parseArgs } from "node:util";
 import { ApiCallError } from "./client.ts";
 import type { Options } from "./command.ts";
-import { commandNamed, GLOBAL_OPTIONS, helpText, usageLine } from "./commands/table.ts";
+import {
+  commandHelp,
+  commandNamed,
+  commandNames,
+  GLOBAL_OPTIONS,
+  helpText,
+  usageLines,
+} from "./commands/table.ts";
 import { KeychainBlocked } from "./credentials/index.ts";
 import { CliError, createOutput, UsageError } from "./output.ts";
 import { closePrompts } from "./prompt.ts";
@@ -24,11 +31,13 @@ function commandIndex(argv: string[]) {
   return i;
 }
 
-function parse(args: string[], options: Options) {
+function parse(args: string[], options: Options, usage?: string) {
   try {
     return parseArgs({ args, options, allowPositionals: true });
   } catch (error) {
-    throw new UsageError((error as Error).message);
+    // Without its advice on "--", which is for an argument that starts with a dash.
+    const [problem] = (error as Error).message.split(" To specify a positional argument");
+    throw new UsageError([problem, ...(usage ? [usage] : [])].join("\n"));
   }
 }
 
@@ -40,14 +49,23 @@ async function main(argv: string[]) {
     const { values, positionals } = parse(argv, { ...GLOBAL_OPTIONS, server: { type: "string" } });
     if (values.version) return console.log(VERSION);
     if (values.help || positionals.length === 0) return console.log(helpText(VERSION));
-    throw new UsageError(`Unknown command "${positionals[0]}".\n\n${helpText(VERSION)}`);
+    throw new UsageError(
+      `Unknown command "${positionals[0]}". There's ${commandNames.join(", ")}.\nRun artifacts <command> --help for one of them, or artifacts --help for them all.`,
+    );
   }
-  const { values, positionals } = parse([...argv.slice(0, at), ...argv.slice(at + 1)], {
-    ...GLOBAL_OPTIONS,
-    ...entry.options,
-  });
+  const { values, positionals } = parse(
+    [...argv.slice(0, at), ...argv.slice(at + 1)],
+    { ...GLOBAL_OPTIONS, ...entry.options },
+    usageLines(entry),
+  );
   if (values.version === true) return console.log(VERSION);
-  if (values.help) return console.log(helpText(VERSION));
+  if (values.help) return console.log(commandHelp(entry));
+  const extra = positionals[entry.args?.length ?? (entry.words ? positionals.length : 0)];
+  if (extra !== undefined) {
+    throw new UsageError(
+      `"${extra}" is one argument too many. Put quotes around text with spaces.\n${usageLines(entry, positionals[0])}`,
+    );
+  }
   json = values.json === true;
   const args = Object.fromEntries((entry.args ?? []).map((arg, i) => [arg, positionals[i]]));
   return entry.run(
@@ -56,7 +74,7 @@ async function main(argv: string[]) {
       rest: positionals,
       // parseArgs checked them against this command's own options, which is where its flags' types come from.
       flags: values as never,
-      usage: (form) => new UsageError(usageLine(entry, form)),
+      usage: (form) => new UsageError(usageLines(entry, form ?? positionals[0])),
     },
     createOutput(json),
   );

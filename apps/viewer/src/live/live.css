@@ -7,7 +7,16 @@
 .proto {
   position: absolute;
   inset: 0;
-  background: var(--canvas);
+  background: var(--bg);
+}
+/* In the frame's place, on a page or over a canvas frame's picture. */
+.live-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: var(--bg);
+  color: var(--tx);
 }
 .stage {
   position: absolute;

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { releasesUrl } from "../src/admin.ts";
-import { helperInstalled } from "../src/render/install.ts";
+import { helperDir } from "../src/bun.ts";
+import { createOutput } from "../src/output.ts";
+import { helperInstalled, playwrightCommand } from "../src/render/install.ts";
+import { captureCovers } from "../src/render/render.ts";
 import { olderThan } from "../src/version.ts";
 
 describe("versions", () => {
@@ -21,6 +24,32 @@ describe("the render helper", () => {
     expect(helperInstalled(dir)).toBe(false);
     writeFileSync(join(dir, ".installed"), "playwright-core@1.0.0");
     expect(helperInstalled(dir)).toBe(false);
+  });
+});
+
+describe("a render with its browser gone", () => {
+  test("says how to put back the version this CLI pins", () => {
+    const real = helperDir();
+    const dir = mkdtempSync(join(tmpdir(), "artifacts-helper-"));
+    copyFileSync(join(real, ".installed"), join(dir, ".installed"));
+    for (const name of ["playwright-core", "sharp"]) {
+      mkdirSync(join(dir, "node_modules", name), { recursive: true });
+      writeFileSync(
+        join(dir, "node_modules", name, "index.js"),
+        `throw new Error("launch: Executable doesn't exist at /gone"); export const webkit = 1; export default 1;`,
+      );
+    }
+    const before = process.env.ARTIFACTS_HELPER_DIR;
+    process.env.ARTIFACTS_HELPER_DIR = dir;
+    try {
+      const root = mkdtempSync(join(tmpdir(), "artifacts-root-"));
+      const run = () => captureCovers(root, root, [], {}, createOutput(true));
+      expect(run).toThrow(playwrightCommand("install webkit"));
+      expect(playwrightCommand("install webkit")).toStartWith(`  cd ${dir} && `);
+    } finally {
+      if (before === undefined) delete process.env.ARTIFACTS_HELPER_DIR;
+      else process.env.ARTIFACTS_HELPER_DIR = before;
+    }
   });
 });
 

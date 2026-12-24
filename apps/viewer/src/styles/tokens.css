@@ -15,7 +15,7 @@
   --agent: #2b8cd6;
   --agent-word: var(--no-light, #16689f) var(--no-dark, #7cc4ee);
   --ok: #2fb36b;
-  --ok-word: var(--no-light, #1d8a50) var(--no-dark, var(--ok));
+  --ok-word: var(--no-light, #187545) var(--no-dark, var(--ok));
   --warn: #ff7a59;
   --warn-word: var(--no-light, #c0392b) var(--no-dark, var(--warn));
   --add-hl: var(--no-light, rgba(47, 179, 107, 0.22)) var(--no-dark, rgba(47, 179, 107, 0.3));
@@ -23,7 +23,7 @@
   --soft: var(--no-light, rgba(0, 0, 0, 0.06)) var(--no-dark, rgba(255, 255, 255, 0.1));
   --hover: var(--no-light, rgba(0, 0, 0, 0.04)) var(--no-dark, rgba(255, 255, 255, 0.06));
   --press: var(--no-light, rgba(0, 0, 0, 0.11)) var(--no-dark, rgba(255, 255, 255, 0.18));
-  --sheet: var(--no-light, rgba(250, 250, 252, 0.985)) var(--no-dark, rgba(34, 36, 42, 0.96));
+  --sheet: var(--no-light, #fafafc) var(--no-dark, #22242a);
   --canvas: #1b1d22;
 
   --bg: var(--no-light, #f5f6f8) var(--no-dark, #15171c);
@@ -73,7 +73,9 @@
   --soft: rgba(255, 255, 255, 0.1);
   --hover: rgba(255, 255, 255, 0.06);
   --press: rgba(255, 255, 255, 0.18);
-  --sheet: rgba(34, 36, 42, 0.96);
+  --sheet: #22242a;
   --agent-word: #7cc4ee;
   --mark-word: var(--mark);
+  --ok-word: var(--ok);
+  --warn-word: var(--warn);
 }

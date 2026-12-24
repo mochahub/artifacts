@@ -1,6 +1,7 @@
 import type { ArtifactCard, ProjectArtifacts, ProjectRow } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { api, del, message, post } from "../api.ts";
+import { Select } from "./select.tsx";
 import { Sheet } from "./sheet.tsx";
 
 export type Folder = { id: string; name: string; parentId: string | null; position: number };
@@ -86,9 +87,10 @@ export function MoveSheet({
           void save();
         }}
       >
-        <label>
+        <label for="move-space">
           Space
-          <select
+          <Select
+            id="move-space"
             value={space.value}
             disabled={busy.value}
             onChange={(event) => void selectSpace(event.currentTarget.value)}
@@ -101,11 +103,12 @@ export function MoveSheet({
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <label>
+        <label for="move-folder">
           Folder
-          <select
+          <Select
+            id="move-folder"
             value={folder.value}
             disabled={loading.value || busy.value}
             onChange={(event) => {
@@ -120,7 +123,7 @@ export function MoveSheet({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </label>
         {error.value && <p role="alert">{error.value}</p>}
         <button type="submit" class="btn ink" disabled={busy.value || loading.value}>

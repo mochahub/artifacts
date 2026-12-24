@@ -6,15 +6,18 @@ import { useArtifactAddress } from "../components/artifact-address.ts";
 import { ArtifactShell } from "../components/artifact-shell.tsx";
 import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded } from "../components/loaded.tsx";
+import { Note } from "../components/note-line.tsx";
+import { noteFor } from "../components/page-note.ts";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { Shell } from "../components/shell.tsx";
 import { TypeIcon } from "../components/type-icon.tsx";
+import { offline } from "../online.ts";
 import { artifactApi, artifactHref, projectHref } from "../paths.ts";
 import { type Remote, usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { useTitle } from "../title.ts";
 
-const PageView = lazyView(() => import("./page.tsx").then((m) => m.PageRoute));
+export const PageView = lazyView(() => import("./page.tsx").then((m) => m.PageRoute));
 
 /**
  * Every address of an artifact: its own, its pages', and a version's. One component for all of them, so
@@ -76,20 +79,23 @@ function Opening({
     if (target) route(`${target}${location.search}${location.hash}`, true);
   }, [target]);
   return (
-    <Gate from={[remote]}>
-      <Loaded
-        from={[remote]}
-        value={artifact}
-        placeholder={<PlaceholderPage />}
-        failed={(retry) => (
-          <main class="screen">
-            <LoadFailed retry={retry} />
-          </main>
-        )}
-      >
-        {() => <PlaceholderPage />}
-      </Loaded>
-    </Gate>
+    <>
+      <Note note={noteFor(null, offline.value)} page={null} />
+      <Gate from={[remote]}>
+        <Loaded
+          from={[remote]}
+          value={artifact}
+          placeholder={<PlaceholderPage />}
+          failed={(retry) => (
+            <main class="screen">
+              <LoadFailed retry={retry} />
+            </main>
+          )}
+        >
+          {() => <PlaceholderPage />}
+        </Loaded>
+      </Gate>
+    </>
   );
 }
 

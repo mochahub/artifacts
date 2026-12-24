@@ -1,3 +1,4 @@
+/* A phone shows the cover at about a quarter of its size, so nothing on it is under 32px. */
 .cover {
   position: relative;
   width: 1200px;
@@ -28,11 +29,11 @@
 }
 .cover h1 {
   margin: 12px 0 0;
-  font: 700 66px / 1.02 var(--art-display);
+  font: 700 58px / 1.04 var(--art-display);
   letter-spacing: -0.03em;
 }
 .cover small {
-  font: 600 18px var(--art-ui);
+  font: 600 32px var(--art-ui);
   color: var(--art-tx2);
 }
 .cover dl {
@@ -40,7 +41,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 18px;
-  font: 16px / 1.3 var(--art-ui);
+  font: 32px / 1.25 var(--art-ui);
 }
 .cover dt {
   color: var(--art-tx2);
@@ -54,9 +55,9 @@
   left: 840px;
   top: 60px;
   width: 300px;
-  height: 180px;
+  min-height: 180px;
   padding: 26px;
   background: var(--art-accent);
   color: var(--art-on-accent);
-  font: 700 34px / 1.08 var(--art-display);
+  font: 700 40px / 1.08 var(--art-display);
 }

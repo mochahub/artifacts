@@ -148,7 +148,7 @@ The policy goes in this order:
   - It expires after `RUN_MAX_MS` without a finish.
 - **At the end:**
   - A `direct` run makes a checkpoint of kind `delegate`, with the run's goal and the agent's message as the version message. The run becomes `finished` with `version` set. The person reviews it as a version: compare it with the one before, and restore if needed. The editor shows "Claude Code finished: review v8".
-  - A `suggestion` run becomes `finished`, with its suggestions open. `POST /api/runs/:id/accept` applies them all in creation order. Stale ones are skipped unless `force`. Then it makes a checkpoint of kind `delegate`, and the run becomes `accepted`. `POST /api/runs/:id/reject` rejects them all, and the run becomes `rejected`.
+  - A `suggestion` run becomes `finished`, with its suggestions open. `POST /api/runs/:id/accept` applies them all in creation order. Stale ones are skipped unless `force`. Then it makes a checkpoint of kind `delegate`, and the run becomes `accepted`. All of it is one transaction, with a savepoint for each suggestion: if the checkpoint fails, nothing was accepted, and the run can be accepted again. `POST /api/runs/:id/reject` rejects them all, and the run becomes `rejected`.
   - A cancelled or expired direct run keeps the edits it already applied. They are in the draft, and the next checkpoint carries them.
 
 ## Block ids
@@ -370,7 +370,7 @@ The migration is `apps/server/drizzle/0018_*.sql`, and it only adds.
    - attribution: every inserted text range carries `author.a` equal to this connection's key, and no update changes the `author` of existing text;
    - sizes.
 
-   An invalid update closes the socket with 4400, and it is never persisted.
+   An invalid update closes the socket with 4400, and it is never persisted. One that builds on content the server doesn't have can't be checked, so it isn't persisted either: the socket closes with 1011, and the client sends it again with what it builds on (see "As built").
 2. **Coalesce.** A connection's updates are merged with `Y.mergeUpdates` for `EDIT_COALESCE_MS`.
 3. **Persist.** In one transaction:
    - `UPDATE edit_docs SET seq = seq + 1, updated_at = now(), dirty_since = coalesce(dirty_since, now()), last_actor_person_id = … RETURNING seq` (the row lock orders writers per page);
@@ -391,13 +391,14 @@ The migration is `apps/server/drizzle/0018_*.sql`, and it only adds.
 
 ### Loading
 
-- `snapshot`, plus `edit_updates` where `seq > snapshot_seq` in `seq` order, in the current epoch.
+- `snapshot`, plus `edit_updates` where `seq > snapshot_seq` in `seq` order, in the current epoch. Both are read under the page's lock, or in one read-only `repeatable read` transaction, so a compaction between the two reads can't drop any updates.
+- Content that still waits for something the draft never got is left out. A replica that finds some while it holds the draft for an editor also compacts it, so that content leaves the rows as well.
 - If there is no `edit_docs` row, seed it: insert the row with `ON CONFLICT DO NOTHING`, then read it back, so two replicas seeding at once agree on one.
 
 ### Compaction
 
 At each checkpoint, and whenever more than `EDIT_COMPACT_UPDATES` updates or `EDIT_COMPACT_BYTES` bytes have built up since the snapshot:
-1. Merge the snapshot and the updates into a new snapshot.
+1. Merge the snapshot and the updates into a new snapshot, without content that never landed.
 2. Set `snapshot_seq`.
 3. Delete the `edit_updates` rows at or below it.
 
@@ -427,9 +428,12 @@ A CLI publish, `artifacts_publish_article` or a restore, to an artifact with a d
 **One lock order** for everything that makes a version number: CLI or MCP publish commit, restore, removing a version, checkpoints and the jobs sweep.
 1. The artifact's advisory lock: the existing `lockArtifact(tx, id, "content")`, that is `pg_advisory_xact_lock(hashtextextended(artifact_id, 0))`, which publish, restore, archive and delete already take. The sweep takes the same key with `pg_try_advisory_xact_lock`.
 2. Then the `edit_docs` row, `FOR UPDATE`.
-3. Then the `artifacts` row, as the publisher does now.
+3. Then the clean-up lock, shared (`lockBlobs`, [05](05-publish-and-storage.md#clean-up)), before the version's files are looked up or stored. The publisher takes it right after the advisory locks.
+4. Then the `artifacts` row, as the publisher does now, and rows other artifacts share, such as the project's.
 
-The publisher's commit takes the advisory lock too. With one order, two replicas can't both make `n`, or deadlock.
+The publisher's commit takes the advisory lock too. With one order, two replicas can't both make `n`, or deadlock. Clean-up holds its lock exclusively and takes no other, so nothing it waits for can be waiting for it.
+
+**One connection.** Everything inside a transaction reads and writes through it. Shared helpers that use `deps.db` get `inTx(deps, tx)` (`apps/server/src/db/index.ts`), never the pool: the pool has ten connections, and ten transactions that each wait for one more never finish. Test servers use a strict pool, which refuses such a query, and `apps/server/test/pool.test.ts` runs the main writes on a pool of one.
 
 **What makes one:**
 
@@ -442,7 +446,7 @@ The publisher's commit takes the advisory lock too. With one order, two replicas
 | `handoff` | Before a publish or restore lands on a dirty draft | As `quiet` |
 
 - **Nothing new.** A checkpoint with nothing new (`seq = checkpoint_seq` and no `meta`) makes no version, and answers `created: false`.
-- **The sweep** runs every 30 seconds on every replica. It takes each candidate page with `pg_try_advisory_xact_lock`, so one replica does each.
+- **The sweep** runs every 30 seconds on every replica. It takes each candidate page with `pg_try_advisory_xact_lock`, so one replica does each. Archived and deleted pages aren't candidates.
   - Candidates go oldest `updated_at` first, 50 at a time.
   - A draft whose checkpoint fails backs off: `edit_docs.meta.sweep` holds `{ attempts, next }`. It waits 30 seconds, then twice as long each time, up to an hour. So a broken draft neither holds the batch nor sends `checkpoint_failed` every 30 seconds. A checkpoint clears it.
 - **The internal entry point** is `checkpoint(deps, artifactId, { kind, personId, agent, name?, message? })` in `apps/server/src/editing/checkpoint.ts`. It checks no caller, because each trigger above was authorized when it was asked for or when the edit was made. It calls the publisher's `commitVersion(tx, artifact, input, by)`. That is the part of `commit` after the permission check, split out so checkpoints, `artifacts_publish_article` and the CLI share one path: links, wiki validation, re-anchoring, activity and events.
@@ -493,7 +497,7 @@ The publisher's commit takes the advisory lock too. With one order, two replicas
   - When the draft is reseeded (a new epoch), every open suggestion on the page becomes `stale`.
   - At most `SUGGESTIONS_OPEN_MAX` open suggestions per page. Past that, ops are refused with reason `limit`.
 - **Who sees them:** callers with `artifact.edit`. A suggestion's text is never shown to readers who can't edit.
-- **Where they're made.** `applyOps` in `ops.ts` inserts the suggestions an op turns into. `suggestions.ts` lists, refreshes (stale, expired), accepts through `applyOps` with an `AcceptActor`, rejects and withdraws. Accepting claims the row first (`open` to `accepted`) and puts it back if the op doesn't apply, so two people accepting at once apply it once.
+- **Where they're made.** `applyOps` in `ops.ts` inserts the suggestions an op turns into. `suggestions.ts` lists, refreshes (stale, expired), accepts through `applyOps` with an `AcceptActor`, rejects and withdraws. Accepting claims the row (`open` to `accepted`) and applies the op in one transaction under the page's lock. So two people accepting at once apply it once, a checkpoint never counts a suggestion that isn't in it, and one that doesn't apply stays `open`, or becomes `stale` when its block is gone.
 - **Untrusted.** A suggestion's `markdown` and `note` are text that people and agents wrote:
   - Tools return them with `untrusted: true`.
   - An agent reading another agent's suggestion treats it as data.
@@ -576,7 +580,9 @@ These refine the rules above. The code is in `apps/server/src/realtime/sync.ts`,
 - **Presence** starts in mode `write` until the client's `control mode` arrives. The provider sends it right after `hello`.
 - **Modes and agents.** The opening row and a switch to Write or Pair are written under the page's `content` lock, which an agent's operation holds while it applies. The operation reads presence again under that lock, so none lands after the switch is saved. Writes to one connection's row go in order. An agent sees the new mode once it is saved, so a test waits for `agents` in a page read, never for a fixed time.
 - **Checking authors.** Every inserted text range must carry an `author` mark, with a `t` no more than 10 minutes ahead. The check is on the authorship that results, not on which ops set it. A change to the author of existing text is allowed when it sets a known key, and it may never remove the author. y-prosemirror diffs text by characters, so typing a letter equal to the one after the caret marks the old letter as the typist's and inserts the new one with the old author. Text may carry another author's key only up to the most characters that key has had in the document. So a forged key that gains words is still refused with 4400. A writer can claim existing words as their own; that costs no one their words. A move, a change of block type and an undo re-insert others' words, so "only the connection's own key" would refuse them. Pastes carry no authors: `authorPlugin` strips them, so a paste is the paster's.
-- **Shadow document.** Each client update is applied first to a copy of the document. Only an update that passes all checks reaches the document editors see. A refused one closes with 4400, and the copy is rebuilt.
+- **Shadow document.** Each client update is applied first to a copy of the document. Only an update that passes all checks reaches the document editors see. A refused one closes with 4400, and the copy is rebuilt from the document editors see and every checked update not saved yet, the batches being saved included.
+- **Nothing waits unchecked.** Yjs parks an update that builds on content it hasn't seen, and applies it when that content arrives, after the check. So no document on the server keeps parked content. An `update` that parks is refused with 1011, not 4400: an honest client can send one in the moment between `hello` and its step 2, and its step 2 on the next connection holds the change and what it builds on. A connection's first step 2 is that whole answer, so what parks there was parked on the client too, where no editor showed it. The server keeps the rest of the step 2 and drops that part. The client drops it too, after each step 2 from the server: that was all the server has, and what a client writes itself never parks. A batch is saved only if everything it builds on is saved, so rows always replay in `seq` order. When a save fails, the batches queued behind it on that connection aren't saved either.
+- **Unsaved words keep their place.** Yjs keeps whichever content it sees first for a client's clock. So an update that carries unsaved content under a client id that is another person's is refused with 1011: saved first, it would take the place of theirs. This covers one replica.
 - **Nothing unsaved is shown.** A checked update waits in the shadow until it is persisted. Only then does it reach the document other editors and new connections see, along with any id fix it needs. If the write fails, the shadow forgets it, and the socket closes with 1011. The client still has the change and sends it again on reconnect.
 - **`saved`.** After each persisted batch, the server sends the writer a sync message with sub-type 100, `saved`, carrying `n`: the count of that connection's step 2s and updates now persisted. The client keeps every change (in memory and in its store) until a `saved` covers it. That replaces the earlier "1.5 seconds open" rule.
 - **Seqs.** A replica moves `lastSeq` only by reading `edit_updates` in seq order, never from its own commits. So an agent's commit just before a socket's flush is never skipped.
@@ -618,7 +624,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 | `POST /api/runs/:id/cancel` | The run's person, or `artifact.accept`, `writes` | Answers `Run` |
 | `POST /api/runs/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `Run` |
 | `POST /api/runs/:id/reject` | `artifact.accept`, `writes` | Body `RejectSuggestion`, answers `Run` |
-| `GET /api/artifacts/:id/authors?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | Answers `Attribution` |
+| `GET /api/artifacts/:id/authors?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | Answers `Attribution`. A removed version has none |
 | `GET /api/artifacts/:id/export.md?version=n` or `?draft=1` | `artifact.read`; `draft` needs Edit | `text/markdown` |
 
 Notes on the routes:

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
@@ -47,7 +47,8 @@ export function useCommentShortcut({
   const handlers = useRef({ onStart, onCancel });
   handlers.current = { onStart, onCancel };
 
-  useEffect(() => {
+  // Before paint, so a key pressed the moment a sheet closes still counts.
+  useLayoutEffect(() => {
     if (!enabled && !active) return;
     const onKey = (event: KeyboardEvent) => {
       const action = commentKeyAction(event, { enabled, active, modalOpen: isModalOpen() });

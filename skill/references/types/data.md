@@ -66,8 +66,8 @@ gap where a missing value would otherwise imply continuity.
 
 ## Show what drives the result
 
-Highlight the bar, line or point that supports the claim. Keep comparison
-series subdued but legible and use direct labels, patterns or line styles
+Highlight the bar, line or point that supports the claim (`"claim": true` in the
+starter's snapshot). Keep comparison series subdued but legible and use direct labels, patterns or line styles
 so the distinction survives without colour. Simplify gridlines, preserve
 the reading order and add only annotations that explain a change or boundary.
 
@@ -98,8 +98,8 @@ reference marks.
 
 Artifacts' forbidden patterns override the upstream guidance. Avoid coloured
 bars down card edges, sparkle icons, violet for agents, tinted pill labels,
-frosted glass, gradient washes and middle dots between text. Use sentence case
-and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
+frosted glass, gradient washes, middle dots between text and arrows after link
+text. Use sentence case and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 The viewer's bar sits above the page and nothing of the viewer's lies over it, so

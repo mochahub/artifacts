@@ -27,5 +27,4 @@ The gaps, and what would close them.
 
 ## What to do next
 
-> [!TIP]
-> The recommendation, in one sentence someone could act on.
+**The recommendation, in one sentence someone could act on.**

@@ -26,13 +26,14 @@ import { and, eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { type ArtifactRow, findArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
+import { inTx } from "../db/index.ts";
 import { boardSuggestions, boardVersions, editDocs, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { agentPolicy } from "../editing/policy.ts";
 import { type Actor, authorKey, type DocLock, loadDoc, persistUpdate } from "../editing/store.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 import {
   boardLinks,
   boardModel,
@@ -256,13 +257,15 @@ type Files = Record<string, { hash: string; size: number; type: string }>;
  * new rendered source with the merged canonical board overlaid, and `finish` records it.
  */
 export async function publishOntoBoardLocked(
-  deps: Deps,
+  pool: Deps,
   tx: DocLock["tx"],
   place: { row: ArtifactRow; project: { id: string; slug: string } },
   incoming: { files: Files; pages: PageRecord[]; frames: FrameRecord[]; backendHash: string | null },
   caller: Caller,
   actor: Actor,
 ) {
+  // Read inside this transaction, never on another pool connection while it holds the content lock.
+  const deps = inTx(pool, tx);
   const [row] = await tx.select().from(editDocs).where(eq(editDocs.artifactId, place.row.id)).for("update");
   if (!row || row.kind !== "board" || row.snapshot.length === 0) return null;
   const [page] = incoming.pages;
@@ -275,12 +278,10 @@ export async function publishOntoBoardLocked(
     return null;
   const queued: (() => void)[] = [];
   const lock: DocLock = { tx, row, after: (fn) => queued.push(fn) };
-  // Read inside this transaction, never on another pool connection while it holds the content lock.
-  const inTx = { ...deps, db: tx as unknown as Deps["db"] };
-  const loaded = await findArtifact(inTx, place.row.orgId, place.row.id);
+  const loaded = await findArtifact(deps, place.row.orgId, place.row.id);
   if (!loaded) throw new ApiError("not_found", "No such artifact.");
   // Publishing rendered source is `publish`; placing a new picture is an ordinary board decision.
-  const policy = caller.kind === "person" ? null : await agentPolicy(inTx, caller, loaded);
+  const policy = caller.kind === "person" ? null : await agentPolicy(deps, caller, loaded);
   const placement =
     !policy || policy.edits === "direct"
       ? "direct"
@@ -329,7 +330,7 @@ export async function publishOntoBoardLocked(
  * text and `[[links]]`, and, once `commitVersion` made version `n`, its `board_versions` row.
  */
 async function boardVersionTail(
-  deps: Deps,
+  pool: Deps,
   tx: DocLock["tx"],
   place: { row: ArtifactRow; project: { id: string; slug: string } },
   incoming: { files: Files; pages: PageRecord[] },
@@ -337,6 +338,7 @@ async function boardVersionTail(
   pageKey: string,
   then?: (n: number) => Promise<void>,
 ) {
+  const deps = inTx(pool, tx);
   const model = await boardModel();
   const hashes = sourceAssets(scene);
   const images = await validatedImages(tx, place.row.id, hashes);
@@ -348,12 +350,6 @@ async function boardVersionTail(
   const files: Files = Object.fromEntries(
     Object.entries(incoming.files).filter(([path]) => !path.startsWith("__boards/")),
   );
-  const bytes = new TextEncoder().encode(canonicalJson(snapshot));
-  files[boardPath(pageKey)] = {
-    hash: await putBlob(deps, place.row.orgId, bytes, "application/json"),
-    size: bytes.length,
-    type: "application/json",
-  };
   // The native marker is the server's: a client manifest can't drop or forge it.
   const sent = incoming.files[MANIFEST]
     ? await deps.bucket.get(blobKey(incoming.files[MANIFEST].hash))
@@ -365,12 +361,14 @@ async function boardVersionTail(
       entry.id === pageKey ? { ...entry, native: 1 } : entry,
     ),
   };
-  const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
-  files[MANIFEST] = {
-    hash: await putBlob(deps, place.row.orgId, manifestBytes, "application/json"),
-    size: manifestBytes.length,
-    type: "application/json",
-  };
+  const type = "application/json";
+  const stored = [
+    { path: boardPath(pageKey), body: new TextEncoder().encode(canonicalJson(snapshot)), type },
+    { path: MANIFEST, body: new TextEncoder().encode(JSON.stringify(manifest, null, 2)), type },
+  ];
+  const blobs = await putBlobsIn(deps, tx, place.row.orgId, stored);
+  for (const [index, { path, body }] of stored.entries())
+    files[path] = { hash: blobs[index] as string, size: body.length, type };
   const pages: PageRecord[] = incoming.pages.map((page) =>
     page.key === pageKey ? { ...page, meta: { ...page.meta, board: { schema: 1 as const, hash } } } : page,
   );

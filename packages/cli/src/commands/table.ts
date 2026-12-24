@@ -219,7 +219,7 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "recover",
-    usage: "recover <url>",
+    usage: "recover <url> [--email <owner>]",
     args: ["url"],
     options: { email: { type: "string" } },
     run: async (input, out) => (await import("./account.ts")).recover(input, out),
@@ -296,6 +296,7 @@ const COMMANDS: Command[] = [
   command({
     name: "search",
     usage: "search <words> [--project <slug>] [--repo <remote>] [--here] [--limit <n>] [--cursor <c>]",
+    words: true,
     options: { project: { type: "string" }, ...where, ...paging, ...server },
     run: async (input, out) => (await import("./library.ts")).searchCommand(input, out),
   }),
@@ -321,7 +322,8 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "view",
-    usage: "view <project>/<slug> [--page <key>] [--frame <key>] [--size thumb|1x|2x] [--out <file>]",
+    usage:
+      "view <project>/<slug> [--page <key>] [--frame <key>] [--size thumb|1x|2x] [--version <n>] [--out <file>]",
     args: ["target"],
     options: {
       page: { type: "string" },
@@ -416,7 +418,8 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "dev",
-    usage: "dev [--port 4321]",
+    usage: "dev [<slug>] [--port 4321]",
+    args: ["slug"],
     options: { port: { type: "string" } },
     run: async (input, out) => (await import("./dev.ts")).devCommand(input, out),
   }),
@@ -476,7 +479,7 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "visibility",
-    usage: "visibility org|me",
+    usage: "visibility org|me [<project>/<slug>]",
     args: ["value", "target"],
     options: server,
     run: async (input, out) => (await import("./people.ts")).visibilityCommand(input, out),
@@ -531,11 +534,11 @@ const COMMANDS: Command[] = [
   command({
     name: "share",
     usage:
-      "share --link [--comment] [--expires 1d|7d|30d] | --invite <email> [--comment|--edit|--publish] | --team <slug> [--comment|--edit]",
+      "share [<project>/<slug>] --link [--comment] [--expires 1d|7d|30d] | --invite <email> [--comment|--edit|--publish] | --team <slug> [--comment|--edit]",
     help: [
-      "artifacts share --link [--comment] [--expires 1d|7d|30d]",
-      "artifacts share --invite <email> [--comment|--edit|--publish]",
-      "artifacts share --team <slug> [--comment|--edit]",
+      "artifacts share [<project>/<slug>] --link [--comment] [--expires 1d|7d|30d]",
+      "artifacts share [<project>/<slug>] --invite <email> [--comment|--edit|--publish]",
+      "artifacts share [<project>/<slug>] --team <slug> [--comment|--edit]",
     ],
     args: ["target"],
     options: {
@@ -569,8 +572,22 @@ export const commandNamed = (name: string) => COMMANDS.find((entry) => entry.nam
 
 const forms = (entry: Command) => (typeof entry.usage === "string" ? [entry.usage] : entry.usage);
 
-/** `Usage: artifacts <form>`, from the table. */
-export const usageLine = (entry: Command, form = 0) => `Usage: artifacts ${forms(entry)[form]}`;
+export const commandNames = COMMANDS.map((entry) => entry.name);
+
+/** `Usage: artifacts <form>`, from the table: the form at an index, those of a subcommand, or them all. */
+export function usageLines(entry: Command, which?: number | string) {
+  const all = forms(entry);
+  const some =
+    typeof which === "number"
+      ? all.slice(which, which + 1)
+      : all.filter((form) => form.split(" ")[1] === which);
+  return (some.length > 0 ? some : all)
+    .map((form, i) => `${i === 0 ? "Usage:" : "      "} artifacts ${form}`)
+    .join("\n");
+}
+
+export const commandHelp = (entry: Command) =>
+  `${usageLines(entry)}\nIt also takes --json${entry.options.server?.type === "string" ? " and --server <url|name>" : ""}.`;
 
 export const helpText = (version: string) =>
   [
@@ -580,6 +597,6 @@ export const helpText = (version: string) =>
       entry.help === null ? [] : (entry.help ?? [`artifacts ${forms(entry)[0]}`]).map((line) => `  ${line}`),
     ),
     "",
-    "Every command takes --json. Commands that talk to a server take --server <url|name>",
+    "artifacts <command> --help shows one command. Every command takes --json. Commands that talk to a server take --server <url|name>",
     '(on upgrade, --server means "the server too", and it can\'t name one).',
   ].join("\n");

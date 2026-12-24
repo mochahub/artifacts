@@ -1181,7 +1181,7 @@ export function BoardEditor({
   const suggestion = suggestions.value[current.value] ?? null;
   const preview = suggestion ? previews.value.get(suggestion.id) : null;
   const line = state.audience
-    ? `${state.audience.label} · ${AGENT}'s drawings ${state.agents?.edits === "direct" ? "apply directly" : "arrive as suggestions"}`
+    ? `${state.audience.label}, ${AGENT}'s drawings ${state.agents?.edits === "direct" ? "apply directly" : "arrive as suggestions"}`
     : null;
 
   return (
@@ -1888,18 +1888,18 @@ function RunReview({
           <Pencil />
         </span>
         <span>
-          <b class="agent-word">{agentShort(run.agent ?? AGENT)}</b> finished · {plural(count, "object")}{" "}
+          <b class="agent-word">{agentShort(run.agent ?? AGENT)}</b> finished, {plural(count, "object")}{" "}
           changed
-          {run.goal ? ` · ${run.goal}` : ""}
         </span>
       </div>
+      {run.goal && <p class="bed-card-note">{run.goal}</p>}
       <div class="acts">
         <button type="button" class="btn soft" disabled={busy.value} onClick={() => finish("revert")}>
           Revert all
         </button>
         <button type="button" class="btn mark" disabled={busy.value} onClick={() => finish("keep")}>
           <Check />
-          Keep{run.version ? ` · v${run.version}` : ""}
+          Keep{run.version ? ` v${run.version}` : ""}
         </button>
       </div>
     </section>

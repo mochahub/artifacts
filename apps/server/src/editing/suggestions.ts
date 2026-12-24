@@ -12,6 +12,7 @@ import { sanitizeArticle } from "@artifacts/schema/sanitize";
 import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
+import { inTx } from "../db/index.ts";
 import { activity, editAuthors, people, suggestions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
@@ -19,7 +20,7 @@ import { identityImageUrl } from "../layout.ts";
 import { visibleTo } from "../library/visible.ts";
 import { contentHash, yToDoc } from "./model.ts";
 import { applyOps } from "./ops.ts";
-import { type Actor, type DocLock, loadDoc } from "./store.ts";
+import { type Actor, type DocLock, loadDoc, withDocLock } from "./store.ts";
 
 export type SuggestionRow = typeof suggestions.$inferSelect;
 type PmNode = { type: string; attrs?: Record<string, unknown>; content?: PmNode[] };
@@ -252,10 +253,12 @@ const authorActor = (row: SuggestionRow): Actor => ({
   tokenId: row.tokenId,
 });
 
+type Accepted = { status: SuggestionStatus; seq: number };
+
 /**
- * Applies one open suggestion to the draft as a server transaction carrying its author's key (13,
- * "Accepting"). It's claimed first, so two people accepting at once apply it once. A replace or delete
- * whose base moved is `conflict`/`stale` unless `force`; a target that's gone makes it stale.
+ * A person accepts one suggestion: claiming it and applying its op are one transaction under the page's
+ * lock, so a version never counts a suggestion that isn't in it. Whatever stops it leaves it open, except
+ * a block that is gone: that one is stale for good.
  */
 export async function applySuggestion(
   deps: Deps,
@@ -263,57 +266,61 @@ export async function applySuggestion(
   artifact: LoadedArtifact,
   row: SuggestionRow,
   force: boolean,
-): Promise<{ status: SuggestionStatus; seq: number }> {
+): Promise<Accepted> {
+  const { message, ...result } = await withDocLock(deps, artifact.id, (lock) =>
+    applySuggestionLocked(deps, caller, artifact, row, force, lock),
+  );
+  // After the commit, so it stays stale.
+  if (result.status === "stale") throw new ApiError("conflict", message ?? CHANGED, { reason: "stale" });
+  return result;
+}
+
+const CHANGED = "The block changed since this was suggested.";
+
+/** The same inside a lock someone holds, such as a run's. Throws to have its own work rolled back. */
+export async function applySuggestionLocked(
+  pool: Deps,
+  caller: Extract<Caller, { kind: "person" }>,
+  artifact: LoadedArtifact,
+  row: SuggestionRow,
+  force: boolean,
+  lock: DocLock,
+): Promise<Accepted & { message?: string | null }> {
+  const deps = inTx(pool, lock.tx);
   const now = deps.clock.now();
-  const [claimed] = await deps.db
+  const [claimed] = await lock.tx
     .update(suggestions)
     .set({ status: "accepted", decidedAt: now, decidedBy: caller.person.id })
     .where(and(eq(suggestions.id, row.id), eq(suggestions.status, "open"), gt(suggestions.expiresAt, now)))
     .returning();
   if (!claimed) throw new ApiError("conflict", "That suggestion isn't open any more.", { reason: "stale" });
-  const release = (status: SuggestionStatus) =>
-    deps.db
-      .update(suggestions)
-      .set({
-        status,
-        decidedAt: status === "open" ? null : now,
-        decidedBy: status === "open" ? null : caller.person.id,
-      })
-      .where(eq(suggestions.id, row.id));
-  let result: Awaited<ReturnType<typeof applyOps>>;
-  try {
-    result = await applyOps(
-      deps,
-      caller,
-      artifact,
-      { ops: [opOf(row)], ...(row.runId ? { run: row.runId } : {}) },
-      {
-        personId: caller.person.id,
-        authorKey: row.authorKey,
-        actor: authorActor(row),
-        force,
-        // An insert keeps the id it promised, so a run's later ops that name it still find it.
-        newBlockId: row.newBlockId,
-      },
-    );
-  } catch (error) {
-    await release("open");
-    throw error;
-  }
+  const result = await applyOps(
+    deps,
+    caller,
+    artifact,
+    { ops: [opOf(row)], ...(row.runId ? { run: row.runId } : {}) },
+    {
+      personId: caller.person.id,
+      authorKey: row.authorKey,
+      actor: authorActor(row),
+      force,
+      // An insert keeps the id it promised, so a run's later ops that name it still find it.
+      newBlockId: row.newBlockId,
+    },
+    lock,
+  );
   const outcome = result.results[0];
-  if (outcome?.outcome !== "applied") {
-    const gone = outcome?.reason === "missing";
-    await release(gone ? "stale" : "open");
-    if (outcome?.reason === "stale" || gone) {
-      throw new ApiError("conflict", outcome?.message ?? "The block changed since this was suggested.", {
-        reason: "stale",
-      });
-    }
-    throw new ApiError("conflict", outcome?.message ?? "That suggestion can't be applied.", {
-      reason: outcome?.reason ?? "stale",
-    });
+  if (outcome?.outcome === "applied") return { status: "accepted", seq: result.seq };
+  if (outcome?.reason === "missing") {
+    await lock.tx.update(suggestions).set({ status: "stale" }).where(eq(suggestions.id, row.id));
+    return { status: "stale", seq: result.seq, message: outcome.message };
   }
-  return { status: "accepted", seq: result.seq };
+  const stale = !outcome?.reason || outcome.reason === "stale";
+  throw new ApiError(
+    "conflict",
+    outcome?.message ?? (stale ? CHANGED : "That suggestion can't be applied."),
+    { reason: outcome?.reason ?? "stale" },
+  );
 }
 
 /** Rejecting, or the author withdrawing: no change to the draft. */

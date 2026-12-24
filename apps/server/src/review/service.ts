@@ -38,6 +38,7 @@ import { blobKey, cropKey, identityImageUrl } from "../layout.ts";
 import { audienceOf } from "../library/audience.ts";
 import { notifyReply } from "../push/notify.ts";
 import { cropAround } from "./crop.ts";
+import { reanchorToLatest } from "./reanchor.ts";
 
 const COMMENTS_PER_MINUTE = 30;
 
@@ -223,8 +224,8 @@ export function createReview(deps: Deps) {
     return { rows, views: await threadViews(rows) };
   }
 
-  async function liveVersion(artifactId: string, n: number) {
-    const [version] = await db
+  async function liveVersion(artifactId: string, n: number, from: Pick<Tx, "select"> = db) {
+    const [version] = await from
       .select({ id: versions.id, n: versions.n })
       .from(versions)
       .where(and(eq(versions.artifactId, artifactId), eq(versions.n, n), isNull(versions.deletedAt)))
@@ -298,14 +299,18 @@ export function createReview(deps: Deps) {
     const threadId = Bun.randomUUIDv7();
     const now = clock.now();
     const { row, agent } = await db.transaction(async (tx) => {
+      // No version comes or goes from here on, so this thread is checked against the latest exactly once:
+      // here, or by the publish that comes after it.
+      await lockArtifact(tx, artifactId, "content");
       await lockArtifact(tx, artifactId, "threads");
+      await liveVersion(artifactId, body.version, tx);
       const author = await authorOf(tx, caller, artifactId, body);
       const [counted] = await tx
         .update(artifacts)
         .set({ threadCounter: sql`${artifacts.threadCounter} + 1` })
         .where(eq(artifacts.id, artifactId))
-        .returning({ next: artifacts.threadCounter });
-      const [thread] = await tx
+        .returning({ next: artifacts.threadCounter, latest: artifacts.latestVersion });
+      let [thread] = await tx
         .insert(threads)
         .values({
           id: threadId,
@@ -330,6 +335,10 @@ export function createReview(deps: Deps) {
         version: body.version,
         createdAt: now,
       });
+      if (counted && body.version < counted.latest) {
+        await reanchorToLatest(tx, artifactId, counted.latest, threadId);
+        [thread] = await tx.select().from(threads).where(eq(threads.id, threadId));
+      }
       if (!thread) throw new Error("Thread insert returned no row.");
       await enqueueComment(tx, caller, thread, resource, now);
       return { row: thread as ThreadRow, agent: author.agent };
@@ -374,14 +383,21 @@ export function createReview(deps: Deps) {
     if (body.marksFixed && !mayFix)
       throw new ApiError("forbidden", "Only an agent or the publisher marks a thread fixed.");
 
-    // Leaving "resolved" is for people, with Reopen (03).
-    if (body.marksFixed && thread.status === "resolved") {
-      throw new ApiError("conflict", "That thread is resolved. A person has to reopen it.");
-    }
     const latest = resource.row.latestVersion;
     const { comment, reopens, author } = await db.transaction(async (tx) => {
       if (caller.kind === "person" || caller.kind === "guest")
         await lockArtifact(tx, thread.artifactId, "threads");
+      // As it is now: someone may have resolved or fixed it since the request read it.
+      const [current] = await tx
+        .select({ status: threads.status })
+        .from(threads)
+        .where(eq(threads.id, thread.id))
+        .for("update");
+      if (!current) throw new ApiError("not_found", "Not found.");
+      // Leaving "resolved" is for people, with Reopen (03).
+      if (body.marksFixed && current.status === "resolved") {
+        throw new ApiError("conflict", "That thread is resolved. A person has to reopen it.");
+      }
       const author = await authorOf(tx, caller, thread.artifactId, body);
       const [fixer] = await tx
         .select()
@@ -395,7 +411,7 @@ export function createReview(deps: Deps) {
         fixer.authorGuestId === author.authorGuestId &&
         fixer.agent === author.agent;
 
-      const reopens = thread.status === "fixed" && !body.marksFixed && !byFixer;
+      const reopens = current.status === "fixed" && !body.marksFixed && !byFixer;
       const now = clock.now();
       const [comment] = (await tx
         .insert(comments)

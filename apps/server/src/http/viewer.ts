@@ -2,6 +2,7 @@ import { join, resolve, sep } from "node:path";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Deps } from "../deps.ts";
 import type { Env } from "../env.ts";
+import { compressedAssets } from "./compress.ts";
 import { ApiError } from "./errors.ts";
 import { unfurl } from "./unfurl.ts";
 
@@ -54,8 +55,7 @@ export function requireViewerHost(env: Env, homeDomain: () => Promise<string | n
 /** Serves the built viewer: hashed assets forever, and index.html for every client-side route. */
 export function serveViewer(dir: string | null, deps: Deps) {
   const root = dir && resolve(dir);
-  const file = (path: string, cacheControl: string) =>
-    new Response(Bun.file(path), { headers: { "Cache-Control": cacheControl } });
+  const assets = compressedAssets();
 
   return async (c: Context) => {
     if (!root) throw new ApiError("not_found", "The viewer isn't built.");
@@ -70,7 +70,9 @@ export function serveViewer(dir: string | null, deps: Deps) {
     const target = resolve(root, `.${path}`);
     const immutable = path.startsWith("/assets/");
     if (target.startsWith(root + sep) && (await Bun.file(target).exists())) {
-      return file(target, immutable ? "public, max-age=31536000, immutable" : "no-cache");
+      const { body, headers } = immutable ? await assets(c, target) : { body: Bun.file(target), headers: {} };
+      const cacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
+      return new Response(body, { headers: { ...headers, "Cache-Control": cacheControl } });
     }
     if (immutable) throw new ApiError("not_found", "Not found.");
     const html = await Bun.file(join(root, "index.html")).text();

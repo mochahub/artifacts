@@ -47,10 +47,11 @@ the choices using the actual content, materials and vocabulary of this product.
 Use a distinctive display and reading pair, or one family with enough range
 to do both jobs. A broad display serif with a compact sans can work for an
 editorial tool. A single variable family can carry a utilitarian product
-through changes in weight and width. Use available fonts and check fallback
-metrics with long labels and real content.
+through changes in weight and width. Ship each font file in the bundle with
+`@font-face`, because nothing loads from Google Fonts or any other host, and check
+fallback metrics with long labels and real content.
 
-Avoid Inter, Roboto, Arial and system-only stacks for the product screens.
+Avoid Inter, Roboto, Arial and the plain system font for the product screens.
 The review surface outside the devices still uses the kit typography above.
 Set an explicit scale for display, headings, body and labels. Use weight, width
 and spacing to make those roles clear. Keep continuous text under about
@@ -62,7 +63,7 @@ sentence case and spare labels. Number things when they form an actual sequence.
 Choose one coherent theme and carry it through all states. Give one colour
 most of the area, use quieter tones for depth, and reserve a sharp accent for
 an action or focal element. Use the names and colours below as starting
-points. The fonts are adaptations for web use, listed as display then body.
+points. Fonts are listed as display then body.
 
 | Theme             | Dominant surface | Ink       | Support and accent   | Type                             |
 | ----------------- | ---------------- | --------- | -------------------- | -------------------------------- |
@@ -119,8 +120,8 @@ effects that compete with the work.
 
 Artifacts' forbidden patterns override the upstream guidance. Avoid coloured
 bars down card edges, sparkle icons, violet for agents, tinted pill labels,
-frosted glass, gradient washes and middle dots between text. Use sentence case
-and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
+frosted glass, gradient washes, middle dots between text and arrows after link
+text. Use sentence case and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 The viewer's bar sits above the page and nothing of the viewer's lies over it, so

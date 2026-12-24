@@ -2,17 +2,17 @@ import "./board.css";
 import type { Artifact, Author, Thread } from "@artifacts/schema";
 import type { BoardSnapshot, BoardState, BoardVersionView } from "@artifacts/schema/boards";
 import { useSignal } from "@preact/signals";
-import { Eye, List, Maximize, Pencil } from "lucide-preact";
+import { Eye, List, Maximize, Pencil, PencilLine } from "lucide-preact";
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
 import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
-import { MoreButton, type PageMenu } from "../components/more-button.tsx";
+import { BarAction, MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { useEvents } from "../events.ts";
-import { renderUrl } from "../paths.ts";
-import type { Remote } from "../poll.ts";
+import { boardUrl, renderUrl } from "../paths.ts";
+import { isAhead, type Remote, recall } from "../poll.ts";
 import { pinned } from "../review/pinned.ts";
 import type { Draft } from "../review/sheets.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
@@ -85,19 +85,21 @@ export function useBoardEdit(
   const Editor = editor.value;
   return {
     key: (
-      <button
-        type="button"
-        class="btn mark edit-key"
-        onClick={() =>
-          import("./editor.tsx").then((module) => {
-            editor.value = module.BoardEditor;
-            open.value = true;
-          })
-        }
-      >
-        <Pencil />
-        Edit
-      </button>
+      <BarAction>
+        <button
+          type="button"
+          class="btn mark"
+          onClick={() =>
+            import("./editor.tsx").then((module) => {
+              editor.value = module.BoardEditor;
+              open.value = true;
+            })
+          }
+        >
+          <Pencil />
+          Edit
+        </button>
+      </BarAction>
     ),
     editor:
       open.value && Editor ? (
@@ -146,7 +148,8 @@ export function BoardReader({
   const overlay = useRef<HTMLDivElement>(null);
   const engine = useRef<CanvasEngine | null>(null);
   const layer = useRef<BoardLayer | null>(null);
-  const view = useSignal<BoardVersionView | null>(null);
+  // Fetched ahead when the page was opened from another, so it is drawn at once (routes/prepare.ts).
+  const view = useSignal(recall<BoardVersionView>(boardUrl(artifact.id, version)) ?? null);
   const state = useSignal<BoardState | null>(null);
   const outline = useSignal(false);
   const selected = useSignal<string | null>(null);
@@ -160,7 +163,13 @@ export function BoardReader({
 
   useEffect(() => {
     let live = true;
-    api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).then(
+    const url = boardUrl(artifact.id, version);
+    const known = isAhead(url) ? recall<BoardVersionView>(url) : null;
+    if (known) {
+      view.value = known;
+      return;
+    }
+    api<BoardVersionView>(url).then(
       (value) => {
         if (live) view.value = value;
       },
@@ -348,9 +357,7 @@ export function BoardReader({
       async () => {
         if (!live) return;
         threads.refresh();
-        const value = await api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).catch(
-          () => null,
-        );
+        const value = await api<BoardVersionView>(boardUrl(artifact.id, version)).catch(() => null);
         if (live && value) view.value = value;
       },
       () => {},
@@ -395,7 +402,7 @@ export function BoardReader({
           editing.value = false;
           onLatest?.();
           refreshState();
-          api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).then(
+          api<BoardVersionView>(boardUrl(artifact.id, version)).then(
             (value) => {
               view.value = value;
             },
@@ -465,16 +472,17 @@ export function BoardReader({
         </div>
       )}
       {!draft.value && !commenting.value && (canEdit || canAsk) && (
-        <div class="page-actions">
+        <BarAction>
           {canEdit ? (
-            <button type="button" class="btn mark edit-key" onClick={startEdit} disabled={opening.value}>
+            <button type="button" class="btn mark" onClick={startEdit} disabled={opening.value}>
               <Pencil />
               {opening.value ? "Opening" : "Edit"}
             </button>
           ) : canAsk ? (
             <button
               type="button"
-              class="btn soft edit-key"
+              class="btn soft"
+              aria-label="Ask to edit"
               onClick={() => {
                 draft.value = {
                   pageKey: page.key,
@@ -484,10 +492,11 @@ export function BoardReader({
                 };
               }}
             >
-              Ask to edit
+              <PencilLine />
+              <span class="bar-word">Ask to edit</span>
             </button>
           ) : null}
-        </div>
+        </BarAction>
       )}
       {commenting.value && (
         <div class="pick-hint">

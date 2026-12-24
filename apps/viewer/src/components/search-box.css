@@ -24,7 +24,7 @@
   color: var(--tx2);
   font: inherit;
   font-size: 14px;
-  text-align: start;
+  text-align: center;
   cursor: pointer;
 }
 .search-filter button[aria-expanded] {
@@ -63,8 +63,6 @@
 }
 .sheet:has(> .search-options) {
   background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   border-radius: 12px;
 }
 .search-options .li {

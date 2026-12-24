@@ -197,7 +197,7 @@ export function DeliveryRows({ artifact, menu }: { artifact: Artifact; menu?: bo
             <div class="tt">{plural(pending.count, "new comment")}</div>
             <div class="ss">
               {deliveryTime}
-              {" · "}
+              {". "}
               <a {...item} href={`/settings/profile?next=${encodeURIComponent(artifactHref(artifact))}`}>
                 Change when
               </a>

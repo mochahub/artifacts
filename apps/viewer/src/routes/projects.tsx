@@ -87,7 +87,7 @@ function List() {
               ))}
             </div>
           ) : (
-            <p class="fn center">No spaces found.</p>
+            <p class="fn center">{q.value || type || team ? "No spaces match." : "No spaces yet."}</p>
           )
         }
       </Loaded>

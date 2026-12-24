@@ -36,7 +36,7 @@ describe("sharing", () => {
     });
     return (await response.json()) as { url: string; link: { id: string } };
   };
-  const secretOf = (url: string) => url.split("/s/")[1] as string;
+  const secretOf = (url: string | null) => url?.split("/s/")[1] as string;
   const guestOn = async (url: string, name = "Riley", cookie?: string) => {
     const response = await t.api(`/api/s/${secretOf(url)}/guest`, { method: "POST", json: { name }, cookie });
     expect(response.status).toBe(200);
@@ -276,6 +276,42 @@ describe("sharing", () => {
     expect((await t.api(`/api/s/${secretOf(replacement.url)}`)).status).toBe(410);
   });
 
+  test("a link stored under an earlier secret still opens, and a reset makes one that can be shown", async () => {
+    const { id: item } = await published(t, token, { slug: "rotated" });
+    const route = `/api/artifacts/${item}/link`;
+    const put = (permission: "view" | "comment") =>
+      t.api(route, { method: "PUT", bearer: token, json: { permission } });
+    const { link: made } = await json<ShareLinkState>(await put("view"));
+    const secret = secretOf(made?.url ?? null);
+    // What a changed SESSION_SECRET leaves behind: an envelope no key in use opens.
+    const stored = and(eq(shareLinks.artifactId, item), eq(shareLinks.primary, true));
+    const [row] = await t.server.db.select().from(shareLinks).where(stored);
+    const envelope = JSON.parse(row?.tokenEnc as string);
+    await t.server.db
+      .update(shareLinks)
+      .set({ tokenEnc: JSON.stringify({ ...envelope, wrapTag: Buffer.alloc(16, 1).toString("base64") }) })
+      .where(stored);
+
+    const got = await t.api(route, { bearer: token });
+    expect(got.status).toBe(200);
+    expect((await json<ShareLinkState>(got)).link).toEqual({
+      url: null,
+      permission: "view",
+      expiresAt: null,
+    });
+    const changed = await put("comment");
+    expect(changed.status).toBe(200);
+    expect((await json<ShareLinkState>(changed)).link).toMatchObject({ url: null, permission: "comment" });
+    expect((await t.api(`/api/s/${secret}`)).status).toBe(200);
+
+    const reset = await json<ShareLinkState>(
+      await t.api(`${route}/reset`, { method: "POST", bearer: token }),
+    );
+    expect(reset.link?.permission).toBe("comment");
+    expect((await t.api(`/api/s/${secret}`)).status).toBe(410);
+    expect((await t.api(`/api/s/${secretOf(reset.link?.url ?? null)}`)).status).toBe(200);
+  });
+
   test("a restricted space hides primary URLs from a publisher without space management", async () => {
     const member = await makeAccount(t, orgId, "member");
     const project = "restricted-primary-links";
@@ -414,7 +450,11 @@ describe("sharing", () => {
       sharedBy: "Zahin",
       artifact: { title: "Roadmap" },
     });
-    expect((await t.api(`/api/s/${secretOf(url)}/cover`, { redirect: "manual" })).status).toBe(302);
+    const cover = await t.api(`/api/s/${secretOf(url)}/cover`, { redirect: "manual" });
+    expect(cover.status).toBe(302);
+    expect(
+      new URL(cover.headers.get("location") ?? "").searchParams.get("response-content-disposition"),
+    ).toBe("attachment");
     const cookie = await guestOn(url);
     expect(cookie).toContain("art_guest=");
     expect(

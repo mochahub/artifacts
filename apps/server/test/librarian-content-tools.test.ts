@@ -37,6 +37,7 @@ const orgId = crypto.randomUUID(),
   personId = crypto.randomUUID(),
   wikiId = crypto.randomUUID(),
   tokenId = crypto.randomUUID();
+const etagOf = (key: string) => Bun.hash(objects.get(key) ?? "").toString(16);
 const ring = { active: "v1", keys: new Map([["v1", randomBytes(32)]]) };
 let database: Awaited<ReturnType<typeof createDatabase>>, connection: ReturnType<typeof connect>, deps: Deps;
 const clock = testClock(new Date("2026-01-31T23:59:00Z"));
@@ -57,9 +58,11 @@ beforeAll(async () => {
     bucket: {
       put: async (key: string, bytes: Uint8Array) => {
         objects.set(key, typeof bytes === "string" ? Buffer.from(bytes) : bytes);
+        return { etag: etagOf(key) };
       },
-      get: async (key: string) => (objects.has(key) ? { body: objects.get(key) } : null),
-      head: async (key: string) => (objects.has(key) ? { size: objects.get(key)?.length } : null),
+      get: async (key: string) => (objects.has(key) ? { body: objects.get(key), etag: etagOf(key) } : null),
+      head: async (key: string) =>
+        objects.has(key) ? { size: objects.get(key)?.length, etag: etagOf(key) } : null,
       getRange: async (key: string, from: number, to: number) =>
         objects.get(key)?.slice(from, to + 1) ?? null,
       presignPut: async () => ({ url: "https://fixture.test/upload", headers: {} }),

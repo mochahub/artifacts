@@ -1,7 +1,7 @@
 /* Review */
 .compose {
   position: fixed;
-  left: 10px;
+  left: calc(var(--page-left, 0px) + 10px);
   right: 10px;
   bottom: var(--keyboard, 10px);
   max-width: 520px;
@@ -65,7 +65,7 @@
 }
 .msg .name span {
   font-weight: 400;
-  color: var(--tx3);
+  color: var(--tx2);
   margin-left: 6px;
   font-size: 14px;
 }

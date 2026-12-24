@@ -20,7 +20,6 @@
 .delivery-picker .sheet {
   z-index: 52;
   background: var(--card);
-  backdrop-filter: none;
 }
 
 .delivery-options .tt,

@@ -22,7 +22,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 
 - **Session cookie** `art_session`: 32 random bytes, base64url. `HttpOnly; Secure; SameSite=Lax; Path=/` (`Secure` is left off only on a plain-http viewer origin, where browsers would drop the cookie: local Compose, dev and e2e), host-only on the viewer domain that set it, `Max-Age` 30 days, refreshed when `last_seen_at` is more than a day old.
 - **Guest cookie** `art_guest`: same format and flags, `Max-Age` 90 days.
-- **Tokens** (`art_` + base32 of 32 bytes), **invite**, **reset** and **share link** secrets (32 bytes base64url), and **device codes**: stored as SHA-256 hex. Compared by hash lookup, which avoids timing leaks.
+- **Tokens** (`art_` + base32 of 32 bytes), **invite**, **reset** and **share link** secrets (32 bytes base64url), and **device codes**: stored as SHA-256 hex. Compared by hash lookup, which avoids timing leaks. An artifact's main share link is also stored encrypted, with key = HKDF(`SESSION_SECRET`, info `"share-link"`), so it can be shown again (16).
 - **`SETUP_TOKEN`**: compared with `crypto.timingSafeEqual` on equal-length buffers.
 - **Content tokens** (path capability, SPEC §7.3):
   - **Format:** `base64url(payload).base64url(HMAC-SHA256(key, payload))`, with key = HKDF(`SESSION_SECRET`, info `"content"`).
@@ -32,7 +32,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
   - **Scope:** only valid on `/t/<token>/v<v>/` for that artifact.
 - **`OPS_SECRET`**: a template-generated random string on the app only, for `/internal/jobs/*`.
 - **Backend sandboxes** hold no secrets: they run in child processes with no secrets in their environment (just `BUN_BE_BUN=1`), and their `env.DATA` calls are scoped by the app to the request in flight ([08](08-micro-apps.md#backends-the-sandbox-appsserversrcsandbox)).
-- **Rotating `SESSION_SECRET`** signs everyone out and invalidates open content tokens, and nothing else. Caller pseudonyms use `org.pseudonym_key` (02).
+- **Rotating `SESSION_SECRET`** invalidates open content tokens and publishes under way, and nobody can be shown a main share link made before it. Those links keep working until each is reset. Sessions and tokens are stored as plain hashes, so nobody is signed out. Caller pseudonyms use `org.pseudonym_key` (02).
 
 ## Passwords
 
@@ -42,7 +42,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
   - 5 failures per account per 15 minutes, then 1 attempt per minute, doubling to a 1-hour cap
   - 30 attempts per IP per 15 minutes
 - Changing or resetting a password ends every other session of that person, and every reset link of theirs that is still unused.
-- A **reset** (through a reset link, which is also how `POST /api/recover` ends) goes further, because it is the way back from a suspected takeover. It ends every session, revokes every CLI token of that person (`revoked_at`, as `DELETE /api/tokens/:id` does) and deletes every passkey and linked Google account of theirs, so nothing an attacker holds survives. The person signs in again with the new password and registers passkeys and CLI logins afresh. Organization tokens aren't personal and are untouched. A routine password change by a signed-in person leaves their CLI tokens and passkeys as they are.
+- A **reset** (through a reset link, which is also how `POST /api/recover` ends) goes further, because it is the way back from a suspected takeover. It ends every session, revokes every CLI token of that person (`revoked_at`, as `DELETE /api/tokens/:id` does) and deletes every passkey and linked Google account of theirs. It also revokes the unused invites and reset links issued as that person, and denies a device code they approved that no CLI has collected yet. So nothing an attacker holds survives, apart from an account someone already made with an invite: check the People page. The person signs in again with the new password and registers passkeys and CLI logins afresh. Organization tokens aren't personal and are untouched. A routine password change by a signed-in person leaves their CLI tokens and passkeys as they are.
 
 ## Removing a person
 
@@ -56,6 +56,8 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 - the **share links they created** (`share_links.created_by` = them), as `revoked_at`, the same as revoking the link from the Share sheet. A guest's access is read from the link on every request, so guests who came in by those links lose access at once; nothing else is needed.
 
 Links and tokens made by other people are untouched.
+
+**Losing admin** (`PATCH /api/people/:id`, from admin or owner to member or reviewer) ends what only an admin may issue: their unused invites and reset links, and the organization tokens they created. Any of them would hand the same power back. The viewer says so before the change is made. Their share links stay, because a member may make those.
 
 ## Passkeys (WebAuthn)
 
@@ -145,7 +147,7 @@ Our server is its own OAuth 2.1 authorization server, on the sign-in above. No o
 - **PKCE** is S256 only. A failed exchange burns the code.
 - **Origin:** `POST /api/mcp` refuses a foreign `Origin` even with a valid token, which the CSRF rule below exempts. It's what stops DNS rebinding from a browser.
 - **Rotation:** each refresh issues a new refresh token. One used twice, or a code used twice, revokes the grant, and so everything from it.
-- **Client ID Metadata Documents:** a URL `client_id` is fetched only over https, on the default port, to public addresses, with no redirects, 5 seconds and 64 KB at most, and is kept an hour. A document must name its own URL. A hostname could resolve differently between the check and the fetch, because Bun can't pin an address; the document is never shown to the caller, and only its name and redirects are used.
+- **Client ID Metadata Documents:** a URL `client_id` is fetched only over https, on the default port, to public addresses (an IPv4 address carried inside an IPv6 one is checked as well), with no redirects, 5 seconds and 64 KB at most, and is kept an hour. A document must name its own URL. A hostname could resolve differently between the check and the fetch, because Bun can't pin an address; the document is never shown to the caller, and only its name and redirects are used.
 - **Revocation:** Settings, Sign-in lists each grant as a connector. Removing a person or resetting their password ends theirs.
 
 CLI tokens work as a static bearer at the same endpoint, for clients with no OAuth (Codex's `bearer_token_env_var`, Claude Code's `--header`).
@@ -208,9 +210,9 @@ Reviewers and outside people stop at `comment`, however a grant was made, includ
 
 Project "Can publish" doesn't allow new versions of other people's artifacts: a new version can carry a backend, and a backend can read every person's `me` data. On one artifact it counts as a comment. Project grants never reach `me` artifacts. Purging stays with the publisher and admins, and so does `data.export`.
 
-**Tokens stay narrower than their person.** Project `manage` works in a browser session only. A CLI token gets `comment` from it, still manages only what its person published, and can't publish to anyone else's artifact.
+**Tokens stay narrower than their person.** Project `manage` works in a browser session only. A CLI token gets `comment` from it, still manages only what its person published, and can't publish to anyone else's artifact. One exception: a token with `publish` may turn a project its person manages into a wiki (12), so an agent can set one up where the work already is. That can't be undone, and "Can publish" on the project then also means editing its pages.
 
-**Open and restricted projects.** A project is open to the organization unless `projects.restricted` is set. A restricted project is visible only to admins, its grant holders, publishers of artifacts in it, and people added to one of its artifacts; those last two see only those artifacts. Links and outside invites (`artifact.share_outside`) need project `manage` there, in a browser, or a link would undo the restriction.
+**Open and restricted projects.** A project is open to the organization unless `projects.restricted` is set. A restricted project is visible only to admins, its grant holders, publishers of artifacts in it, and people added to one of its artifacts; those last two see only those artifacts. Links and outside invites (`artifact.share_outside`) need project `manage` there, in a browser, or a link would undo the restriction. So does moving an artifact to another project, open or restricted: it leaves the restriction behind.
 
 **Organization tokens.** `project_ids = null` means every open project, so restricting a project takes it away from broad tokens, and that failure is visible. A restricted project must be named on the token. A token always reaches a project it created itself (`projects.created_by_token`), or CI would fail on its second run when `defaultProjectAccess` is `restricted`. Admins manage those projects, since no person created them.
 
@@ -241,7 +243,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 | `project.access.read` | `manage` on the project, admins, owner; a cliToken with `read` as its person, which gets the grants without addresses or who's in each team |
 | `project.access.write`, `project.update` | `manage` on the project, admins, owner, as people. Never a token. |
 | `artifact.manage`, `artifact.share` | The publisher, admins, owner, and members with `manage` on the project as people; cliToken with `manage` as the publisher. `share` also requires `org.settings.linkSharing` for links. Only these callers can add someone with `publish`, and only organization members can receive it. |
-| `artifact.share_outside` | Links, outside invites, adding an outside person, and sharing with a team that has one in it. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
+| `artifact.share_outside` | Links, outside invites, adding an outside person, sharing with a team that has one in it, and moving an artifact out of a restricted project. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
 | `artifact.archive`, `artifact.delete` | Same as `manage` (archive and delete are undoable) |
 | `artifact.purge` | The publisher or an admin, as a **person** with `recentAuth`. Never a token, and not a project manager, who can delete but not erase. |
 | `deleted.read` | People, and cliTokens with `manage`: their own deletions; admins: all. Agents can undelete, so they need to find what they deleted. |
@@ -275,7 +277,7 @@ A second generated table covers every caller against an open and a restricted pr
 
 ## CSRF, hosts and headers
 
-- **CSRF:** non-GET requests carrying a session or guest cookie must have `Origin` ∈ viewer origins, and any non-GET request with a foreign `Origin` is refused, which stops forged sign-ins too. Requests with `Authorization: Bearer …` are exempt, since they carry no cookies and the server ignores cookies for them. Any other `Authorization` header gets no exemption.
+- **CSRF:** non-GET requests carrying a session or guest cookie must have `Origin` ∈ viewer origins, and any non-GET request with a foreign `Origin` is refused, which stops forged sign-ins too. Requests with `Authorization: Bearer …` are exempt, since they carry no cookies and the server ignores cookies for them. Any other `Authorization` header gets no exemption. A `POST` with a cookie is also refused with a content type an HTML form can send, because a form inside a published article would have the viewer's own `Origin`. Forms can only `POST`, so files saved by `PUT` keep any type, `text/plain` included.
 - **Host routing:** the viewer port accepts only viewer hosts, except `GET /api/health`; the content port serves `/t/` only on the content host (03).
 - **Viewer response headers:**
   - `Content-Security-Policy: default-src 'self'; frame-src <CONTENT_URL>; img-src 'self' data: blob: <bucket origin>; media-src 'self' <bucket origin>; connect-src 'self' <bucket origin>; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'` (`frame-src` is sent only when `CONTENT_URL` is set)

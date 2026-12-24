@@ -8,12 +8,19 @@ import { usePoll } from "../poll.ts";
 import { railCollapsed, railWidth, setRailCollapsed } from "../rail.ts";
 import { me } from "../session.ts";
 import { useRailWidth } from "./desktop.ts";
-import { moreSlot } from "./more-button.tsx";
+import { actionSlot, moreSlot } from "./more-button.tsx";
+import { noteSlot } from "./page-note.ts";
 import { Rail } from "./rail.tsx";
 
-/** One function for good: a new one on every render would empty the slot and fill it again. */
+/** One function each for good: a new one on every render would empty the slot and fill it again. */
 const takeMoreSlot = (slot: HTMLElement | null) => {
   moreSlot.value = slot;
+};
+const takeActionSlot = (slot: HTMLElement | null) => {
+  actionSlot.value = slot;
+};
+const takeNoteSlot = (slot: HTMLElement | null) => {
+  noteSlot.value = slot;
 };
 
 /** What the bar names: the space, and the artifact once it's known which one this is. */
@@ -88,7 +95,7 @@ export function ArtifactShell({
               <div class="trail-up">
                 <a href="/">
                   <House aria-hidden="true" />
-                  Home
+                  <span class="trail-word">Home</span>
                 </a>
                 {place && (
                   <>
@@ -107,8 +114,10 @@ export function ArtifactShell({
               </div>
             )}
           </nav>
+          <div class="bar-action" ref={takeActionSlot} />
           <div class="bar-more" ref={takeMoreSlot} />
         </div>
+        <div class="viewer-note" role="status" ref={takeNoteSlot} />
         <div class="page-area">{children}</div>
       </div>
       {member && !beside && drawer.value && (

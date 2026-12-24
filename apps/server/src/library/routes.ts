@@ -17,7 +17,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
   const artifact = artifactParam(deps);
   const byName = artifactBySlug(deps);
 
-  routes.get("/api/library/search", { action: "home.read" }, async (c) =>
+  routes.get("/api/library/search", { action: "home.read", compress: true }, async (c) =>
     c.json(
       await librarySearch(deps, c.get("org").id, c.get("caller"), {
         q: c.req.query("q") ?? "",
@@ -31,7 +31,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
     ),
   );
 
-  routes.get("/api/library/projects", { action: "project.list" }, async (c) =>
+  routes.get("/api/library/projects", { action: "project.list", compress: true }, async (c) =>
     c.json(
       await libraryProjects(deps, c.get("org").id, c.get("caller"), {
         repo: c.req.query("repo"),
@@ -42,7 +42,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
     ),
   );
 
-  routes.get("/api/library/projects/:project", { action: "project.read" }, async (c) =>
+  routes.get("/api/library/projects/:project", { action: "project.read", compress: true }, async (c) =>
     c.json(
       await libraryArtifacts(deps, c.get("org").id, c.get("caller"), {
         project: c.req.param("project") as string,
@@ -55,7 +55,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
 
   routes.get(
     "/api/library/projects/:project/:slug",
-    { action: "artifact.read", resource: byName },
+    { action: "artifact.read", resource: byName, compress: true },
     async (c) => {
       return c.json(
         await libraryPages(deps, c.var.caller, c.var.resource, {
@@ -68,7 +68,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
 
   routes.get(
     "/api/library/projects/:project/:slug/pages/:page",
-    { action: "artifact.read", resource: byName },
+    { action: "artifact.read", resource: byName, compress: true },
     async (c) => {
       return c.json(
         await libraryFrames(deps, c.var.resource, {
@@ -82,7 +82,7 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
 
   routes.get(
     "/api/library/projects/:project/:slug/read",
-    { action: "artifact.read", resource: byName },
+    { action: "artifact.read", resource: byName, compress: true },
     async (c) => {
       const version = c.req.query("version");
       const chars = c.req.query("chars");
@@ -161,7 +161,8 @@ export function libraryRoutes(routes: Routes, deps: Deps) {
           hash: file.hash,
           size: file.size,
           type: file.type,
-          url: await bucket.presignGet(blobKey(file.hash)),
+          // As `/r/` does: a file to save, whatever type its publisher gave it.
+          url: await bucket.presignGet(blobKey(file.hash), { responseContentDisposition: "attachment" }),
         })),
       };
       return c.json(body);

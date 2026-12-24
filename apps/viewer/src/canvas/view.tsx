@@ -1,12 +1,12 @@
-import type { Artifact, CanvasFrame, DataScope, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
+import type { Artifact, CanvasFrame, Thread, VersionPage, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { Images, Play } from "lucide-preact";
-import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { BoardReader, useBoardEdit } from "../boards/reader.tsx";
+import { lazyView } from "../components/lazy-view.tsx";
 import { MoreButton, type PageMenu } from "../components/more-button.tsx";
+import { CodeFailed } from "../components/or-failed.tsx";
 import { Sheet } from "../components/sheet.tsx";
-import { LiveFrame, SavedNotice } from "../live/frame.tsx";
 import { frameFromHash, frameHash, renderUrl } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import { pinned } from "../review/pinned.ts";
@@ -15,6 +15,17 @@ import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { CanvasEngine, type Pin } from "./engine.ts";
 import { canvasCommand } from "./keys.ts";
+import type { TryItProps } from "./try-it.tsx";
+
+/** Few people press Try it, and the bridge it runs brings the whole schema library. */
+const TryIt = lazyView<TryItProps>(() => import("./try-it.tsx").then((m) => m.TryIt), {
+  Waiting: () => null,
+  Failed: ({ onClose }) => (
+    <Sheet title="Try it" onClose={onClose}>
+      <CodeFailed />
+    </Sheet>
+  ),
+});
 
 export type CanvasPage = VersionPageOf<"canvas" | "deck">;
 
@@ -32,51 +43,6 @@ type Props = {
   /** The reader's own edit is published: show the newest version, not the one held back (routes/page.tsx). */
   onLatest?(): void;
 };
-
-/** Lays the live page over the frame's picture, and puts the picture back on Done (08). */
-function TryIt({
-  artifact,
-  frame,
-  version,
-  engine,
-  page,
-  pages,
-  pinned,
-}: {
-  artifact: Artifact;
-  frame: CanvasFrame;
-  version: number;
-  engine: CanvasEngine | null;
-} & Pick<Props, "pages" | "pinned"> & { page: string }) {
-  const scope = useSignal<DataScope | null>(null);
-  const host = useSignal<HTMLElement | null>(null);
-  useEffect(() => {
-    host.value = engine?.liveHost(frame.key) ?? null;
-    return () => engine?.closeLive(frame.key);
-  }, [engine, frame.key, host]);
-  return (
-    <>
-      <SavedNotice scope={scope.value} />
-      {host.value &&
-        createPortal(
-          <LiveFrame
-            artifact={artifact}
-            version={version}
-            path={frame.livePath as string}
-            page={page}
-            pages={pages}
-            pinned={pinned}
-            width={frame.w}
-            height={frame.h}
-            onUse={(used) => {
-              scope.value = used;
-            }}
-          />,
-          host.value,
-        )}
-    </>
-  );
-}
 
 /**
  * A canvas page. A version with a native board checkpoint (`meta.board`, 14) is read by the board
@@ -330,6 +296,9 @@ function FrameCanvas({
           page={page.key}
           pages={pages}
           pinned={pinnedVersion}
+          onClose={() => {
+            trying.value = null;
+          }}
         />
       )}
       {commenting.value && (

@@ -43,12 +43,18 @@ export function findRoot(from = process.cwd(), want?: string): string {
   const slug = want?.split("/").pop();
   const matching = want ? folders.filter((path) => path.split("/").pop() === slug) : folders;
   if (matching.length === 1) return matching[0] as string;
-  if (want) throw new CliError(`There's no working folder for ${want} in ${WORK}.`);
+  if (want) {
+    throw new CliError(
+      `There's no working folder for ${want} in ${WORK}. Start one with artifacts init ${slug}, or bring it back with artifacts pull <project>/${slug}.`,
+    );
+  }
   if (matching.length > 1) {
     const names = matching.map((path) => path.split("/").pop()).join(", ");
     throw new CliError(`There are several artifacts here: ${names}. Name one, or cd into its folder.`);
   }
-  throw new CliError("No artifact.json here or above. Run artifacts init.");
+  throw new CliError(
+    "No artifact.json here or above. Start one with artifacts init, or bring one back with artifacts pull <project>/<slug>.",
+  );
 }
 
 export function loadManifest(root: string): { manifest: Manifest | null; problems: Problem[] } {

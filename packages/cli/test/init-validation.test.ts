@@ -2,8 +2,11 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TEMPLATES } from "@artifacts/kit/templates";
+import { ARTIFACT_TYPES } from "@artifacts/schema";
 import { initCommand } from "../src/commands/write.ts";
 import { type Output, UsageError } from "../src/output.ts";
+import { isStarterSummary } from "../src/publish.ts";
 import { cli, sandbox } from "./sandbox.ts";
 
 // Rejected flags must fail at the command boundary, before any filesystem writes.
@@ -50,3 +53,19 @@ test("init accepts a positional slug with --type docs", async () => {
   expect(manifest.pages[0].kind).toBe("prototype");
   expect(manifest.pages[0].device).toBe("none");
 });
+
+test("publish knows the summary every starter comes with, so it can say it's still there", async () => {
+  const box = sandbox();
+  const starters = [
+    ...ARTIFACT_TYPES.map((type) => ["--type", type]),
+    ...Object.keys(TEMPLATES).map((name) => ["--template", name]),
+  ];
+  for (const flags of starters) {
+    const dir = mkdtempSync(join(tmpdir(), "artifacts-init-"));
+    expect((await cli(["init", "x", ...flags], box.env, dir)).code).toBe(0);
+    const { summary } = JSON.parse(readFileSync(join(dir, ".artifacts/work/x/artifact.json"), "utf8"));
+    expect([flags[1], isStarterSummary(summary)]).toEqual([flags[1], true]);
+  }
+  expect(isStarterSummary("Six studies; gouache won.")).toBe(false);
+  expect(isStarterSummary(undefined)).toBe(false);
+}, 30_000);

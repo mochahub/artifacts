@@ -4,7 +4,7 @@ These rules apply to prose in free-form HTML `docs` pages and wiki articles alik
 
 - Lead with the answer. Say what you found before how you found it.
 - Use short, plain sentences. Prefer concrete numbers to adjectives.
-- Say how sure you are: `{Verified}` for what you ran or read, `{Unverified}` for what you didn't.
+- Say how sure you are. In a Markdown article, mark a claim `{Verified}` if you ran or read it and `{Unverified}` if you didn't. An HTML page would show the braces, so say it in words there.
 - One idea per paragraph, and headings a reader can skim.
 - Use a table to compare things, and a list for real sequences. Don't turn every sentence into a bullet.
 - Stable `data-anchor` ids and headings keep comments attached, so don't rename or reword them without a reason.

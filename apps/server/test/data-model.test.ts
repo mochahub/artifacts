@@ -366,6 +366,28 @@ describe("the database matches 02-data-model.md", () => {
     expect(await labels("role")).toEqual([...Role.options]);
   });
 
+  test("tables that only grow are read through an index, not whole", async () => {
+    const id = Bun.randomUUIDv7();
+    const reads = {
+      comments_thread_idx: sql`select * from comments where thread_id in (${id}, ${Bun.randomUUIDv7()})`,
+      decisions_artifact_idx: sql`select * from decisions where artifact_id = ${id} order by created_at desc`,
+      artifact_access_person_idx: sql`select * from artifact_access where org_id = ${id} and person_id = ${id}`,
+      // An agent's delivery asks who was last chosen, on every poll.
+      activity_artifact_created_idx: sql`
+        select payload from activity where artifact_id = ${id} and kind = 'shared'
+        order by created_at desc, id desc limit 1`,
+      activity_project_created_idx: sql`
+        select * from activity where project_id = ${id} order by created_at desc limit 500`,
+    };
+    for (const [index, read] of Object.entries(reads)) {
+      const plan = await sql.begin(async (tx) => {
+        await tx`set local enable_seqscan = off`;
+        return tx`explain ${read}`;
+      });
+      expect(plan.map((row) => row["QUERY PLAN"]).join("\n")).toContain(index);
+    }
+  });
+
   describe("awkward types round trip through the driver", () => {
     const orgId = Bun.randomUUIDv7();
     const personId = Bun.randomUUIDv7();

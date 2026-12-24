@@ -199,9 +199,27 @@ async function encode(el: HTMLCanvasElement): Promise<{ image: BoardImage; bytes
   };
 }
 
-/** Uploads validated rasters through the board asset routes: prepare, PUT, commit. */
+const underway = new Map<string, Promise<unknown>>();
+
+/**
+ * Uploads validated rasters through the board asset routes: prepare, PUT, commit. A picture already on
+ * its way is waited for, so it is sent once.
+ */
 export async function uploadImages(artifactId: string, files: { image: BoardImage; bytes: Blob }[]) {
   if (files.length === 0) return [];
+  const keys = files.map((file) => `${artifactId}/${file.image.hash}`);
+  const sending = Promise.allSettled(keys.map((key) => underway.get(key))).then(() =>
+    sendImages(artifactId, files),
+  );
+  for (const key of keys) underway.set(key, sending);
+  try {
+    return await sending;
+  } finally {
+    for (const key of keys) if (underway.get(key) === sending) underway.delete(key);
+  }
+}
+
+async function sendImages(artifactId: string, files: { image: BoardImage; bytes: Blob }[]) {
   const base = `/api/artifacts/${artifactId}/board/assets`;
   const prepared = await post<{
     images: { hash: string; url: string | null; headers: Record<string, string> }[];
@@ -210,7 +228,8 @@ export async function uploadImages(artifactId: string, files: { image: BoardImag
     const file = files.find((f) => f.image.hash === target.hash);
     if (!file || !target.url) continue;
     const response = await fetch(target.url, { method: "PUT", headers: target.headers, body: file.bytes });
-    if (!response.ok) throw new Error("upload failed");
+    // 412: another tab got there first. The commit checks the bytes either way.
+    if (!response.ok && response.status !== 412) throw new Error("upload failed");
   }
   const committed = await post<{ images: BoardImage[] }>(`${base}/commit`, {
     images: files.map((f) => f.image),

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { connect, type Provider, type UnsentStore } from "@artifacts/doc/client";
-import { Awareness } from "@artifacts/doc/sync";
+import { Awareness, readMessage, syncStep2, syncUpdate } from "@artifacts/doc/sync";
 import { FRAGMENT, topBlocks } from "@artifacts/doc/ydoc";
 import {
   CLI_SCOPES,
@@ -10,9 +10,17 @@ import {
   EDIT_UPDATE_MAX,
   SYNC_MESSAGE,
 } from "@artifacts/schema";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import * as Y from "yjs";
-import { artifactAccess, editDocs, editPresence, tokens, versions } from "../../src/db/schema.ts";
+import {
+  artifactAccess,
+  editDocs,
+  editPresence,
+  editUpdates,
+  tokens,
+  versions,
+} from "../../src/db/schema.ts";
+import { compact, loadDoc, persistUpdate } from "../../src/editing/store.ts";
 import type { DocHub } from "../../src/realtime/sync.ts";
 import { startServer } from "../../src/server.ts";
 import {
@@ -135,9 +143,11 @@ describe("sync across replicas", () => {
       store?: UnsentStore;
       blocked?: () => boolean;
       sockets?: WebSocket[];
+      clientId?: number;
     } = {},
   ) => {
     const ydoc = new Y.Doc();
+    if (options.clientId) ydoc.clientID = options.clientId;
     const awareness = new Awareness(ydoc);
     const codes: number[] = [];
     const provider = connect(id, epoch, ydoc, awareness, {
@@ -555,7 +565,6 @@ describe("sync across replicas", () => {
   });
 
   test("a write made on an old epoch is refused, not stamped with the new one", async () => {
-    const { persistUpdate } = await import("../../src/editing/store.ts");
     const [row] = await a.server.db
       .select({ epoch: editDocs.epoch })
       .from(editDocs)
@@ -575,15 +584,423 @@ describe("sync across replicas", () => {
     const closed = new Promise<number>((resolve) => {
       socket.onclose = (event) => resolve(event.code);
     });
-    await new Promise<void>((resolve) => {
+    const author = await new Promise<string>((resolve) => {
       socket.onmessage = (event) => {
-        if (new Uint8Array(event.data as ArrayBuffer)[0] === SYNC_MESSAGE.control) resolve();
+        const incoming = readMessage(new Uint8Array(event.data as ArrayBuffer));
+        if (incoming.type === "control") resolve((incoming.json as { author?: string }).author ?? "");
       };
     });
-    return { socket, closed };
+    return { socket, closed, author };
   };
 
+  const raws: WebSocket[] = [];
+  /** Two editors and nobody else: a person may hold only so many sockets open. */
+  const alone = async () => {
+    for (const client of clients.splice(0)) client.provider.destroy();
+    for (const socket of raws.splice(0)) socket.close();
+    return pair();
+  };
+  /** Content that builds on something a document lacks waits in the document's store. */
+  const waiting = (ydoc: Y.Doc | null) =>
+    !ydoc || ydoc.store.pendingStructs !== null || ydoc.store.pendingDs !== null;
+  const copyOf = (ydoc: Y.Doc) => {
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+    return copy;
+  };
+  const words = (ydoc: Y.Doc, index: number, value: string, author: string) =>
+    ((topBlocks(ydoc)[index] as { el: Y.XmlElement }).el.get(0) as Y.XmlText).insert(0, value, {
+      author: { a: author, t: Math.floor(Date.now() / 60_000) },
+    });
+  /** An update alone, without what it builds on: `client`'s next words, then more after them. */
+  const ahead = (from: Y.Doc, client: number, value: string, author: string) => {
+    const next = copyOf(from);
+    next.clientID = client;
+    words(next, 0, "zz", author);
+    const more = copyOf(next);
+    words(more, 0, value, author);
+    return Y.encodeStateAsUpdate(more, Y.encodeStateVector(next));
+  };
+  const loaded = async () => plain((await loadDoc(c.server.deps, id)).ydoc);
+  const saved = (value: string) => until(async () => (await loaded()).includes(value), 10_000);
+  /** The snapshot and every row after it, in order: each builds only on what came before it. */
+  const rowsStandAlone = async () => {
+    const [doc] = await a.server.db.select().from(editDocs).where(eq(editDocs.artifactId, id));
+    const replay = new Y.Doc();
+    Y.applyUpdate(replay, doc?.snapshot as Uint8Array);
+    expect(waiting(replay)).toBe(false);
+    const rows = await a.server.db
+      .select({ update: editUpdates.update })
+      .from(editUpdates)
+      .where(and(eq(editUpdates.artifactId, id), gt(editUpdates.seq, doc?.snapshotSeq ?? 0)))
+      .orderBy(asc(editUpdates.seq));
+    for (const { update } of rows) {
+      Y.applyUpdate(replay, update);
+      expect(waiting(replay)).toBe(false);
+    }
+  };
+  /** A socket that has said hello but not answered the server's state vector, and its own document. */
+  const rawEditor = async (r: Replica) => {
+    const { socket, closed, author } = await raw(r);
+    raws.push(socket);
+    const send = (message: Uint8Array) => socket.send(message as Uint8Array<ArrayBuffer>);
+    // Refused or still open, whichever the server chose once it had the time to choose.
+    const code = () => Promise.race([closed, Bun.sleep(1500).then(() => null)]);
+    return { ydoc: copyOf(r.hub.heldDoc(id) as Y.Doc), author, send, code, socket };
+  };
+  const typed = (ydoc: Y.Doc, change: () => void) => {
+    const before = Y.encodeStateVector(ydoc);
+    change();
+    return Y.encodeStateAsUpdate(ydoc, before);
+  };
+  /** Holds every save on this draft back until the returned function is called. */
+  const holdSaves = async () => {
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const done = c.server.db.transaction(async (tx) => {
+      await tx.select().from(editDocs).where(eq(editDocs.artifactId, id)).for("update");
+      locked.resolve();
+      await held.promise;
+    });
+    await locked.promise;
+    return async () => {
+      held.resolve();
+      await done;
+    };
+  };
+
+  test("a change sent without what it builds on isn't saved, and the client's next connection saves both", async () => {
+    await alone();
+    const editor = await rawEditor(a);
+    words(editor.ydoc, 0, "First part. ", editor.author);
+    const second = typed(editor.ydoc, () => words(editor.ydoc, 0, "Second part. ", editor.author));
+    const rows = () => a.server.db.select().from(editUpdates).where(eq(editUpdates.artifactId, id));
+    const before = (await rows()).length;
+    editor.send(syncUpdate(second));
+    // 1011, which the client retries, not 4400, which ends its session.
+    expect(await editor.code()).toBe(1011);
+    expect((await rows()).length).toBe(before);
+    expect(waiting(a.hub.heldDoc(id))).toBe(false);
+    // What the browser does next: its whole document waits in the store, and goes in the answer.
+    const store = memoryStore();
+    await store.set(`edit:${id}:${epoch}`, [Y.encodeStateAsUpdate(editor.ydoc)]);
+    const again = await ready(await open(a, { store }));
+    await saved("Second part. First part. ");
+    expect(again.codes).toEqual([]);
+    await rowsStandAlone();
+  });
+
+  test("nothing is saved on top of another connection's unsaved change", async () => {
+    const [one] = await alone();
+    const [first, second] = [await rawEditor(a), await rawEditor(a)];
+    const release = await holdSaves();
+    first.send(syncUpdate(typed(first.ydoc, () => words(first.ydoc, 0, "Unsaved. ", first.author))));
+    const onTop = copyOf(first.ydoc);
+    second.send(syncUpdate(typed(onTop, () => words(onTop, 0, "On top. ", second.author))));
+    const code = second.code();
+    await Bun.sleep(400);
+    await release();
+    expect(await code).toBe(1011);
+    await until(() => plain(one.ydoc).includes("Unsaved. "));
+    expect(plain(one.ydoc)).not.toContain("On top. ");
+    first.socket.close();
+    await rowsStandAlone();
+  });
+
+  test("someone else's words are refused while the change they follow is still being saved", async () => {
+    const [one] = await alone();
+    const [writer, other] = [await rawEditor(a), await rawEditor(a)];
+    const release = await holdSaves();
+    writer.send(syncUpdate(typed(writer.ydoc, () => words(writer.ydoc, 0, "Mine. ", writer.author))));
+    await Bun.sleep(300);
+    // A refused update starts the server's check again from what it has, the save under way included.
+    other.send(syncUpdate(typed(other.ydoc, () => words(other.ydoc, 0, "Refused. ", "a998"))));
+    expect(await other.code()).toBe(4400);
+    writer.send(syncUpdate(typed(writer.ydoc, () => words(writer.ydoc, 0, "Not mine. ", "a999"))));
+    const code = writer.code();
+    await Bun.sleep(300);
+    await release();
+    expect(await code).toBe(4400);
+    await until(() => plain(one.ydoc).includes("Mine. "));
+    expect(await loaded()).not.toContain("Not mine. ");
+    await rowsStandAlone();
+  });
+
+  test("unsaved words keep their place when someone else sends others in it", async () => {
+    const member = await makeAccount(a as never, orgId, "member");
+    await a.server.db.insert(artifactAccess).values({
+      orgId,
+      artifactId: id,
+      personId: member.id,
+      permission: "edit",
+      grantedBy: member.id,
+    });
+    const [one] = await alone();
+    const writer = await rawEditor(a);
+    const { socket, closed, author } = await raw(a, member.cookie);
+    raws.push(socket);
+    const send = (message: Uint8Array) => socket.send(message as Uint8Array<ArrayBuffer>);
+    const mine = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    const theirs = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    theirs.clientID = writer.ydoc.clientID;
+    const replaced = typed(theirs, () => words(theirs, 0, "Swapped in. ", writer.author));
+    // Their own change first, so their save would come before the writer's.
+    send(syncUpdate(typed(mine, () => words(mine, 1, "Ordinary. ", author))));
+    await Bun.sleep(30);
+    writer.send(syncUpdate(typed(writer.ydoc, () => words(writer.ydoc, 0, "Kept words. ", writer.author))));
+    await Bun.sleep(30);
+    send(syncUpdate(replaced));
+    expect(await Promise.race([closed, Bun.sleep(3000).then(() => null)])).toBe(1011);
+    await saved("Kept words. ");
+    await until(() => plain(one.ydoc).includes("Kept words. "));
+    expect(await loaded()).not.toContain("Swapped in. ");
+    await rowsStandAlone();
+  });
+
+  test("a draft compacted while a replica catches up isn't left short", async () => {
+    const [one] = await alone();
+    const elsewhere = { ...c.server.deps, docs: undefined } as never;
+    const server = { origin: "server", personId: null, agent: null, tokenId: null } as never;
+    const doc = (await loadDoc(c.server.deps, id)).ydoc;
+    const first = typed(doc, () => words(doc, 0, "Before it. ", "a1"));
+    const next = typed(doc, () => words(doc, 0, "After it. ", "a1"));
+    // The replica's own read of the rows, with a commit, a compaction and one more commit just before it.
+    const hub = a.hub as unknown as {
+      deps: typeof a.server.deps;
+      held: Map<string, unknown>;
+      catchUp(held: unknown): void;
+    };
+    const real = hub.deps;
+    let done = false;
+    const between = async () => {
+      done = true;
+      await persistUpdate(elsewhere, id, first, server);
+      await c.server.db.transaction((tx) => compact(tx, id));
+      await persistUpdate(elsewhere, id, next, server);
+    };
+    const db = new Proxy(real.db, {
+      get(target, key) {
+        if (key !== "select" || done) return Reflect.get(target, key);
+        return (columns: never) => ({
+          from: (table: never) => {
+            const query = () => target.select(columns).from(table);
+            if (table !== (editUpdates as never) || done) return query();
+            return {
+              where: (where: never) => ({
+                orderBy: (order: never) => between().then(() => query().where(where).orderBy(order)),
+              }),
+            };
+          },
+        });
+      },
+    });
+    hub.deps = { ...real, db };
+    try {
+      hub.catchUp(hub.held.get(id));
+      await until(() => done);
+    } finally {
+      hub.deps = real;
+    }
+    await until(() => plain(one.ydoc).includes("After it. "));
+    expect(plain(one.ydoc)).toContain("Before it. ");
+  });
+
+  test("two people keep typing while saves are slow, someone's update is refused and someone leaves", async () => {
+    const [one, two] = await alone();
+    const three = await ready(await open(a));
+    const four = await ready(await open(a));
+    const release = await holdSaves();
+    type(one, 0, 0, "One before. ");
+    type(three, 0, 0, "Three before. ");
+    type(four, 1, 0, "Four, leaving. ");
+    await Bun.sleep(300);
+    four.provider.destroy();
+    const bad = await rawEditor(a);
+    bad.send(syncUpdate(typed(bad.ydoc, () => words(bad.ydoc, 0, "Refused. ", "a999"))));
+    expect(await bad.code()).toBe(4400);
+    for (let i = 0; i < 5; i++) {
+      type(one, 0, 0, "①②③④⑤"[i] as string);
+      type(three, 0, 0, "⑥⑦⑧⑨⑩"[i] as string);
+      await Bun.sleep(60);
+    }
+    await release();
+    await until(() => text(one.ydoc) === text(two.ydoc) && text(two.ydoc) === text(three.ydoc), 10_000);
+    for (const part of ["One before. ", "Three before. ", "Four, leaving. ", ..."①②③④⑤⑥⑦⑧⑨⑩"])
+      expect(plain(two.ydoc)).toContain(part);
+    expect([...one.codes, ...two.codes, ...three.codes]).toEqual([]);
+    await until(async () => (await loaded()) === plain(two.ydoc));
+    await rowsStandAlone();
+  });
+
+  test("a save that fails takes the ones queued behind it along, and the reconnect saves them all", async () => {
+    const [one, two] = await alone();
+    const sql = (a.server.db as unknown as { $client: { unsafe(q: string): Promise<unknown> } }).$client;
+    await sql.unsafe("create sequence fail_once");
+    await sql.unsafe(
+      `create function fail_once() returns trigger language plpgsql as $$
+       begin if nextval('fail_once') = 1 then raise exception 'once'; end if; return new; end $$`,
+    );
+    const release = await holdSaves();
+    try {
+      type(one, 0, 0, "Fails once. ");
+      await Bun.sleep(300);
+      type(one, 0, 0, "Queued behind. ");
+      await Bun.sleep(300);
+      await sql.unsafe(
+        "create trigger fail_once before insert on edit_updates for each row execute function fail_once()",
+      );
+      await release();
+      await until(() => one.codes.includes(1011));
+      await until(() => plain(two.ydoc).includes("Queued behind. Fails once. "), 10_000);
+    } finally {
+      await release();
+      await sql.unsafe("drop trigger if exists fail_once on edit_updates");
+      await sql.unsafe("drop function fail_once");
+      await sql.unsafe("drop sequence fail_once");
+    }
+    expect(one.codes).toEqual([1011]);
+    await rowsStandAlone();
+  });
+
+  test.each(["row", "snapshot"])(
+    "a draft with parked content in its %s opens without it, takes honest edits and stays rid of it",
+    async (place) => {
+      const [one] = await alone();
+      const fresh = await replica(database.url);
+      const clientId = 1_000_000 + Math.floor(Math.random() * 1_000_000);
+      try {
+        const parked = ahead(
+          a.hub.heldDoc(id) as Y.Doc,
+          clientId,
+          "Parked words. ",
+          one.provider.author ?? "",
+        );
+        if (place === "row")
+          await persistUpdate(a.server.deps, id, parked, {
+            origin: "server",
+            personId: null,
+            agent: null,
+            tokenId: null,
+          });
+        else {
+          const [row] = await a.server.db.select().from(editDocs).where(eq(editDocs.artifactId, id));
+          const snapshot = new Y.Doc();
+          Y.applyUpdate(snapshot, row?.snapshot as Uint8Array);
+          Y.applyUpdate(snapshot, parked);
+          await a.server.db
+            .update(editDocs)
+            .set({ snapshot: Y.encodeStateAsUpdate(snapshot) })
+            .where(eq(editDocs.artifactId, id));
+        }
+        // The very client whose next words the parked content waits for.
+        const victim = await ready(await open(fresh, { clientId }));
+        const other = await ready(await open(fresh));
+        expect(waiting(fresh.hub.heldDoc(id))).toBe(false);
+        type(victim, 0, 0, `ok ${place} `);
+        type(other, 1, 0, `Fine too, ${place}. `);
+        await saved(`ok ${place} `);
+        await saved(`Fine too, ${place}. `);
+        type(victim, 0, 0, `Still typing, ${place}. `);
+        await saved(`Still typing, ${place}. `);
+        expect([...victim.codes, ...other.codes]).toEqual([]);
+        expect(await loaded()).not.toContain("Parked words. ");
+        expect(plain(other.ydoc)).not.toContain("Parked words. ");
+        await rowsStandAlone();
+        victim.provider.destroy();
+        other.provider.destroy();
+        // A replica that stops leaves its presence rows, so let these two go first.
+        await until(async () => (await a.server.db.select().from(editPresence)).length === 2);
+      } finally {
+        await fresh.stop();
+      }
+    },
+  );
+
+  test("a client that kept parked content from an earlier draft reconnects, and its own words are saved", async () => {
+    const [one] = await alone();
+    const kept = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    words(kept, 0, "Typed offline. ", one.provider.author ?? "");
+    Y.applyUpdate(kept, ahead(kept, 77, "Parked words. ", one.provider.author ?? ""));
+    expect(waiting(kept)).toBe(true);
+    const store = memoryStore();
+    await store.set(`edit:${id}:${epoch}`, [Y.encodeStateAsUpdate(kept)]);
+    const back = await ready(await open(a, { store }));
+    await saved("Typed offline. ");
+    type(back, 0, 0, "And online. ");
+    await saved("And online. ");
+    // Everything was acknowledged, so nothing is left to send again.
+    await until(async () => (await store.get(`edit:${id}:${epoch}`)).length === 0);
+    expect(back.codes).toEqual([]);
+    expect(waiting(a.hub.heldDoc(id))).toBe(false);
+    await rowsStandAlone();
+  });
+
+  test("only their own words are saved from someone who kept parked content, while others type", async () => {
+    const member = await makeAccount(a as never, orgId, "member");
+    await a.server.db.insert(artifactAccess).values({
+      orgId,
+      artifactId: id,
+      personId: member.id,
+      permission: "edit",
+      grantedBy: member.id,
+    });
+    const [one] = await alone();
+    const first = await ready(await open(a, { cookie: member.cookie }));
+    const author = first.provider.author ?? "";
+    first.provider.destroy();
+    const kept = copyOf(a.hub.heldDoc(id) as Y.Doc);
+    words(kept, 0, "Kept offline. ", author);
+    Y.applyUpdate(kept, ahead(kept, 79, "Parked words. ", author));
+    const store = memoryStore();
+    await store.set(`edit:${id}:${epoch}`, [Y.encodeStateAsUpdate(kept)]);
+    const [last] = await a.server.db
+      .select({ seq: editDocs.seq })
+      .from(editDocs)
+      .where(eq(editDocs.artifactId, id));
+
+    // One save under way and one waiting behind it when the other person comes back.
+    const release = await holdSaves();
+    type(one, 1, 0, "Being saved. ");
+    await Bun.sleep(300);
+    type(one, 1, 0, "Queued. ");
+    await Bun.sleep(300);
+    const back = open(a, { store, cookie: member.cookie });
+    await Bun.sleep(300);
+    await release();
+    const two = await ready(await back);
+    await until(() => plain(one.ydoc).includes("Kept offline. "));
+    await until(() => plain(two.ydoc).includes("Queued. Being saved. "));
+    type(one, 1, 0, "Still here. ");
+    type(two, 0, 0, "Both of us. ");
+    await until(() => text(one.ydoc) === text(two.ydoc) && plain(one.ydoc).includes("Both of us. "));
+    expect(plain(two.ydoc)).toContain("Still here. ");
+    expect([...one.codes, ...two.codes]).toEqual([]);
+    // Each row holds its own person's words and nobody else's.
+    const rows = await a.server.db
+      .select({ update: editUpdates.update, by: editUpdates.actorPersonId })
+      .from(editUpdates)
+      .where(and(eq(editUpdates.artifactId, id), gt(editUpdates.seq, last?.seq ?? 0)));
+    const holding = (value: string) =>
+      rows.filter((row) => Buffer.from(row.update).includes(value)).map((row) => row.by === member.id);
+    expect(holding("Kept offline. ")).toEqual([true]);
+    expect(holding("Being saved. ")).toEqual([false]);
+    expect(holding("Queued. ")).toEqual([false]);
+    await rowsStandAlone();
+  });
+
+  test("an answer to the state vector is the only message that may leave something out", async () => {
+    await alone();
+    const editor = await rawEditor(a);
+    editor.send(syncStep2(editor.ydoc, Y.encodeStateVector(editor.ydoc)));
+    const parked = copyOf(editor.ydoc);
+    Y.applyUpdate(parked, ahead(parked, 78, "Parked words. ", editor.author));
+    editor.send(syncStep2(parked, Y.encodeStateVector(editor.ydoc)));
+    expect(await editor.code()).toBe(1011);
+    await rowsStandAlone();
+  });
+
   test("past EDIT_MESSAGES_PER_SECOND a socket closes with 4429", async () => {
+    await alone();
     const { socket, closed } = await raw(a);
     for (let i = 0; i <= EDIT_MESSAGES_PER_SECOND + 5; i++)
       socket.send(new Uint8Array([SYNC_MESSAGE.queryAwareness]));

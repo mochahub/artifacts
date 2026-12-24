@@ -30,16 +30,6 @@
   .article [data-component] :is(p, ul, ol) {
     max-width: none;
   }
-  .article table {
-    display: table;
-    width: 100%;
-    white-space: normal;
-  }
-  .article th,
-  .article td {
-    vertical-align: top;
-    overflow-wrap: break-word;
-  }
   .article td code {
     overflow-wrap: anywhere;
   }
@@ -106,9 +96,13 @@
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  white-space: nowrap;
   font: 15px / 1.35 var(--ui);
   margin: 0 0 15px;
+}
+/* Words wrap inside their column; a table with more columns than fit still scrolls. */
+.article :is(th, td) {
+  vertical-align: top;
+  overflow-wrap: break-word;
 }
 .article th {
   text-align: left;
@@ -127,7 +121,7 @@
   font-style: italic;
 }
 .article blockquote[data-callout] {
-  font: 16px / 1.45 var(--ui);
+  font: 17px / 1.45 var(--ui);
   font-style: normal;
   color: var(--tx);
 }
@@ -152,15 +146,11 @@
 .article [data-component="compare"] table {
   display: table;
   width: 100%;
-  white-space: normal;
   table-layout: fixed;
 }
 .article [data-component="compare"] th {
   color: var(--tx);
   border-bottom: 2px solid var(--theme-accent, var(--tx));
-}
-.article [data-component="compare"] td {
-  vertical-align: top;
 }
 .article [data-component="steps"] > ol {
   counter-reset: step;
@@ -192,13 +182,17 @@
   position: relative;
   scroll-margin-top: 90px;
 }
-/* Changes since the version before (diff.ts): in the page all along, shown only while Changes is on. */
+/* As tall with only its words as with Show beside them, which comes with the count, and on a phone in two
+   lines. */
+.article .chg-line {
+  min-height: 68px;
+  line-height: 1.35;
+  margin-bottom: 16px;
+}
+/* Changes since the version before (diff.ts), in the page while Changes is on. */
 .article ins.chg {
   text-decoration: none;
   color: inherit;
-}
-.article:not(.show-changes) :is(del.chg, .chg-gone) {
-  display: none;
 }
 .article.show-changes ins.chg {
   background: var(--add-hl);

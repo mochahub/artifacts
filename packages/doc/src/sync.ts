@@ -35,6 +35,18 @@ export const controlMessage = (control: SyncControl) =>
   message(SYNC_MESSAGE.control, (encoder) => encoding.writeVarString(encoder, JSON.stringify(control)));
 
 /**
+ * Yjs keeps an update that builds on content it hasn't seen, and applies it when that content arrives.
+ * Forgets whatever the document is still waiting to apply, and says whether there was anything.
+ */
+export function dropParked(ydoc: Y.Doc): boolean {
+  const { store } = ydoc;
+  const parked = store.pendingStructs !== null || store.pendingDs !== null;
+  store.pendingStructs = null;
+  store.pendingDs = null;
+  return parked;
+}
+
+/**
  * The y-protocols sync sub-messages, and ours: `saved` tells a client that the server has persisted
  * its first `n` updates on this connection (step 2s and updates, counted from 1 after `hello`), so it
  * may forget them. Until then it keeps them, in memory and in its store.

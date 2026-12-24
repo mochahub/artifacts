@@ -1,3 +1,4 @@
+/* A phone shows the cover at about a quarter of its size, so nothing on it is under 32px. */
 .cover {
   position: relative;
   width: 1200px;
@@ -26,7 +27,7 @@
   letter-spacing: -0.04em;
 }
 .cover .week span {
-  font: 600 22px var(--art-ui);
+  font: 600 36px var(--art-ui);
 }
 .cover .body {
   position: absolute;
@@ -39,9 +40,12 @@
 }
 .cover h1 {
   margin: 0 0 auto;
-  font: 800 48px / 1.06 var(--art-display);
+  font: 800 62px / 1.05 var(--art-display);
   letter-spacing: -0.02em;
 }
+.cover .art-stats > * {
+  font-size: 32px;
+}
 .cover .art-stats b {
-  font-size: 54px;
+  font-size: 84px;
 }

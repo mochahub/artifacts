@@ -93,6 +93,24 @@ export function resolveLink(href: string, { base, origin, current, pages }: Link
   return { kind: "open", url: url.href };
 }
 
+/** Two links out of the artifact can't be followed closer together than this: a press is one of them. */
+const FOLLOW_GAP_MS = 400;
+/** The longest a browser goes on counting a press. */
+const ACTIVATION_MS = 5_000;
+
+/**
+ * Whether a link the page handed over is one a person pressed there. The browser counts a press on the
+ * viewer's own buttons too, so for as long as one of those could be what it is counting, a link that
+ * leaves the artifact is only offered. A page beside this one is still inside it, and opens as before.
+ */
+export function pressedThere(
+  kind: LinkAction["kind"],
+  { active, now, ownPress, followed }: { active: boolean; now: number; ownPress: number; followed: number },
+) {
+  if (!active || kind === "page") return active;
+  return now - ownPress > ACTIVATION_MS && now - followed > FOLLOW_GAP_MS;
+}
+
 /** What a link the viewer will carry out looks like to a person: somewhere to go, with words for it. */
 export type Press = { href: string; label: string; outside?: true; download?: true };
 

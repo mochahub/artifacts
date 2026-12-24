@@ -2,21 +2,21 @@ import type { Artifact, ArtifactLinks, Thread, VersionPageOf } from "@artifacts/
 import { articleStyle } from "@artifacts/schema/theme-css";
 import { useSignal } from "@preact/signals";
 import { ALargeSmall, Diff, List, ShieldAlert } from "lucide-preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
 import { MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { ThemeSwitcher } from "../components/theme-switcher.tsx";
 import { useEditing } from "../editing/entry.tsx";
-import { plural } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
-import type { Remote } from "../poll.ts";
+import { type Remote, usePoll } from "../poll.ts";
 import type { Lines } from "../review/selection.ts";
 import { SelectionButton } from "../review/selection-button.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
 import { useReview } from "../review/use-review.tsx";
 import { readStored, writeStored } from "../storage.ts";
+import { changeLine } from "./change-line.ts";
 import { firstChange, markChanges } from "./diff.ts";
 import { markDownloads, markLinkCards } from "./link-cards.ts";
 import { decorate, quoteFromSelection } from "./marks.ts";
@@ -30,6 +30,8 @@ type Props = {
   /** The version this one is compared with, if any. */
   previous: number | null;
   latest: boolean;
+  /** The page's words, as the server sent them (routes/page.tsx). */
+  text: Remote<string>;
   threads: Remote<Thread[]>;
   onPages(anchor: HTMLButtonElement, menu?: PageMenu): void;
   onVersions?(): void;
@@ -55,6 +57,7 @@ export function ArticleView({
   version,
   previous,
   latest,
+  text,
   threads,
   onPages,
   onLatest,
@@ -85,11 +88,7 @@ export function ArticleView({
   const size = useSignal(Number(stored("size", "19")));
   // "theme" until the reader picks: an artifact's own font, and a choice of theirs that isn't stored.
   const font = useSignal(stored("font", page.theme?.font ? "theme" : "serif"));
-  // Places changed since `previous`, once both versions are in; "new" when the page wasn't in it.
-  const changed = useSignal<number | "new" | null>(null);
   const loaded = useSignal(0);
-  const failed = useSignal(false);
-  const attempt = useSignal(0);
   const picking = useSignal(false);
   const review = useReview({
     artifact,
@@ -112,9 +111,6 @@ export function ArticleView({
   };
   const toggleChanges = () => {
     changes.value = !changes.value;
-    // Marks below the fold look like nothing changed on a phone: bring the first one into view.
-    const first = changes.value && body.current ? firstChange(body.current) : null;
-    if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "center", behavior: "smooth" }));
   };
   const canComment = artifact.permissions.comment && latest;
   const editing = useEditing({
@@ -130,7 +126,6 @@ export function ArticleView({
       else picking.value = true;
     },
     onRead() {
-      attempt.value += 1;
       onLatest?.();
     },
   });
@@ -151,6 +146,46 @@ export function ArticleView({
   });
   const where = (key: string) =>
     `${page.title ?? page.key} / ${page.outline?.find((o) => o.id === key.split("/")[0])?.title ?? key}`;
+
+  // Sanitized by the server at commit (05); only `artifacts:blob/` needs mapping.
+  const useMapped = (html: string | null) =>
+    useMemo(() => html?.replaceAll("artifacts:blob/", renderUrl(artifact.id, "")) ?? null, [html]);
+  const html = useMapped(text.data.value);
+  // Only for the changes: the page is read without waiting for it.
+  const before = usePoll<string>(previous ? articleUrl(artifact.id, previous, page.key) : null, 3_600_000, {
+    text: true,
+  });
+  const old = useMapped(before.loading ? null : before.data.value);
+  const marked = useMemo(() => (html !== null && old !== null ? markChanges(html, old) : null), [html, old]);
+  const line = changeLine({
+    version,
+    previous,
+    expected: page.blocks.some((block) => block.changed),
+    // A page the version before didn't have answers 404: all of it is new.
+    found: marked ? marked.count : before.error.value?.status === 404 ? "new" : null,
+    asked: changes.value,
+  });
+  const drawn = changes.value && marked ? marked.html : html;
+  // Before paint, so a page that is here shows with its words and not a frame before them.
+  useLayoutEffect(() => {
+    const root = body.current;
+    if (!root || drawn === null) return;
+    // The publisher's theme stops at this element: the review UI around it keeps its own look.
+    for (const [name, value] of Object.entries(articleStyle(page.theme))) root.style.setProperty(name, value);
+    const pictures = [...root.querySelectorAll("img")];
+    root.innerHTML = drawn;
+    // The ones already on screen stay: a new element would blink while it decodes.
+    for (const img of root.querySelectorAll("img")) {
+      const same = pictures.findIndex((picture) => picture.isEqualNode(img));
+      if (same >= 0) img.replaceWith(...pictures.splice(same, 1));
+    }
+    markLinkCards(root);
+    markDownloads(root);
+    loaded.value += 1;
+    // Marks below the fold look like nothing changed on a phone: bring the first one into view.
+    const first = changes.value ? firstChange(root) : null;
+    if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }, [drawn, page.theme]);
 
   // Only when the marks change: redrawing them on every poll would disturb a selection in progress.
   useEffect(() => {
@@ -219,37 +254,6 @@ export function ArticleView({
   }, [size.value, font.value]);
 
   useEffect(() => {
-    let live = true;
-    const article = (n: number) =>
-      api<string>(articleUrl(artifact.id, n, page.key), { text: true }).then(
-        // Sanitized by the server at commit (05); only `artifacts:blob/` needs mapping.
-        (html) => html.replaceAll("artifacts:blob/", renderUrl(artifact.id, "")),
-      );
-    // A page the version before didn't have answers 404: all of it is new.
-    const before = previous ? article(previous).catch(() => null) : Promise.resolve(undefined);
-    failed.value = false;
-    Promise.all([article(version), before]).then(
-      ([html, old]) => {
-        if (!live || !body.current) return;
-        // The publisher's theme stops at this element: the review UI around it keeps its own look.
-        for (const [name, value] of Object.entries(articleStyle(page.theme))) {
-          body.current.style.setProperty(name, value);
-        }
-        body.current.innerHTML = html;
-        changed.value = old === undefined ? null : old === null ? "new" : markChanges(body.current, old);
-        markLinkCards(body.current);
-        markDownloads(body.current);
-        loaded.value += 1;
-      },
-      () => {
-        if (live) failed.value = true;
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [artifact.id, version, previous, page, attempt.value]);
-  useEffect(() => {
     let sent = 0;
     const onScroll = () => {
       const now = Date.now();
@@ -279,24 +283,18 @@ export function ArticleView({
             : { "--read-font": font.value === "serif" ? "var(--serif)" : "var(--ui)" }),
         }}
       >
-        {(changes.value || (typeof changed.value === "number" && changed.value > 0)) && (
-          <div class="banner" style="margin-bottom:16px">
+        {line && (
+          <div class="banner chg-line">
             <Diff class="chev" style="color:var(--agent-word)" />
             <span class="grow">
-              {changed.value === null
-                ? "This is the first version."
-                : changed.value === "new"
-                  ? `This page is new in v${version}.`
-                  : changed.value === 0
-                    ? `Nothing on this page changed since v${previous}.`
-                    : `Changed in ${plural(changed.value, "place")} since v${previous}.`}
-              {changes.value && typeof changed.value === "number" && changed.value > 0 && (
+              {line}
+              {changes.value && marked && marked.count > 0 && (
                 <span class="chg-key">
                   <ins class="chg">Added</ins> <del class="chg gap-l">Removed</del>
                 </span>
               )}
             </span>
-            {typeof changed.value === "number" && changed.value > 0 && (
+            {marked && marked.count > 0 && (
               <button type="button" class="vchip" onClick={toggleChanges}>
                 {changes.value ? "Hide" : "Show"}
               </button>
@@ -309,13 +307,7 @@ export function ArticleView({
           <span>{page.readingMinutes} min read</span>
           <span class="word agent">v{version}</span>
         </div>
-        {failed.value && (
-          <LoadFailed
-            retry={() => {
-              attempt.value += 1;
-            }}
-          />
-        )}
+        {html === null && <LoadFailed retry={text.refresh} />}
         {links.value?.untrusted && (
           <p class="wiki-trust word">
             <ShieldAlert />

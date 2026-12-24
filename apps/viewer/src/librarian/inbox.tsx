@@ -4,6 +4,7 @@ import { useEffect } from "preact/hooks";
 import { useRoute } from "preact-iso";
 import { api, post } from "../api.ts";
 import { SignedIn } from "../components/guard.tsx";
+import { Select } from "../components/select.tsx";
 import { Frame, isAdmin } from "../routes/settings/frame.tsx";
 import { safeError, statusLabel } from "./common.ts";
 import "./librarian.css";
@@ -151,13 +152,17 @@ function InboxView() {
     <Frame
       title="Sources"
       back={slug ? `/${encodeURIComponent(slug)}` : "/projects"}
-      backLabel={slug ? "Wiki" : "Projects"}
+      backLabel={slug ? "Wiki" : "Library"}
     >
       <div class="librarian">
         <p>
           Adding a source only queues it. If Librarian is off, it stays queued until an admin enables runs.
         </p>
-        {isAdmin() && <a href="/settings/librarian">Librarian settings</a>}
+        {isAdmin() && (
+          <a class="linkish" href="/settings/librarian">
+            Librarian settings
+          </a>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -165,7 +170,7 @@ function InboxView() {
           }}
         >
           <label for="inbox-wiki">Target wiki</label>
-          <select
+          <Select
             class="field"
             id="inbox-wiki"
             required
@@ -182,7 +187,7 @@ function InboxView() {
                 {p.name}
               </option>
             ))}
-          </select>
+          </Select>
           <div class="seg">
             {(["text", "file", "url"] as const).map((k) => (
               <button

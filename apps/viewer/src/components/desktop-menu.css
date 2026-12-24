@@ -38,11 +38,8 @@
 }
 .desktop-menu-version {
   flex: none;
-  padding: 1px 4px;
-  border: 1px solid var(--sep);
-  border-radius: 4px;
-  color: var(--tx2);
-  font: 11px var(--mono);
+  color: var(--agent-word);
+  font: 600 13px var(--ui);
 }
 .desktop-menu .group {
   border-radius: 0;
@@ -141,7 +138,7 @@
   padding: 1px 5px;
   border: 1px solid var(--sep);
   border-radius: 4px;
-  color: var(--tx3);
-  font: 500 11px / 1.35 var(--mono);
+  color: var(--tx2);
+  font: 500 11px / 1.35 var(--ui);
   text-align: center;
 }

@@ -76,7 +76,9 @@ function AdminSettings() {
     <Frame title="Librarian">
       <div class="librarian">
         <p class="ss">Admin only. Saving setup or a key never enables runs.</p>
-        <a href="/settings/librarian/runs">Run logs</a>
+        <a class="linkish" href="/settings/librarian/runs">
+          Run logs
+        </a>
         {!body && !error.value && <p role="status">Loading settings…</p>}
         {body && (
           <div class="columns">

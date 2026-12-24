@@ -6,11 +6,12 @@ import { useEffect, useRef } from "preact/hooks";
 import { message, post } from "../api.ts";
 import { AgentMark, Avatar } from "../components/cards.tsx";
 import { Sheet } from "../components/sheet.tsx";
-import { agentShort, ago, capitalize } from "../format.ts";
+import { agentShort, ago, capitalize, plural } from "../format.ts";
 import { askInstall, shouldAsk } from "../notify.ts";
 import { compareHref } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import { me } from "../session.ts";
+import { useKeptText } from "./kept.ts";
 import { agentPrompt } from "./prompt.ts";
 
 /**
@@ -83,7 +84,7 @@ export function CommentSheet({
   onPosted(thread: Thread): void;
 }) {
   useKeyboardInset();
-  const body = useSignal("");
+  const body = useKeptText(`${artifact.id}.${draft.pageKey}`);
   useStillWriting(artifact, body.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
@@ -91,12 +92,18 @@ export function CommentSheet({
   const busy = useSignal(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
     if (!needsName) field.current?.focus();
+    // After what was kept from last time.
+    field.current?.setSelectionRange(body.value.length, body.value.length);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
+    return () => {
+      removeEventListener("keydown", onKey);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
 
   const canPost = !busy.value && Boolean(body.value.trim()) && (!needsName || Boolean(name.value.trim()));
@@ -112,6 +119,7 @@ export function CommentSheet({
         guestName: needsName ? name.value : undefined,
       });
       if (needsName) namedGuests.add(artifact);
+      body.value = "";
       onPosted(thread);
       if (me.value && shouldAsk()) askInstall.value = true;
     } catch (failure) {
@@ -212,7 +220,7 @@ export function ThreadSheet({
   onClose(): void;
 }) {
   useKeyboardInset();
-  const reply = useSignal("");
+  const reply = useKeptText(`thread.${thread.id}`);
   useStillWriting(artifact, reply.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
@@ -459,10 +467,13 @@ export function CommentsPanel(list: ListProps) {
  */
 export function DecideSheet({
   artifact,
+  version,
   onClose,
   onDone,
 }: {
   artifact: Artifact;
+  /** The one on screen. A newer one may be out, and nobody signs off what they haven't read. */
+  version: number;
   onClose(): void;
   onDone(): void;
 }) {
@@ -473,7 +484,7 @@ export function DecideSheet({
   async function submit() {
     try {
       await post(`/api/artifacts/${artifact.id}/decisions`, {
-        version: artifact.latestVersion,
+        version,
         kind: kind.value,
         note: note.value || null,
       });
@@ -495,7 +506,7 @@ export function DecideSheet({
     );
   }
   return (
-    <Sheet title={`Decide on v${artifact.latestVersion}`} onClose={onClose}>
+    <Sheet title={`Decide on v${version}`} onClose={onClose}>
       <div class="seg">
         <button
           type="button"
@@ -528,7 +539,9 @@ export function DecideSheet({
           note.value = e.currentTarget.value;
         }}
       />
-      {artifact.counts.open > 0 && <p class="fn">{artifact.counts.open} open comments go with it.</p>}
+      {artifact.counts.open > 0 && (
+        <p class="fn">{plural(artifact.counts.open, "open comment")} on this artifact.</p>
+      )}
       {error.value && <p class="err">{error.value}</p>}
       <button type="button" class="btn ink" onClick={submit}>
         {kind.value === "approved" ? "Approve" : "Request changes"}

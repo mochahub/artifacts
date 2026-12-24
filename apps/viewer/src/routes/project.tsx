@@ -5,6 +5,7 @@ import { ArtifactTile } from "../components/cards.tsx";
 import { SignedIn } from "../components/guard.tsx";
 import { type Folder, FolderSheet, type SpaceContents, spaceApi } from "../components/library-folders.tsx";
 import { Loaded, NotFound } from "../components/loaded.tsx";
+import { orFailed, RouteFailed } from "../components/or-failed.tsx";
 import { PlaceholderTiles } from "../components/placeholder.tsx";
 import { ProjectShareSheet } from "../components/share.tsx";
 import { Shell } from "../components/shell.tsx";
@@ -13,7 +14,7 @@ import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
 import { useTitle } from "../title.ts";
 
-const WikiHome = lazy(() => import("../wiki/home.tsx").then((m) => m.WikiHome));
+const WikiHome = lazy(orFailed(() => import("../wiki/home.tsx").then((m) => m.WikiHome), RouteFailed));
 
 const FILTERS = [
   ["all", "All"],
@@ -52,6 +53,18 @@ function Project() {
   const currentFolder = folders.find(({ id }) => id === folderId);
   const childFolders = folders.filter(({ parentId }) => parentId === folderId);
   const managing = contents?.manageFolders;
+  const foldered = !!currentFolder || childFolders.length > 0;
+  const newFolder = managing && (
+    <button
+      type="button"
+      class="btn soft fit"
+      onClick={() => {
+        editingFolder.value = null;
+      }}
+    >
+      New folder
+    </button>
+  );
   useTitle(project?.name);
   // A project answers 404 when nothing in it is visible; never 410 (03).
   if (poll.error.value?.status === 404) return <NotFound />;
@@ -128,25 +141,17 @@ function Project() {
           </button>
         ))}
       </fieldset>
-      <div class="row">
-        {currentFolder && (
-          <button type="button" class="btn soft" onClick={() => navigate(currentFolder.parentId)}>
-            <ChevronLeft /> Back to parent
-          </button>
-        )}
-        <h2 class="gh grow">{currentFolder?.name ?? "Folders"}</h2>
-        {managing && (
-          <button
-            type="button"
-            class="btn soft fit"
-            onClick={() => {
-              editingFolder.value = null;
-            }}
-          >
-            New folder
-          </button>
-        )}
-      </div>
+      {foldered && (
+        <div class="row">
+          {currentFolder && (
+            <button type="button" class="btn soft fit" onClick={() => navigate(currentFolder.parentId)}>
+              <ChevronLeft /> Back to parent
+            </button>
+          )}
+          <h2 class="gh grow">{currentFolder?.name ?? "Folders"}</h2>
+          {newFolder}
+        </div>
+      )}
       {childFolders.length > 0 && (
         <div class="group">
           {childFolders.map((folder) => (
@@ -177,7 +182,10 @@ function Project() {
           );
           return (
             <>
-              <h2 class="gh">Items</h2>
+              <div class="row">
+                <h2 class="gh grow">Items</h2>
+                {!foldered && newFolder}
+              </div>
               <div class="grid" aria-busy={poll.loading}>
                 {filtered.map((card) => (
                   <div class="library-item" key={card.id}>

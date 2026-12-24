@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   Artifact,
-  isBundlePath,
   KEY_PATTERN,
   LibraryFrames,
   LibraryPage,
@@ -16,7 +15,8 @@ import {
   VersionBundle,
   type VersionRow,
 } from "@artifacts/schema";
-import { isGenerated, LOCAL, MANIFEST, PROJECT_RULES, WORK } from "../bundle/layout.ts";
+import { isGenerated, LEFT_OUT, MANIFEST, WORK } from "../bundle/layout.ts";
+import { isBrandFont, refusal, setAside } from "../bundle/left-out.ts";
 import type { Client } from "../client.ts";
 import type { Input } from "../command.ts";
 import { gitRepo, repoRoot } from "../git.ts";
@@ -192,9 +192,7 @@ export async function viewCommand(
 
 /** Where a file from the server may land: it's another person's upload, so its path decides nothing. */
 export function safeTarget(root: string, path: string) {
-  if (!isBundlePath(path)) return null;
-  const parts = path.split("/");
-  if (parts.at(-1) === PROJECT_RULES || parts[0] === LOCAL) return null;
+  if (refusal(path)) return null;
   const target = resolve(root, path);
   return target.startsWith(`${resolve(root)}${sep}`) ? target : null;
 }
@@ -215,7 +213,7 @@ export async function writeFiles(
   keep: (path: string) => boolean,
   cache: Map<string, Uint8Array> = new Map(),
 ) {
-  const skipped: string[] = [];
+  const skipped: { path: string; hash: string; body: Uint8Array }[] = [];
   let written = 0;
   const queue = files.filter((file) => keep(file.path));
   await Promise.all(
@@ -223,20 +221,28 @@ export async function writeFiles(
       for (;;) {
         const file = queue.shift();
         if (!file) return;
-        const target = safeTarget(root, file.path);
-        if (!target) {
-          skipped.push(file.path);
-          continue;
-        }
         const body = cache.get(file.hash) ?? (await download(file.url, file.hash));
         cache.set(file.hash, body);
+        const target = safeTarget(root, file.path);
+        if (!target) {
+          skipped.push({ path: file.path, hash: file.hash, body });
+          continue;
+        }
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, body);
         written += 1;
       }
     }),
   );
-  return { written, skipped };
+  return { written, skipped: skipped.sort((a, b) => (a.path < b.path ? -1 : 1)) };
+}
+
+/** Each file that wasn't written, and why. */
+export function sayLeftOut(paths: { path: string; name?: string }[], then: string, out: Output) {
+  if (paths.length === 0) return;
+  out.warn(`! Left out ${paths.length === 1 ? "1 file" : `${paths.length} files`}:`);
+  for (const { path, name } of paths) out.warn(`    ${JSON.stringify(name ?? path)}: ${refusal(path)}`);
+  out.warn(`  ${then}`);
 }
 
 export const isEmpty = (path: string) => !existsSync(path) || readdirSync(path).length === 0;
@@ -263,7 +269,12 @@ export async function pullCommand(
   const building = `${root}.pulling-${process.pid}`;
   mkdirSync(building, { recursive: true });
   try {
-    const { written, skipped } = await writeFiles(building, bundle.files, (path) => !isGenerated(path));
+    const { written, skipped } = await writeFiles(
+      building,
+      bundle.files,
+      (path) => !isGenerated(path) && !isBrandFont(path),
+    );
+    setAside(building, bundle.version, skipped);
     if (bundle.rebuilt) {
       writeFileSync(join(building, MANIFEST), `${JSON.stringify(bundle.manifest, null, 2)}\n`);
     }
@@ -276,7 +287,7 @@ export async function pullCommand(
       version: bundle.version,
       root,
       files: written,
-      skipped,
+      skipped: skipped.map((file) => file.path),
       rebuilt: bundle.rebuilt,
     };
     out.result(result, () => {
@@ -286,7 +297,11 @@ export async function pullCommand(
           "! This version predates stored manifests, so artifact.json is a best guess. Check its paths.",
         );
       }
-      if (skipped.length > 0) out.warn(`! Left out: ${skipped.join(", ")}`);
+      sayLeftOut(
+        skipped,
+        `Copies are in ${join(root, LEFT_OUT)}. The next publish from here won't have these files unless you put them back.`,
+        out,
+      );
     });
   } finally {
     rmSync(building, { recursive: true, force: true });
@@ -321,7 +336,7 @@ export async function exportCommand(
   const cards = await allCards(client, project);
   const cache = new Map<string, Uint8Array>();
   let versions = 0;
-  const skipped: string[] = [];
+  const skipped: { path: string; name: string }[] = [];
   for (const entry of cards) {
     const base = join(root, entry.slug);
     const artifact = Artifact.parse(await client.get(`/api/artifacts/by-slug/${project}/${entry.slug}`));
@@ -337,15 +352,17 @@ export async function exportCommand(
         ),
       );
       const dir = join(base, `v${n}`);
-      const done = await writeFiles(dir, bundle.files, () => true, cache);
-      skipped.push(...done.skipped);
+      const done = await writeFiles(dir, bundle.files, (path) => !isBrandFont(path), cache);
+      setAside(dir, n, done.skipped);
+      skipped.push(...done.skipped.map(({ path }) => ({ path, name: `${entry.slug}/v${n}/${path}` })));
       if (bundle.rebuilt) json(join(dir, MANIFEST), bundle.manifest);
       versions += 1;
     }
   }
-  const result = { project, dir: root, artifacts: cards.length, versions, skipped };
+  const left = skipped.map((file) => file.name);
+  const result = { project, dir: root, artifacts: cards.length, versions, skipped: left };
   out.result(result, () => {
     out.say(`✓ Exported ${cards.length} artifacts and ${versions} versions to ${root}`);
-    if (skipped.length > 0) out.warn(`! Left out: ${skipped.join(", ")}`);
+    sayLeftOut(skipped, `Copies are in ${LEFT_OUT} in each version's folder.`, out);
   });
 }

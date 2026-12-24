@@ -103,8 +103,10 @@ test("desktop More opens compact dialogs for every artifact action", async ({ pa
   const routing = await menu.locator(".delivery-destination").boundingBox();
   const change = await moreItem(menu, "Change").boundingBox();
   assert(routing && change);
-  expect(routing.height).toBeLessThanOrEqual(34);
-  expect(change.width).toBeLessThan(64);
+  // "Comments go to" and the thread's own line: two lines, and no more.
+  expect(routing.height).toBeLessThanOrEqual(44);
+  // Change stays a word at the end of the row. A wider system font than Apple's needs a few pixels more.
+  expect(change.width).toBeLessThan(72);
   await page.emulateMedia({ colorScheme: "light" });
   await capture(page, "desktop-menu-light");
   await page.emulateMedia({ colorScheme: "dark" });

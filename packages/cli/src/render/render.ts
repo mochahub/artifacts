@@ -15,6 +15,7 @@ import { fontFaceCss, fontPath, themeCss } from "@artifacts/schema/theme-css";
 import type { Caller } from "../../../sandbox/src/index.js";
 import type { LocalBrand } from "../brand/cache.ts";
 import { asBun } from "../bun.ts";
+import { type BuildMeta, outsideInput } from "../bundle/inputs.ts";
 import {
   articleHtmlPath,
   BACKEND_BUNDLE,
@@ -33,7 +34,7 @@ import {
 import { sha256 } from "../hash.ts";
 import type { Problem } from "../lint/problem.ts";
 import { CliError, type Output } from "../output.ts";
-import { ensureHelper } from "./install.ts";
+import { ensureHelper, playwrightCommand } from "./install.ts";
 
 const GAP = 80;
 /** Who a backend serves during a render: a member who can't write, so renders never depend on saved data. */
@@ -107,15 +108,26 @@ function fixtures(root: string) {
 
 const MAX_BACKEND = 1024 * 1024;
 
-/** One ES module with no imports (05). */
-function bundleBackend(root: string, src: string, outDir: string) {
+/** One ES module with no imports (05). Macros are off, because they run while it's built. */
+export function bundleBackend(root: string, src: string, outDir: string) {
   const path = join(outDir, BACKEND_BUNDLE);
-  const build = asBun(
-    // "./" so a src that starts with a dash is a file, not an option to bun build.
-    ["build", `./${src}`, "--target=browser", "--format=esm", "--minify", `--outfile=${path}`],
-    root,
-  );
+  const meta = join(outDir, "backend-meta.json");
+  const build = asBun([
+    "build",
+    join(root, src),
+    "--no-macros",
+    "--target=browser",
+    "--format=esm",
+    "--minify",
+    `--outfile=${path}`,
+    `--metafile=${meta}`,
+  ]);
   if (!build.success) throw new CliError(`The backend didn't bundle:\n${build.stderr.toString()}`);
+  const outside = outsideInput(root, JSON.parse(readFileSync(meta, "utf8")) as BuildMeta);
+  if (outside) {
+    rmSync(path);
+    throw new CliError(`✗ files/outside  ${outside}`);
+  }
   return path;
 }
 
@@ -150,12 +162,21 @@ function backendProblems(source: string): Problem[] {
   return problems;
 }
 
-function runHelper<T = HelperResult>(root: string, job: Record<string, unknown>, out: Output): T {
+function runHelper<T = HelperResult>(job: Record<string, unknown>, out: Output): T {
   const dir = ensureHelper(out);
   const jobPath = join(job.out as string, "job.json");
   writeFileSync(jobPath, JSON.stringify(job));
-  const result = asBun([join(dir, "render.mjs"), jobPath], root);
-  if (!result.success) throw new CliError(`Rendering failed:\n${result.stderr.toString()}`);
+  const result = asBun([join(dir, "render.mjs"), jobPath]);
+  if (!result.success) {
+    const error = result.stderr.toString();
+    // Playwright's own advice would install another version's browser, somewhere else.
+    if (error.includes("Executable doesn't exist")) {
+      throw new CliError(
+        `WebKit isn't where it was installed. Put it back with:\n${playwrightCommand("install webkit")}`,
+      );
+    }
+    throw new CliError(`Rendering failed:\n${error}`);
+  }
   return JSON.parse(readFileSync(join(job.out as string, "result.json"), "utf8"));
 }
 
@@ -171,7 +192,6 @@ export function captureCovers(
   backend?: string,
 ) {
   return runHelper<Pick<HelperResult, "covers" | "problems">>(
-    root,
     {
       root,
       out: outDir,
@@ -239,7 +259,6 @@ export function render(
     : [];
 
   const helper = runHelper(
-    root,
     {
       root,
       backend: backendPath

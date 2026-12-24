@@ -149,15 +149,15 @@ The look comes from the mock boards in [`docs/mocks/boards/`](docs/mocks/boards/
 
 - The canvas is dark (`#1b1d22` with a faint dot grid). Pages follow the system theme.
 - **Yellow `#ffd84d`** is a person's mark: pins, highlighted text, open counts, Resolve and Post.
-- **Violet `#8f7cff`** is an agent's change: version numbers, changed-frame outlines, changed-paragraph dots, agent replies.
+- **Blue `#2b8cd6`** is an agent's change: version numbers, changed-frame outlines, changed-paragraph dots, agent replies.
 - Titles use the system serif. Everything else uses the system UI font.
 - Copy is in sentence case, and a button says what happens ("Request changes").
 
 **Forbidden patterns.** These were rejected on purpose. A change that adds one will be sent back.
 
 - A coloured bar down the edge of a card, thread or quote.
-- Sparkle icons for AI or agents. Agents sign with initials in a violet rounded square ("Cl", "Cx").
-- Tinted pill backgrounds on word labels. Labels are coloured words, and only numeric counts get a filled badge.
+- Sparkle icons for AI or agents, and initials in a coloured square. Agents sign with a blue pencil in a soft disc.
+- Tinted pill backgrounds on word labels. Labels are coloured words, and only numeric counts get a filled badge: yellow for open marks, blue for agent counts.
 - Middle dots joining text ("A · B"). Use commas or separate lines.
 - "›" or "→" appended to link text. A version range such as "v4 → v5" is fine.
 - Gradient washes as decoration.

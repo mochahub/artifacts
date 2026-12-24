@@ -11,9 +11,13 @@ import {
 } from "@artifacts/schema";
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { pages } from "../src/db/schema.ts";
+import { lockArtifact, lockBlobs } from "../src/db/locks.ts";
+import { blobs, pages } from "../src/db/schema.ts";
+import { collectGarbage } from "../src/jobs/index.ts";
+import { blobKey } from "../src/layout.ts";
 import { backfillArticleCovers } from "../src/library/covers.ts";
-import { claim, OWNER, signIn, startTestServer, type TestServer } from "./helpers.ts";
+import { knownBlobs, putBlob } from "../src/publish/blobs.ts";
+import { claim, lockWaiters, OWNER, signIn, startTestServer, type TestServer } from "./helpers.ts";
 import { makePerson } from "./publish-helper.ts";
 
 let t: TestServer;
@@ -200,4 +204,82 @@ test("prototype covers are additive and replaceable in place by a publisher", as
   const after = await detail("prototype");
   expect(after.latestVersion).toBe(2);
   expect(after.cover).toEqual({ renderHash: result.hash, w: width, h: height });
+});
+
+const holds = async (hash: string) =>
+  (await t.server.bucket.head(blobKey(hash))) !== null &&
+  (await knownBlobs(t.server.deps, owner.orgId, [hash])).has(hash);
+
+test("a cover sent while clean-up runs is still there when the page names it", async () => {
+  const { width, height } = PROTOTYPE_COVER;
+  const live = file("index.html", "<p>Swept</p>");
+  const legacy = page("prototype", { livePath: live.path });
+  expect((await publish("swept", [legacy], [live])).status).toBe(200);
+  const { id } = await detail("swept");
+  // Stored long ago, by a version that is gone.
+  const cover = await image(width, height, "#887766");
+  const hash = await putBlob(t.server.deps, owner.orgId, new Uint8Array(cover), "image/webp");
+  t.clock.advance(25 * 3600_000);
+
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const locked = Promise.withResolvers<void>();
+  const publishing = t.server.db.transaction(async (tx) => {
+    await lockArtifact(tx, id, "content");
+    locked.resolve();
+    await released;
+  });
+  await locked.promise;
+  const sent = t.api(`/api/artifacts/${id}/v/1/cover/${legacy.key}`, {
+    method: "PUT",
+    bearer: owner.token,
+    body: new Uint8Array(cover),
+  });
+  await lockWaiters(t);
+  await collectGarbage(t.server.deps);
+  expect(await holds(hash)).toBe(false);
+  release();
+  await publishing;
+  expect((await sent).status).toBe(200);
+  expect((await detail("swept")).cover).toMatchObject({ renderHash: hash });
+  expect(await holds(hash)).toBe(true);
+});
+
+test("the backfill never names a cover that clean-up took, and makes it again next time", async () => {
+  const picture = file("old.webp", await image(900, 900, "#665544"), "image/webp");
+  const html = file("old.html", `<img src="artifacts:blob/${picture.sha256}">`);
+  const committed = await publish("filled", [page("article", { htmlHash: html.sha256 })], [html, picture]);
+  expect(committed.status).toBe(200);
+  const { cover } = await detail("filled");
+  if (!("renderHash" in cover)) throw new Error("No cover");
+  const hash = cover.renderHash;
+  const byHtml = sql`${pages.meta}->>'htmlHash' = ${html.sha256}`;
+  const named = async () => {
+    const [row] = await t.server.db.select({ meta: pages.meta }).from(pages).where(byHtml);
+    return row?.meta.cover?.hash;
+  };
+  await t.server.db
+    .update(pages)
+    .set({ meta: sql`${pages.meta} - 'cover'` })
+    .where(byHtml);
+
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const locked = Promise.withResolvers<void>();
+  const cleaning = t.server.db.transaction(async (tx) => {
+    await lockBlobs(tx, "exclusive");
+    locked.resolve();
+    await released;
+    await tx.delete(blobs).where(eq(blobs.hash, hash));
+    await t.server.bucket.delete(blobKey(hash));
+  });
+  await locked.promise;
+  const filling = backfillArticleCovers(t.server.deps);
+  await lockWaiters(t, 1, async () => (await named()) !== undefined);
+  release();
+  await cleaning;
+  await filling;
+  expect(await named()).toBeUndefined();
+
+  await backfillArticleCovers(t.server.deps);
+  expect(await named()).toBe(hash);
+  expect(await holds(hash)).toBe(true);
 });

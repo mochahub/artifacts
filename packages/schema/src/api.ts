@@ -366,6 +366,8 @@ export const ArtifactStatus = z.object({
 export const ArtifactCard = z.object({
   id: Id,
   project: z.string(),
+  /** The project's display name. Absent from older servers, so fall back to `project`. */
+  projectName: z.string().optional(),
   slug: z.string(),
   title: z.string(),
   /** An image and its dimensions, or text for the typographic cover. */
@@ -407,8 +409,6 @@ export const Decision = z.object({
 });
 
 export const Artifact = ArtifactCard.extend({
-  /** The project's display name, for the back link. Absent from older servers. */
-  projectName: z.string().optional(),
   ownerName: z.string().nullable().optional(),
   /** `wiki` when the project is a wiki, so the viewer shows links and sources. Absent from older servers. */
   projectKind: ProjectKind.optional(),
@@ -1250,15 +1250,17 @@ export type ActivityItem = z.infer<typeof ActivityItem>;
 export type ActivityPage = z.infer<typeof ActivityPage>;
 
 const Found = z.object({ id: Id, project: z.string(), slug: z.string(), title: z.string() });
+/** `projectName` is the project's display name, absent from older servers. */
+const Hit = Found.extend({ projectName: z.string().optional() });
 /** ⌘K and the Search tab (03). */
 export const SearchResults = z.object({
-  artifacts: z.array(Found),
-  pages: z.array(Found.extend({ pageKey: z.string(), pageTitle: z.string().nullable() })),
+  artifacts: z.array(Hit),
+  pages: z.array(Hit.extend({ pageKey: z.string(), pageTitle: z.string().nullable() })),
   comments: z.array(
-    Found.extend({ thread: z.number().int(), pageKey: z.string(), body: z.string(), author: z.string() }),
+    Hit.extend({ thread: z.number().int(), pageKey: z.string(), body: z.string(), author: z.string() }),
   ),
   content: z.array(
-    Found.extend({
+    Hit.extend({
       source: MatchSource,
       pageKey: z.string().nullable(),
       ref: z.string().nullable(),

@@ -1,6 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
-import { box, chooseMore, here, moreSurface, settle, shot, tap, token, watchErrors } from "./helpers.ts";
+import {
+  auth,
+  box,
+  chooseMore,
+  here,
+  moreSurface,
+  settle,
+  shot,
+  tap,
+  token,
+  watchErrors,
+} from "./helpers.ts";
 import { publishCopy } from "./seed.ts";
+import { BASE_URL } from "./stack.ts";
 
 const desktop = { desktop: true };
 
@@ -268,4 +280,72 @@ test("request changes, and the artifact says so", async ({ page }, info) => {
   await next.getByRole("button", { name: "Close" }).click();
   await expect(moreSurface(page).getByText(`Tighten it ${info.project.name}`)).toBeVisible();
   await expect(moreSurface(page).getByText(/^With .*Claude$/)).toBeVisible();
+});
+
+test("a half-written comment waits for the page it is on, until it is posted or cleared", async ({
+  page,
+}, info) => {
+  const slug = `kept-${info.project.name}`;
+  publishCopy(slug, token());
+  const sheet = page.getByRole("dialog", { name: "New comment" });
+  const box = sheet.getByLabel("Comment");
+  const start = async () => {
+    await chooseMore(page, "Comment");
+    await page.locator('[data-block="phase-1"]').click();
+    await expect(box).toBeFocused();
+  };
+  await page.goto(`/camerabuddy/${slug}/plan`);
+  await start();
+  await box.fill("Is pairing really");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await page.reload();
+  await start();
+  await expect(box).toHaveValue("Is pairing really");
+  // It carries on from the end of what was there.
+  await page.keyboard.type(" first?");
+  await sheet.getByRole("button", { name: "Post" }).click();
+  await expect(sheet).toHaveCount(0);
+  await start();
+  await expect(box).toHaveValue("");
+
+  await box.fill("Never mind");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await page.goto("/settings");
+  const kept = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("artifacts.comment.")));
+  expect(await kept()).toHaveLength(1);
+});
+
+test("a reply that is answered after its sheet was closed isn't there to send again", async ({
+  page,
+}, info) => {
+  const slug = `sent-${info.project.name}`;
+  publishCopy(slug, token());
+  const { id } = await (await page.request.get(`/api/artifacts/by-slug/camerabuddy/${slug}`)).json();
+  await page.request.post(`/api/artifacts/${id}/threads`, {
+    headers: { ...auth(), Origin: BASE_URL },
+    data: { pageKey: "plan", anchor: null, body: "First", version: 1 },
+  });
+  const sheet = page.getByRole("dialog").filter({ hasText: "First" });
+  const answers = "**/api/threads/*/comments";
+  await page.goto(`/camerabuddy/${slug}/plan?c=1`);
+  await sheet.getByLabel("Reply").fill("Only once");
+  const slow = Promise.withResolvers<void>();
+  await page.route(answers, async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  const answered = page.waitForResponse(answers);
+  await sheet.getByRole("button", { name: "Send" }).click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+  slow.resolve();
+  await answered;
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes(".thread."))))
+    .toEqual([]);
+  await page.goto(`/camerabuddy/${slug}/plan?c=1`);
+  await expect(sheet).toContainText("Only once");
+  await expect(sheet.getByLabel("Reply")).toHaveValue("");
 });

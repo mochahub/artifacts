@@ -16,10 +16,12 @@ supporting text and 18 px labels. Scale the type with the slide width and cut
 copy until the smallest labels can still be read on a phone. Use `--art-card`
 for the slide against `--art-bg` and keep text in `--art-tx`.
 
-Fit a 16:9 slide into the space above the controls without cropping. At 393 px,
-use the available width and center the slide vertically. Keep Previous, Next
-and the counter below it, reachable with Tab. Support left and right arrows
-and a horizontal swipe without trapping vertical scrolling. Leave the first
+Fit a 16:9 slide into the space above the controls without cropping. On a phone
+held upright the starter makes the slide 4:5 with larger type, because a 16:9 one is
+too small to read there: stack columns and check each slide in both shapes. Keep
+Previous, Next and the counter below it, reachable with Tab. Support the arrow keys,
+Page Up and Page Down (what a presentation remote sends) and a horizontal swipe
+without trapping vertical scrolling. Leave the first
 and last slides visible at the ends of the deck.
 
 Give each slide a stable `data-anchor` such as `pilot-result`. Use content ids
@@ -27,15 +29,10 @@ so reordering slides preserves comments.
 
 ## Build the story for its setting
 
-Decide whether the deck is a live talk or a pre-read. A live talk can let
-the speaker explain the chart and carry detail in notes. A pre-read needs
-standalone claims, enough evidence to interpret the visuals and visible
-sources. Set the length to the audience's time and the decision they need.
-
-Write the slide claims as an outline. The opening should state what matters.
-Add a short overview or section dividers when the deck has several topics.
-Read the claims alone to check whether they follow from each other and lead
-to a clear conclusion. End with an action, decision or discussion prompt.
+Decide whether the deck is a live talk or a pre-read. A talk can carry detail in the
+speaker's notes. A pre-read needs standalone claims, visible sources and enough evidence to
+interpret each visual. Write the claims as an outline first, and read them alone to check
+that they lead to the conclusion.
 
 ## Choose a palette and type treatment
 
@@ -48,6 +45,8 @@ supporting tones and reserve a strong accent for emphasis.
 Keep the review surface in the kit colours above. For a custom deck, pick
 a distinctive display face and a contrasting, legible body face. For
 example, use Barlow Condensed for claims and Source Sans 3 for evidence.
+Ship each font file in the bundle with `@font-face`: nothing loads from Google Fonts
+or any other host.
 A single expressive family can also work when weight and width distinguish
 the roles. The sizes above are the starting scale for a 960 px slide.
 Check text with the fonts that will actually render and give fallback
@@ -83,26 +82,17 @@ detail in notes. Allow room around each slide's strongest element.
 
 ## Check the rendered deck
 
-Open every rendered slide. Look first for clipped text, overlapping
-elements and labels or citations close to an edge. Give a crowded claim
-more width, shorten the copy or split the slide. Keep a figure with its
-unit and give titles room to wrap without colliding with the evidence.
-
-Check the thumbnail sequence for pacing and the full slides for alignment.
-Compare title positions, inter-column gaps and chart label sizes across
-slides of the same kind. Check that photos retain their subject, axes and
-icons have enough contrast, and template placeholders are gone. Re-render
-after fixing a slide and check both neighbouring slides for consistency.
-
-At phone width, navigate the deck and read the smallest essential text.
-Check that cropped images and controls stay clear.
+Open every slide at both widths. Look for clipped text, overlaps, labels near an edge and
+leftover placeholders. Give a crowded claim more width, cut the copy or split the slide.
+Compare title positions, gaps and label sizes across slides of the same kind, then recheck
+the neighbours of any slide you change.
 
 ## Viewer rules
 
 Artifacts' forbidden patterns override the upstream guidance. Avoid coloured
 bars down card edges, sparkle icons, violet for agents, tinted pill labels,
-frosted glass, gradient washes and middle dots between text. Use sentence case
-and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
+frosted glass, gradient washes, middle dots between text and arrows after link
+text. Use sentence case and plain verbs. Yellow `#ffd84d` marks a person's input. Blue `#2b8cd6`
 marks an agent's change.
 
 The viewer's bar sits above the page and nothing of the viewer's lies over it, so

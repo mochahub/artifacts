@@ -14,7 +14,8 @@
     "./mcp": "./src/mcp.ts",
     "./wiki": "./src/wiki.ts",
     "./editing": "./src/editing.ts",
-    "./boards": "./src/boards.ts"
+    "./boards": "./src/boards.ts",
+    "./search": "./src/search.ts"
   },
   "dependencies": {
     "hast-util-sanitize": "^5.0.2",

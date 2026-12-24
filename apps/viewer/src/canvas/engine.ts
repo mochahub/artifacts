@@ -110,6 +110,8 @@ export class CanvasEngine {
   private readonly frames: CanvasFrame[];
   private readonly boards: BoardRecord[];
   private readonly imgs = new Map<string, { el: HTMLImageElement; level: string; box: HTMLElement }>();
+  /** Frames with no picture to show, and the button that asks for it again. */
+  private readonly lost = new Map<string, HTMLButtonElement>();
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pins: Pin[] = [];
   private pinEls = new Map<string, HTMLButtonElement>();
@@ -172,6 +174,9 @@ export class CanvasEngine {
       });
       const img = document.createElement("img");
       img.alt = frame.title ?? frame.key;
+      img.onerror = () => this.lose(frame.key);
+      // A sharper picture can still arrive for a frame whose first one didn't.
+      img.onload = () => this.found(frame.key);
       img.src = options.renderUrl(frame.renders.thumb);
       box.append(img);
       world.append(box);
@@ -313,6 +318,48 @@ export class CanvasEngine {
     this.apply();
   }
 
+  private lose(key: string) {
+    const entry = this.imgs.get(key);
+    if (!entry || this.lost.has(key)) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fr-lost no-pan";
+    button.textContent = "Couldn't load this. Try again";
+    // Whatever stopped one stopped the others, so one press asks for them all.
+    button.addEventListener("click", () => this.retryLost());
+    this.lost.set(key, button);
+    entry.box.classList.add("lost");
+    entry.box.append(button);
+    this.sizeLost();
+  }
+
+  private found(key: string) {
+    this.lost.get(key)?.remove();
+    this.lost.delete(key);
+    this.imgs.get(key)?.box.classList.remove("lost");
+  }
+
+  private retryLost() {
+    for (const key of this.lost.keys()) {
+      const frame = this.frames.find((f) => f.key === key);
+      const entry = this.imgs.get(key);
+      if (!frame || !entry) continue;
+      entry.level = "thumb";
+      // Safari doesn't ask again for a picture that failed while its address stays the same.
+      entry.el.removeAttribute("src");
+      entry.el.src = this.options.renderUrl(frame.renders.thumb);
+    }
+    this.apply();
+  }
+
+  /** The words are read at any zoom, so they undo the canvas's scale, up to what a frame has room for. */
+  private sizeLost() {
+    for (const [key, button] of this.lost) {
+      const width = this.frames.find((f) => f.key === key)?.w ?? 0;
+      button.style.fontSize = `${Math.min(15 / this.s, width / 7)}px`;
+    }
+  }
+
   /** Where a live frame goes, on top of the frame's picture. */
   liveHost(key: string) {
     return this.imgs.get(key)?.box ?? null;
@@ -371,6 +418,7 @@ export class CanvasEngine {
     // The transform as numbers, for tests and tools to read without parsing a matrix.
     Object.assign(this.world.dataset, { x: String(this.x), y: String(this.y), s: String(this.s) });
     this.placePins();
+    this.sizeLost();
     this.options.native?.onView?.();
     if (!this.lodTimer) {
       this.lodTimer = setTimeout(() => {
@@ -406,13 +454,17 @@ export class CanvasEngine {
       const url = this.options.renderUrl(frame.renders[level as keyof CanvasFrame["renders"]]);
       const next = new Image();
       next.src = url;
+      const before = entry.level;
       entry.level = level;
       next
         .decode()
         .then(() => {
           if (entry.level === level) entry.el.src = url;
         })
-        .catch(() => {});
+        .catch(() => {
+          // Not remembered as had, so the next pan or zoom asks again.
+          if (entry.level === level) entry.level = before;
+        });
     }
   }
 

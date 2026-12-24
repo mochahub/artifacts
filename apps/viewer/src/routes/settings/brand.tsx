@@ -9,12 +9,13 @@ import {
   themeStyle,
 } from "@artifacts/schema/theme-css";
 import { useSignal } from "@preact/signals";
-import { ChevronDown, ChevronRight, Copy } from "lucide-preact";
+import { ChevronRight, Copy } from "lucide-preact";
 import { api, del } from "../../api.ts";
 import { copy } from "../../clipboard.ts";
 import { OrgLogo } from "../../components/identity-image.tsx";
 import { ImageSetting } from "../../components/image-setting.tsx";
 import { useAction } from "../../components/reauth.tsx";
+import { Select } from "../../components/select.tsx";
 import { capitalize } from "../../format.ts";
 import { artifactHref } from "../../paths.ts";
 import { usePoll } from "../../poll.ts";
@@ -98,17 +99,14 @@ function FontField({
       <label class="gh" for={id}>
         {label}
       </label>
-      <div class="select">
-        <select id={id} class="field" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
-          <option value="">Template's own</option>
-          {[...Object.keys(FONT_STACKS), ...own].map((name) => (
-            <option key={name} value={name}>
-              {own.includes(name) ? name : capitalize(name)}
-            </option>
-          ))}
-        </select>
-        <ChevronDown aria-hidden="true" />
-      </div>
+      <Select id={id} class="field" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+        <option value="">Template's own</option>
+        {[...Object.keys(FONT_STACKS), ...own].map((name) => (
+          <option key={name} value={name}>
+            {own.includes(name) ? name : capitalize(name)}
+          </option>
+        ))}
+      </Select>
     </>
   );
 }
@@ -285,7 +283,7 @@ export function BrandSettings() {
       )}
       <p class="fn">
         {brand
-          ? `Templates use ${brand.name}. A project's own theme still wins.`
+          ? `Templates use ${brand.name}. An artifact's own theme still wins.`
           : "Templates use their own look."}
       </p>
       {admin && loaded && (

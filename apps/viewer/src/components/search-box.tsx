@@ -1,12 +1,5 @@
-import {
-  parseSearchQuery,
-  SEARCH_FILTER_KEYS,
-  type SearchFilterKey,
-  type SearchFilters,
-  type SearchOptions,
-  type SearchResults,
-  withoutSearchFilter,
-} from "@artifacts/schema";
+import type { SearchFilterKey, SearchFilters, SearchOptions, SearchResults } from "@artifacts/schema";
+import { parseSearchQuery, SEARCH_FILTER_KEYS, withoutSearchFilter } from "@artifacts/schema/search";
 import { batch, useSignal } from "@preact/signals";
 import { Check, Search as SearchIcon, X } from "lucide-preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -126,7 +119,7 @@ export function SearchBox({
         <SearchIcon />
         <input
           ref={field}
-          placeholder="Search artifacts, their text and comments"
+          placeholder="Search titles, text and comments"
           aria-label="Search"
           value={q.value}
           onInput={(event) => {
@@ -267,7 +260,9 @@ function Hits({
         <>
           <h2 class="gh">Artifacts</h2>
           <div class="group">
-            {results.artifacts.map((hit) => row(artifactHref(hit), hit.title, hit.project, hit.id))}
+            {results.artifacts.map((hit) =>
+              row(artifactHref(hit), hit.title, hit.projectName ?? hit.project, hit.id),
+            )}
           </div>
         </>
       )}

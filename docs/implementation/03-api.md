@@ -22,8 +22,9 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
   - `Authorization: Bearer art_…` (CLI and org tokens)
   - the `art_guest` cookie (share-link guests)
   - a path capability token (content host only)
-- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`.
+- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`. A `POST` with a cookie can't have a content type an HTML form can send (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`): that is 403 `csrf` too. One with no body needs no content type.
 - **Caching:** list and detail `GET`s return an `ETag`; clients send `If-None-Match` and get 304. The MVP viewer polls with this (every 10 seconds on an open artifact, 60 seconds elsewhere).
+- **Compression:** the viewer's hashed files go out as `br` or `gzip` when the client accepts one, compressed once per process. JSON of 1 KB or more goes out as `gzip` on the routes whose guard says `compress`: the lists, search, activity, versions, and reading an artifact, a wiki or a board. Their `ETag` is weak then, and matches the same as the strong one. A route can say it only if its answer can hold no secret, such as a token or a signed address (threads, bundles, access, invites, uploads), because the size of a compressed answer can give one away beside text that somebody else wrote. Event streams, pictures, media and answers to a `Range` are never compressed, and an answer that is already encoded isn't encoded again.
 - **Pagination:** cursor-based, `?limit=50&before=<cursor>`; responses have `nextCursor` (null at the end).
 - **Request id:** every response carries `X-Request-Id`, the `requestId` in the logs.
 - **Version header:** every response carries `Artifacts-Version: <server semver>`. The CLI sends `Artifacts-CLI: <semver>`; if it's below the server's minimum, the server answers 426 `cli_outdated` with `{ minVersion }`.
@@ -40,7 +41,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | 401 | `unauthenticated` | No valid caller |
 | 401 | `recent_auth_required` | The action needs a sign-in within 10 minutes; the viewer re-prompts |
 | 403 | `forbidden` | Caller can't do this |
-| 403 | `csrf` | Bad `Origin` |
+| 403 | `csrf` | Bad `Origin`, or a form's content type on a `POST` with a cookie |
 | 403 | `read_only` | The artifact is archived (SPEC §5.5) |
 | 404 | `not_found` | Missing, or not visible to the caller (never reveal existence) |
 | 409 | `conflict` | Slug taken, version not latest, etc. |
@@ -100,7 +101,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `GET /api/invites/:token` | none | Preview: `{ orgName, invitedBy, role, email, artifact?: { title }, project?: { name }, teams?: [name] }`; 410 if used or expired. |
 | `POST /api/invites/:token/accept` | none | `{ name, password? }` → creates the person, sets `art_session`; the viewer then offers passkey registration. |
 | `GET /api/reset/:token` | none | Preview: `{ email }` or 410. |
-| `POST /api/reset/:token` | none | `{ password }` → sets it, ends the person's other sessions, deletes their linked Google account, signs in. |
+| `POST /api/reset/:token` | none | `{ password }` → sets it, ends the person's other sessions, deletes their linked Google account, revokes the unused invites and reset links they issued, denies a CLI sign-in they approved that hasn't been collected, signs in. |
 
 ### Device flow (CLI sign-in)
 
@@ -132,7 +133,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `DELETE /api/org/google` | `org.manage`, recent auth | Removes the client. Linked accounts stay, unused. |
 | `GET /api/people` | `people.read` | Members and pending invites: `{ people: [], invites: [] }`; `?kind=outside` lists outside people with what's shared with them. Each person lists `teams: [{ slug, name, role }]`, `projects: [{ slug, name, permission }]` and `google`, whether one is linked. |
 | `GET /api/people/search?q=` | `people.search` | `{ people: [{ id, name, email, role }] }`, 20 at most, matching a name or an email, outside people included. Under 2 characters finds nothing. Members and up, in a browser only. 60 a minute per person. |
-| `PATCH /api/people/:id` | `people.manage` | `{ role }`. Only an owner changes owners; there's always at least one owner. An admin or owner who becomes a member or reviewer also loses the invites and reset links they issued that are still unused. |
+| `PATCH /api/people/:id` | `people.manage` | `{ role }`. Only an owner changes owners; there's always at least one owner. An admin or owner who becomes a member or reviewer also loses the invites and reset links they issued that are still unused, and the organization tokens they made. |
 | `DELETE /api/people/:id` | `people.manage` | Sets `removed_at`, ends sessions and tokens, deletes their teams, project grants and linked Google account, and revokes what they created: unused invites and reset links, organization tokens, share links (04). |
 | `POST /api/people/:id/reset-link` | `people.invite` | → `{ url, expiresAt }`. A token gets 403 for an admin, an owner, itself, or anyone who leads a team or manages a project. |
 | `POST /api/invites` | `people.invite` | `{ email, role, teamIds? }` → `{ invite, url }`. `teamIds` are joined on accepting, and a team deleted meanwhile is skipped. A token gets 403 for an invite with teams. |
@@ -157,19 +158,19 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 
 | Method, path | Action | Notes |
 |---|---|---|
-| `GET /api/home` | `home.read` | `{ waiting: [ArtifactCard], recent: [ArtifactCard] }` |
+| `GET /api/home` | `home.read` | `{ waiting: [ArtifactCard], recent: [ArtifactCard], frontPage: [ArtifactCard] }`: everything that waits for the caller, the last 20 they opened (their own works in progress first), and the 20 published last. |
 | `GET /api/projects?q=&sort=recent\|name&team=` | `project.list` | `[{ id, slug, name, repo, artifactCount, openCount, updatedAt, restricted }]`, the projects with something visible, plus any the caller holds a grant on. `team` narrows to projects that team has, or holds an artifact in, for callers with `team.read`. |
 | `GET /api/projects/:slug/artifacts?q=&status=all\|your_turn\|approved\|archived&sort=recent\|name` | `project.read` | `{ project: { slug, name, repo, restricted, canShare }, artifacts: [ArtifactCard] }`. 404 if nothing in it is visible and the caller holds no grant on it. |
 | `GET /api/artifacts/by-slug/:project/:slug` | `artifact.read` | `Artifact`. If deleted: 410 `gone` with only `details: { deletedAt }` for a caller who passes the visibility rule in 04 with `deleted_at` ignored, otherwise 404. |
 | `GET /api/artifacts/:id` | `artifact.read` | Same. |
 | `PATCH /api/artifacts/:id` | `artifact.manage` | `{ visibility? }` |
-| `GET /api/search?q=` | `home.read` | ⌘K and the Search tab: `{ artifacts, pages, comments, content }`, 20 each, only what the caller can see, leaving out archived artifacts (SPEC §5.5). `content` is words in the work itself, on the latest version: `{ id, project, slug, title, source, pageKey, ref, snippet }`, with `source` one of `block`, `frame`, `summary`, `tag`, `note`. 60 a minute per caller, shared with `/api/library/search`. |
+| `GET /api/search?q=` | `home.read` | ⌘K and the Search tab: `{ artifacts, pages, comments, content }`, 20 each, only what the caller can see, leaving out archived artifacts (SPEC §5.5). `content` is words in the work itself, on the latest version: `{ id, project, projectName, slug, title, source, pageKey, ref, snippet }`, with `source` one of `block`, `frame`, `summary`, `tag`, `note`. 60 a minute per caller, shared with `/api/library/search`. |
 | `GET /api/search/options` | `home.read` | Filter choices as `{ tag, space, owner, status }`, each a list of `{ value, label }`. Options come from readable live artifacts and their latest versions, plus the built-in review statuses and Me where applicable. |
 | `GET /api/activity?filter=all\|agents\|people&before=` | `home.read` | Activity rows the caller can see. |
 
 Viewer search accepts `type`, `tag`, `space`, `owner`, and `status` as query parameters or tokens in `q` (for example, `type:docs tag:"Release notes"`). A token wins over the same parameter, and the last token of a kind wins. The filters combine with one another before the result limit. A filter can be used by itself to list matching artifacts. Tags match whole tags on the latest version, spaces match by slug or name, and owners match by ID, name, or `me`. Space picker values use `slug:<slug>` to match the exact slug, even when another space has that name. The publisher is the default owner. Status accepts a review state (`waiting`, `with_agent`, `approved`, `not_reviewed`, `being_made`) or the item's Status property. Prefix a property value with `property:` to disambiguate it from a review state.
 
-`ArtifactCard` = `{ id, project, slug, title, cover: { renderHash, w?, h? } | { title, summary? }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`.
+`ArtifactCard` = `{ id, project, projectName, slug, title, cover: { renderHash, w?, h? } | { title, summary? }, pageCount, latestVersion, status: { kind: "waiting"|"with_agent"|"approved"|"not_reviewed", agent?, version? }, counts: { open, repliesToYou, changedFrames }, publishedBy, agent, publishedAt, archivedAt }`. `projectName` is the project's display name, here and in search results. Older servers omit it, so fall back to `project`, its slug.
 
 `Artifact` = the card plus `{ visibility, publisherId, hasBackend, pages: [{ key, kind, title, group, changed: bool, open: int }], decision: { kind, note, version, by, at } | null, permissions: { comment, decide, manage, share, delete, purge } }`. `decide` is whether the caller may approve, request changes or resolve threads (`artifact.decide`); a viewer can hide those buttons with it. Older servers omit it.
 
@@ -186,7 +187,7 @@ Compact, paged answers for agents, which the CLI's `search`, `list`, `read` and 
 | `GET /api/library/projects/:project/:slug/pages/:page?limit=&cursor=` | `artifact.read` | `{ page, frames: [{ key, board, title, device, note }], nextCursor }`. |
 | `GET /api/library/projects/:project/:slug/read?page=&version=&cursor=&chars=` | `artifact.read` | `{ project, slug, title, version, items: [{ page, kind, ref, title, text }], nextCursor }`. Paged by characters, 8,000 by default and 32,000 at most, so the cursor can stop inside a long block. |
 | `GET /api/library/projects/:project/:slug/view?page=&frame=&size=&version=` | `artifact.read` | `{ page, frame, title, size, image }`. `size` is `thumb` (the default), `1x` or `2x`. `image` is a path under this API, for `GET /api/artifacts/:id/r/:hash?via=app`. An artifact with no frames gives its OG image. |
-| `GET /api/library/projects/:project/:slug/bundle?version=` | `artifact.read` | `VersionBundle`, for `artifacts pull` and `export`: `{ project, slug, version, manifest, rebuilt, files: [{ path, hash, size, type, url }] }`. `url` is a presigned GET on the bucket, which needs no token. `manifest` is the stored `artifact.json`, or, with `rebuilt: true`, a best guess for a version from before it was stored. |
+| `GET /api/library/projects/:project/:slug/bundle?version=` | `artifact.read` | `VersionBundle`, for `artifacts pull` and `export`: `{ project, slug, version, manifest, rebuilt, files: [{ path, hash, size, type, url }] }`. `url` is a presigned GET on the bucket, which needs no token and downloads as an attachment. `manifest` is the stored `artifact.json`, or, with `rebuilt: true`, a best guess for a version from before it was stored. |
 | `GET /api/artifacts/:id/decisions` | `artifact.read` | `[{ version, kind, note, by, at }]`, newest first. |
 
 `limit` defaults to 20 and stops at 50. Cursors are opaque.
@@ -257,7 +258,7 @@ Every write route below checks `archived_at` and answers 403 `read_only` for arc
 
 | Method, path | Action | Notes |
 |---|---|---|
-| `GET /api/artifacts/:id/r/:hash` | `artifact.read` | A render or embed image. Checks the hash belongs to one of the artifact's live versions, then 302 to a presigned GET URL. With `?via=app` (the service worker, 06) an `image/*` file up to 64 MB comes through the app instead, as an `attachment` with `nosniff`, never as a page; anything else still gets the 302. |
+| `GET /api/artifacts/:id/r/:hash` | `artifact.read` | A render or embed image. Checks the hash belongs to one of the artifact's live versions, then 302 to a presigned GET URL with `response-content-disposition=attachment` and the type it was stored with: a picture, a video or a sound in a page plays as usual, and the address opened by itself downloads. With `?via=app` (the service worker, 06) an `image/*` file up to 64 MB comes through the app instead, as an `attachment` with `nosniff`, never as a page; anything else still gets the 302. |
 | `PUT /api/artifacts/:id/v/:n/cover/:pageKey` | `artifact.cover` | A 1280 × 800 WebP (up to 2 MiB) replaces the cover of an existing prototype page. Returns `{ hash, width, height }`. The version number, content and review state stay as they were. |
 | `GET /api/artifacts/:id/v/:n/article/:pageKey` | `artifact.read` | The article's HTML as re-sanitized by the server at commit ([05](05-publish-and-storage.md#building-articles-cli)), fetched as text and never navigated to. Served as `Content-Type: text/plain; charset=utf-8` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`, so a browser opening the URL directly can never render it on the viewer's origin. |
 | `GET /api/threads/:id/crop` | `artifact.read` | 302 to the crop. |
@@ -297,7 +298,7 @@ Every write route below checks `archived_at` and answers 403 `read_only` for arc
 
 A prototype page in `commit.pages` can carry `meta.cover: { hash, width, height }`. Its WebP is declared in `prepare.files` under `__renders/<hash>.webp` and uses the same upload and verification as frame renders. A client can omit the field. Older servers ignore it.
 
-Commit checks: every path in `files` passes `isBundlePath` (400 `invalid`), every hash in `files` and every render hash is proved, either by a `blobs` row or by downloading the object, hashing it and comparing it with the declared hash and size (05, "Presigned URLs"; a mismatch deletes the object and answers 400 `invalid`), the artifact isn't archived or deleted (409 `slug_deleted` with details, or `conflict` for a caller who couldn't see it), and the caller may publish. It then creates the version, re-anchors threads, sets `latest_version`, writes activity, and returns. One commit at a time per artifact (Postgres advisory lock on the artifact id).
+Commit checks: every path in `files` passes `isBundlePath` (400 `invalid`), every hash in `files` and every render hash is proved, either by a `blobs` row or by downloading the object, hashing it and comparing it with the declared hash and size (05, "Presigned URLs"; either mismatch answers 400 `invalid`, and only a wrong hash deletes the object), the artifact isn't archived or deleted (409 `slug_deleted` with details, or `conflict` for a caller who couldn't see it), and the caller may publish. It then creates the version, re-anchors threads, sets `latest_version`, writes activity, and returns. One commit at a time per artifact (Postgres advisory lock on the artifact id).
 
 ## Review
 
@@ -339,7 +340,7 @@ The viewer calls these on behalf of a live frame (protocol in [08-micro-apps.md]
 | Method, path | Notes |
 |---|---|
 | `POST /api/artifacts/:id/content-token` (viewer port) | Action `artifact.read`. `{ version }` → `{ base: "<CONTENT_URL>/t/<token>/v5/", expiresAt }`. Token format in 04. |
-| `GET /t/:token/v:n/*` (content port) | Serves bundle files of version n by path: reads the blob (cached in memory by hash, LRU 64 MB) and returns it with its type. A file over 8 MB isn't loaded whole when a `Range` is asked for: the app reads only that range from the bucket, and an open-ended range (`bytes=0-`) gets one 8 MB piece as a 206, which the browser follows up. Checks: valid token for this artifact and version; `Sec-Fetch-Dest` is `iframe` (or `empty`/`script`/`style`/`image`/`font` for sub-resources, and `audio`/`video`/`track` for media), never `document`, so it can't be opened as a top-level page. Spike S8 confirmed WebKit sends these values ([spikes.md](spikes.md#s8--live-frames-in-webkit)). |
+| `GET /t/:token/v:n/*` (content port) | Serves bundle files of version n by path: reads the blob (cached in memory by hash, LRU 64 MB) and returns it with its type. HTML is loaded whole, because the anchor script is added to it. Any other file over 8 MB never is: without a `Range` it's streamed from the bucket in 8 MB pieces, and with one the app reads only that range, where an open-ended range (`bytes=0-`) gets one 8 MB piece as a 206, which the browser follows up. Checks: valid token for this artifact and version; `Sec-Fetch-Dest` is `iframe` (or `empty`/`script`/`style`/`image`/`font` for sub-resources, and `audio`/`video`/`track` for media), never `document`, so it can't be opened as a top-level page. Spike S8 confirmed WebKit sends these values ([spikes.md](spikes.md#s8--live-frames-in-webkit)). |
 | `ANY /t/:token/v:n/api/*` (content port, Phase 2) | Runs that version's backend in the sandbox ([08](08-micro-apps.md#request-flow)). Rate-limited per caller (04); bodies over `backendRequestBytes` get 413. `Access-Control-Allow-Origin: *`, no credentials, `OPTIONS` preflight answered. 404 if the version has no backend. |
 
 **Access is re-checked on every content-port request,** not just when the token is minted. The token proves who the caller is; it doesn't grant access on its own. On each request the app checks, with a cache of at most 5 seconds:

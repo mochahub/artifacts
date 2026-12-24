@@ -6,6 +6,7 @@ import {
   applyAwarenessUpdate,
   awarenessMessage,
   controlMessage,
+  dropParked,
   encodeAwarenessUpdate,
   readMessage,
   readSaved,
@@ -210,6 +211,10 @@ export function connect(
           if (unsent.length !== before) persist();
         } else {
           Y.applyUpdate(ydoc, incoming.payload, provider);
+          // That was all the server has, so what still waits builds on content that no draft holds. It
+          // never showed, and kept it would go out with this client's next answer. What this client
+          // wrote itself never waits.
+          if (incoming.step === SYNC_STEP.step2) dropParked(ydoc);
           if (incoming.step === SYNC_STEP.step2 && !synced) {
             synced = true;
             emit("synced");

@@ -2,7 +2,7 @@ import type { Me, PersonResponse, ResetPreview, SessionList } from "@artifacts/s
 import { ChangePassword, PASSWORD_MAX, PasswordSignIn, Reauth, ResetPassword } from "@artifacts/schema";
 import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { Passkeys } from "../auth/passkeys.ts";
-import { endSignIns, revokeGrant } from "../auth/revoke.ts";
+import { endSignIns, revokeGrant, revokeIssued } from "../auth/revoke.ts";
 import { sha256 } from "../auth/secrets.ts";
 import { clearCookie, markReauthed, personView, SESSION_COOKIE, startSession } from "../auth/sessions.ts";
 import {
@@ -255,11 +255,13 @@ export function authRoutes(routes: Routes, deps: Deps, passkeys: Passkeys) {
     if (!person) throw new ApiError("gone", "This reset link no longer works.");
     await setPassword(link.orgId, person.id, password);
     // A reset is the way back from a suspected takeover, so nothing the attacker holds may outlive it:
-    // sessions, CLI tokens, passkeys and linked Google accounts all end. (A routine password change leaves the last two alone.)
+    // sessions, CLI tokens, passkeys and linked Google accounts all end, and so do the invites and reset
+    // links issued as this person. (A routine password change leaves all but the sessions alone.)
     // Org tokens aren't personal, so they stay.
     const now = clock.now();
     await db.transaction(async (tx) => {
       await endSignIns(tx, person.id, now);
+      await revokeIssued(tx, person.id, now);
       await tx.delete(passkeyRows).where(eq(passkeyRows.personId, person.id));
       await tx.delete(identities).where(eq(identities.personId, person.id));
     });

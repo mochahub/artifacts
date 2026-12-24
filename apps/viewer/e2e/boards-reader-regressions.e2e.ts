@@ -10,6 +10,24 @@ declare global {
 
 test.use({ serviceWorkers: "block" });
 
+test("a whiteboard fills what is under the bar, and the page has nothing left to scroll", async ({
+  page,
+}) => {
+  const relay = new BoardFixture(checkout());
+  await seedBoard(page, { relay });
+  await page.goto(relay.url);
+  await expect(page.locator(".cv.board .bo")).toHaveCount(9);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+
+  // The bar is the only place a whiteboard has its title, and Edit is there too.
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Home", exact: true }).first()).toBeVisible();
+  const bar = await page.locator(".viewer-bar").boundingBox();
+  const title = await page.locator(".trail-here [aria-current]").boundingBox();
+  expect(title?.width).toBeGreaterThan(40);
+  expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+});
+
 test("Done remounts the unchanged checkpoint without a reload", async ({ page }) => {
   const relay = new BoardFixture(checkout());
   await seedBoard(page, { relay });

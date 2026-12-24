@@ -11,10 +11,10 @@
 <body>
   <main>
     <h1 data-anchor="intake-sheet">Intake sheet</h1>
-    <p id="instructions">Select a cell to edit it. Use Tab or the arrow keys to move, and Enter to save.</p>
+    <p id="instructions">Select a cell to edit it. It saves when you leave the cell.</p>
     <div class="save-line">
       <p id="status" role="status">Loading sheet…</p>
-      <button id="retry" type="button" hidden>Retry save</button>
+      <button id="retry" type="button" hidden>Try again</button>
     </div>
     <div class="grid-scroll">
       <table aria-label="Intake requests" aria-describedby="instructions">
@@ -23,5 +23,12 @@
       </table>
     </div>
   </main>
+  <!-- What the sheet holds until someone saves a cell. After that, the saved sheet is the only copy. -->
+  <script type="application/json" id="starting-cells">
+    {
+      "a1": "1042", "b1": "Support", "c1": "Export requests", "d1": "In review", "e1": "Alex",
+      "f1": "2026-05-08", "g1": "2026-05-09", "h1": "Email", "i1": "Normal", "j1": "Confirm month"
+    }
+  </script>
 </body>
 </html>

@@ -9,3 +9,28 @@ body {
   font: 16px / 1.4 var(--ui);
   -webkit-text-size-adjust: 100%;
 }
+
+/* A link with no style of its own reads as the words around it, underlined. Never the browser's blue. */
+:where(a) {
+  color: inherit;
+  text-underline-offset: 0.16em;
+}
+
+::placeholder {
+  color: var(--tx2);
+  opacity: 1;
+}
+input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
+/* For screen readers only. The margin is out too: a paragraph's would push the page down. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

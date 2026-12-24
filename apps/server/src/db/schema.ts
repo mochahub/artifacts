@@ -464,7 +464,10 @@ export const artifactAccess = pgTable(
     viaToken: boolean("via_token").notNull().default(false),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.artifactId, t.personId] })],
+  (t) => [
+    primaryKey({ columns: [t.artifactId, t.personId] }),
+    index("artifact_access_person_idx").on(t.personId),
+  ],
 );
 
 /** A team's access to one artifact. A separate table, because `artifact_access` requires a person. */
@@ -910,26 +913,31 @@ export const comments = pgTable(
   (t) => [
     check("comments_one_author", oneAuthor(t.authorPersonId, t.authorGuestId)),
     check("comments_body_length", sql`char_length(${t.body}) <= ${sql.raw(String(COMMENT_MAX))}`),
+    index("comments_thread_idx").on(t.threadId),
     index("comments_search_idx").using("gin", sql`to_tsvector('english', ${t.body})`),
   ],
 );
 
-export const decisions = pgTable("decisions", {
-  id: id(),
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => org.id),
-  artifactId: uuid("artifact_id")
-    .notNull()
-    .references(() => artifacts.id),
-  version: integer("version").notNull(),
-  personId: uuid("person_id")
-    .notNull()
-    .references(() => people.id),
-  kind: decisionKind("kind").notNull(),
-  note: text("note"),
-  createdAt: createdAt(),
-});
+export const decisions = pgTable(
+  "decisions",
+  {
+    id: id(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => org.id),
+    artifactId: uuid("artifact_id")
+      .notNull()
+      .references(() => artifacts.id),
+    version: integer("version").notNull(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    kind: decisionKind("kind").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("decisions_artifact_idx").on(t.artifactId)],
+);
 
 export const views = pgTable(
   "views",
@@ -1025,7 +1033,11 @@ export const activity = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [index("activity_org_created_idx").on(t.orgId, t.createdAt.desc())],
+  (t) => [
+    index("activity_org_created_idx").on(t.orgId, t.createdAt.desc()),
+    index("activity_artifact_created_idx").on(t.artifactId, t.createdAt.desc()),
+    index("activity_project_created_idx").on(t.projectId, t.createdAt.desc()),
+  ],
 );
 
 export const tombstones = pgTable("tombstones", {

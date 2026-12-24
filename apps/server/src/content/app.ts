@@ -11,16 +11,15 @@ import type { Deps } from "../deps.ts";
 import { createApp } from "../http/app.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
-import { bucketOrigin } from "../s3.ts";
+import { bucketOrigin, PIECE_BYTES } from "../s3.ts";
 import anchorScript from "./anchor.js" with { type: "text" };
 import { injectAnchors, isHtml } from "./anchor-html.ts";
+import { BlobCache } from "./blob-cache.ts";
 import { corsPreflight, runBackend } from "./proxy.ts";
 import { type ContentPayload, verifyContentToken } from "./token.ts";
 
 export const RECHECK_MS = 5000;
 const CACHE_BYTES = 64 * 1024 * 1024;
-/** A file bigger than this is only ever read from the bucket a piece at a time, when asked for a range. */
-const PIECE_BYTES = 8 * 1024 * 1024;
 /** Spike S8: what browsers send for iframes, sub-resources and media. `document` never passes. */
 const ALLOWED_DEST = new Set([
   "iframe",
@@ -34,38 +33,12 @@ const ALLOWED_DEST = new Set([
   "track",
 ]);
 
-/** Least recently used, by bytes. A blob's content never changes, so entries never go stale. */
-class BlobCache {
-  private readonly entries = new Map<string, Uint8Array>();
-  private bytes = 0;
-
-  get(hash: string) {
-    const body = this.entries.get(hash);
-    if (body) {
-      this.entries.delete(hash);
-      this.entries.set(hash, body);
-    }
-    return body;
-  }
-
-  set(hash: string, body: Uint8Array) {
-    if (body.length > CACHE_BYTES) return;
-    this.entries.set(hash, body);
-    this.bytes += body.length;
-    for (const [oldest, value] of this.entries) {
-      if (this.bytes <= CACHE_BYTES) break;
-      this.entries.delete(oldest);
-      this.bytes -= value.length;
-    }
-  }
-}
-
 /** Live previews (03): bundle files, by path, behind a token that's re-checked on every request. */
 export function createContentApp(deps: Deps) {
   const { env, log, db, bucket, clock } = deps;
   const app = createApp(log);
   const host = env.contentUrl && new URL(env.contentUrl).host;
-  const blobs = new BlobCache();
+  const blobs = new BlobCache(CACHE_BYTES);
   const checks = new Map<string, { ok: boolean; at: number }>();
 
   const cspFor = (origins: string[]) =>
@@ -173,7 +146,7 @@ export function createContentApp(deps: Deps) {
     const ranged = range !== null && (range[1] !== "" || range[2] !== "");
     // The size was proved when the version was published, so a big file needn't be loaded to know it.
     const html = isHtml(file.type);
-    const pieces = ranged && !html && file.size > PIECE_BYTES;
+    const pieces = !html && file.size > PIECE_BYTES;
 
     let body: Uint8Array | undefined;
     if (!pieces) {
@@ -207,7 +180,13 @@ export function createContentApp(deps: Deps) {
         "Cache-Control": "no-store",
       });
     }
-    return c.body(body as Uint8Array<ArrayBuffer>, 200, {
+    let whole: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> = body as Uint8Array<ArrayBuffer>;
+    if (pieces) {
+      const object = await bucket.open(blobKey(file.hash));
+      if (!object) throw new ApiError("not_found", "Not found.");
+      whole = streamed(object.pieces);
+    }
+    return c.body(whole, 200, {
       "Content-Type": file.type,
       "Accept-Ranges": "bytes",
       // No caching: a frame must not keep reading files after its access ends (04).
@@ -274,6 +253,23 @@ export function createContentApp(deps: Deps) {
   });
 
   return app;
+}
+
+/** A body that reads its next piece only once the reader has taken the last, and stops when they leave. */
+function streamed(pieces: AsyncGenerator<Uint8Array>) {
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const { done, value } = await pieces.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      async cancel() {
+        await pieces.return(undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 async function orgIdOf(deps: Deps) {

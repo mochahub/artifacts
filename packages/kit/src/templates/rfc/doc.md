@@ -31,5 +31,4 @@ Interfaces, schemas or examples go here.
 
 ## Questions for reviewers
 
-> [!IMPORTANT]
-> The specific questions you want answered. Comment on any paragraph.
+**The specific questions you want answered.** People can comment on any paragraph.
