@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import sharp from "sharp";
 import type { Deps } from "../src/deps.ts";
 import { createComparer } from "../src/versions/compare.ts";
+import { diffRegions, MAX_HEIGHT, workHeight } from "../src/versions/regions.ts";
 
 /** compare (03): one caller's open compares can't hold the server-wide diff queue for long. */
 
@@ -52,5 +54,16 @@ describe("compare", () => {
     await pending.catch(() => {});
     await Bun.sleep(20);
     expect(diffs.filter((d) => d.startsWith("gone")).length).toBeLessThanOrEqual(2);
+  });
+
+  test("work size is bounded whatever a render's shape; a long page keeps its full height", async () => {
+    expect(workHeight(1, 400)).toBeLessThanOrEqual(8192);
+    expect(workHeight(1, 400)).toBe(MAX_HEIGHT);
+    expect(workHeight(786, 12_282)).toBe(5000);
+    const strip = (shade: number) =>
+      sharp({ create: { width: 1, height: 400, channels: 3, background: { r: shade, g: shade, b: shade } } })
+        .png()
+        .toBuffer();
+    expect(await diffRegions(await strip(0), await strip(255))).toEqual([{ x: 0, y: 0, w: 1, h: 1 }]);
   });
 });

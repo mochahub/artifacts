@@ -4,10 +4,16 @@ export type Region = { x: number; y: number; w: number; h: number };
 
 const WIDTH = 320;
 const CELL = 8;
+/** Work height cap: a very tall render is compared squeezed, so coarser up and down, never larger. */
+export const MAX_HEIGHT = 8192;
 const MAX_REGIONS = 12;
 const MAX_PIXELS = 40_000_000;
 /** Per channel, out of 255: smaller differences are compression, not a change. */
 const THRESHOLD = 24;
+
+/** The height images are compared at: WIDTH wide, keeping their shape. */
+export const workHeight = (width: number, height: number) =>
+  Math.min(MAX_HEIGHT, Math.max(CELL, Math.round((WIDTH * height) / width)));
 
 /** Cells that differ, grouped with any cell within two cells of them, as 0–1 boxes (03). */
 export async function diffRegions(before: Uint8Array, after: Uint8Array): Promise<Region[]> {
@@ -15,7 +21,7 @@ export async function diffRegions(before: Uint8Array, after: Uint8Array): Promis
   const other = await sharp(after, { limitInputPixels: MAX_PIXELS }).metadata();
   const ratio = (a: typeof size) => (a.height ?? 1) / (a.width ?? 1);
   if (Math.abs(ratio(size) - ratio(other)) > 0.01) return [{ x: 0, y: 0, w: 1, h: 1 }];
-  const height = Math.max(CELL, Math.round(WIDTH * ratio(size)));
+  const height = workHeight(size.width ?? 1, size.height ?? 1);
   const pixels = (image: Uint8Array) =>
     sharp(image, { limitInputPixels: MAX_PIXELS })
       .resize(WIDTH, height, { fit: "fill" })
