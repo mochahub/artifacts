@@ -7,6 +7,7 @@ import {
 } from "@artifacts/doc/client";
 import type { Awareness } from "@artifacts/doc/sync";
 import type * as Y from "yjs";
+import { me } from "../session.ts";
 
 /**
  * The editor's provider (13, "The client"): the sync client in `@artifacts/doc/client`, with this
@@ -51,13 +52,26 @@ export const indexedDbStore: UnsentStore = {
 };
 
 /**
+ * Unsent changes belong to the person who wrote them: a session can end by itself, and the next person
+ * on this device mustn't see or send them. Keys are `<person>/edit:<artifactId>:<epoch>`.
+ */
+export const personStore = (person: string, base: UnsentStore = indexedDbStore): UnsentStore => ({
+  get: (key) => base.get(`${person}/${key}`),
+  set: (key, updates) => base.set(`${person}/${key}`, updates),
+  keys: async (prefix) => (await base.keys(`${person}/${prefix}`)).map((key) => key.slice(person.length + 1)),
+});
+
+/** The signed-in person's store, read when it is needed. */
+const mine = () => personStore(me.peek()?.id ?? "guest");
+
+/**
  * Changes kept for an earlier epoch of this page: the draft was started again from a new version, so
  * they can't merge. The editor shows them in a dialog to copy ("These changes couldn't be merged").
  */
 export async function staleUnsent(
   artifactId: string,
   epoch: number,
-  store: UnsentStore = indexedDbStore,
+  store: UnsentStore = mine(),
 ): Promise<{ epoch: number; updates: Uint8Array[] }[]> {
   const keys = await store.keys(`edit:${artifactId}:`);
   const out: { epoch: number; updates: Uint8Array[] }[] = [];
@@ -68,7 +82,7 @@ export async function staleUnsent(
   return out;
 }
 
-export const forgetUnsent = (artifactId: string, epoch: number, store: UnsentStore = indexedDbStore) =>
+export const forgetUnsent = (artifactId: string, epoch: number, store: UnsentStore = mine()) =>
   store.set(unsentKey(artifactId, epoch), []);
 
 export function connect(
@@ -82,7 +96,7 @@ export function connect(
   return connectClient(artifactId, epoch, ydoc, awareness, {
     url: options.url ?? `${scheme}//${location.host}/api/artifacts/${artifactId}/doc/sync?epoch=${epoch}`,
     socket: options.socket,
-    store: options.store === undefined ? indexedDbStore : options.store,
+    store: options.store === undefined ? mine() : options.store,
     online:
       options.online ??
       ((listener) => {
