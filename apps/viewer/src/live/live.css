@@ -32,6 +32,8 @@
   background: var(--card);
   border: 1px solid var(--sep);
   color: var(--tx);
+  /* What it lies over can still be pressed. */
+  pointer-events: none;
 }
 /* Done is in the corner of a canvas with a live frame on it, and on a phone the two would meet. */
 .on-canvas .notice {
@@ -39,6 +41,7 @@
 }
 /* A link the browser wouldn't open for the page: one press opens it. */
 .notice.link-out {
+  pointer-events: auto;
   text-decoration: none;
   min-height: 44px;
   display: flex;

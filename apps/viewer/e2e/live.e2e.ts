@@ -20,7 +20,9 @@ test("the poll works with no backend; shared counts add up and me stays personal
   await frame.getByRole("button", { name: /^A/ }).click();
   await expect(frame.getByText("You picked A")).toBeVisible();
   await expect(frame.locator("#count-a")).toHaveText("1");
-  await expect(page.getByText("Saved for")).toBeVisible();
+  // Told once, then out of the way of what the page keeps at its foot, though the page goes on reading.
+  await expect(page.getByText("Saved for")).toBeHidden({ timeout: 15_000 });
+  await expect(frame.getByText("You picked A")).toBeVisible();
 
   // A second person, by a comment link: their own `me`, the same `shared`.
   await page.goto(`/demo/${slug}`);
