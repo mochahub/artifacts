@@ -265,6 +265,26 @@ describe("teams", () => {
     expect((await t.api(`/api/artifacts/${id}`, { bearer: member.token })).status).toBe(404);
   });
 
+  test("activity names a team an artifact was shared with only to those who may see teams", async () => {
+    const team = await makeTeam("Quiet Crew");
+    const id = await publishPrivate("quiet-crew");
+    for (const who of [outside, reviewer, member])
+      await t.api(`/api/artifacts/${id}/access`, {
+        method: "POST",
+        cookie: owner,
+        json: { email: who.email, permission: "view" },
+      });
+    expect((await share(id, team.id, "view")).status).toBe(200);
+    // Three people and then the team, newest first.
+    const sharedRows = async (cookie: string) =>
+      ActivityPage.parse(await json(await t.api("/api/activity", { cookie })))
+        .items.filter((item) => item.kind === "shared" && item.artifact?.slug === "quiet-crew")
+        .map((item) => item.payload);
+    for (const who of [outside, reviewer])
+      expect(await sharedRows(who.cookie)).toEqual(Array(4).fill({ permission: "view" }));
+    expect((await sharedRows(member.cookie))[0]).toEqual({ permission: "view", team: "Quiet Crew" });
+  });
+
   test("a direct view row beats a team's comment", async () => {
     const team = await makeTeam("Lowered");
     await addMember(team.slug, member);

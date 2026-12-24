@@ -543,6 +543,13 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
         visible.push(entry);
       if (visible.length === 50) break;
     }
+    // A team's name is for those who may see teams (04), whatever row it is on.
+    const seesTeams = can(caller, "team.read", { type: "org" });
+    const payloadFor = (payload: Record<string, unknown>) => {
+      if (seesTeams || !("team" in payload)) return payload;
+      const { team: _team, ...rest } = payload;
+      return rest;
+    };
     return etagJson(c, {
       items: visible.map(({ row, actor, title, slug, project, personPicture, guestPicture }) => ({
         pictureUrl: row.agent ? undefined : identityImageUrl(personPicture ?? guestPicture),
@@ -554,7 +561,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           : {}),
         agent: row.agent && actor ? agentLabel(actor, row.agent) : row.agent,
         artifact: title && slug && project ? { title, slug, project } : null,
-        payload: row.payload,
+        payload: payloadFor(row.payload),
         createdAt: row.createdAt.toISOString(),
       })),
       nextCursor:
