@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Artifact } from "@artifacts/schema";
+import { eq, sql } from "drizzle-orm";
 import { RECENT_AUTH_MS } from "../../src/auth/sessions.ts";
+import { invites } from "../../src/db/schema.ts";
 import {
   acceptInvite,
   claim,
@@ -12,6 +14,7 @@ import {
   OWNER,
   orgToken,
   PASSWORD,
+  rowLockWaiters,
   signIn,
   startTestServer,
   type TestServer,
@@ -525,5 +528,69 @@ describe("losing admin and the requests already open", () => {
     expect(tokens.map((row) => row.name)).not.toContain("late");
     const list = await json<{ invites: { email: string }[] }>(await t.api("/api/people", { cookie: owner }));
     expect(list.invites.map((row) => row.email)).not.toContain("late@example.com");
+  });
+});
+
+describe("an invite and the requests already open", () => {
+  let t: TestServer;
+  let owner: string;
+  let ownerId: string;
+  const queries: string[] = [];
+
+  beforeAll(async () => {
+    t = await startTestServer({}, { onQuery: (query) => queries.push(query) });
+    ownerId = (await claim(t)).person.id;
+    owner = await signIn(t, OWNER.email, OWNER.password);
+  });
+  afterAll(() => t.stop());
+
+  const pending = async (email: string) =>
+    json<{ url: string; invite: { id: string } }>(
+      await t.api("/api/invites", { method: "POST", cookie: owner, json: { email, role: "admin" } }),
+    );
+  const holdAccept = (url: string) =>
+    heldRequest(
+      t,
+      queries,
+      `/api/invites/${inviteSecret(url)}/accept`,
+      { method: "POST", json: { name: "Late", password: PASSWORD } },
+      /from "invites"/,
+    );
+  const people = async () =>
+    (await json<{ people: { email: string }[] }>(await t.api("/api/people", { cookie: owner }))).people.map(
+      (row) => row.email,
+    );
+
+  test("an invite revoked while it is being accepted makes no account", async () => {
+    const made = await pending("revoked-late@example.com");
+    const held = await holdAccept(made.url);
+    expect((await t.api(`/api/invites/${made.invite.id}`, { method: "DELETE", cookie: owner })).status).toBe(
+      200,
+    );
+    expect((await held.finish()).status).toBe(410);
+    expect(await people()).not.toContain("revoked-late@example.com");
+  });
+
+  test("an invite given a new link while the old one is being accepted makes no account", async () => {
+    const made = await pending("renewed-late@example.com");
+    const held = await holdAccept(made.url);
+    const renewed = await t.api(`/api/invites/${made.invite.id}/link`, { method: "POST", cookie: owner });
+    expect(renewed.status).toBe(200);
+    expect((await held.finish()).status).toBe(410);
+    expect(await people()).not.toContain("renewed-late@example.com");
+  });
+
+  test("revoking an invite accepted a moment before says so", async () => {
+    const made = await pending("accepted-first@example.com");
+    const revoking = await t.server.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from people where id = ${ownerId} for no key update`);
+      const pending = t.api(`/api/invites/${made.invite.id}`, { method: "DELETE", cookie: owner });
+      await rowLockWaiters(tx);
+      await tx.update(invites).set({ acceptedAt: t.clock.now() }).where(eq(invites.id, made.invite.id));
+      return { pending };
+    });
+    const response = await revoking.pending;
+    expect(response.status).toBe(409);
+    expect(await code(response)).toBe("conflict");
   });
 });

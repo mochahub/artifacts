@@ -428,14 +428,16 @@ export async function lockWaiters(t: TestServer, count = 1, or: () => Promise<bo
 }
 
 /**
- * A request whose body waits for `send()`, as a slow client's does. Resolves once the server has looked up
- * the caller, which `queries` (the log a server started with `onQuery` keeps) shows.
+ * A request whose body waits for `finish()`, as a slow client's does. Resolves once the server has made the
+ * `ready` query, which `queries` (the log a server started with `onQuery` keeps) shows.
  */
 export async function heldRequest(
   t: TestServer,
   queries: string[],
   path: string,
   init: { method: string; json: unknown } & Auth,
+  /** The query that shows the server is waiting for the body: by default, the caller's lookup. */
+  ready = /from "(sessions|tokens)"/,
 ) {
   let send = () => {};
   const sent = new Promise<void>((resolve) => {
@@ -459,8 +461,8 @@ export async function heldRequest(
     duplex: "half",
     headers: { "Content-Type": "application/json" },
   } as RequestInit);
-  for (let i = 0; !queries.slice(from).some((query) => /from "(sessions|tokens)"/.test(query)); i++) {
-    if (i > 250) throw new Error("the server never looked up the caller");
+  for (let i = 0; !queries.slice(from).some((query) => ready.test(query)); i++) {
+    if (i > 250) throw new Error("the server never started on the request");
     await Bun.sleep(10);
   }
   await Bun.sleep(50);

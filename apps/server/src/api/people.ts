@@ -451,10 +451,20 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
 
   routes.delete("/api/invites/:id", { action: "people.manage" }, async (c) => {
     const row = await pendingInvite(c);
-    await db.transaction(async (tx) => {
+    const ended = await db.transaction(async (tx) => {
       await lockLiveCaller(tx, c.var.caller, clock.now());
-      await tx.update(invites).set({ revokedAt: clock.now() }).where(eq(invites.id, row.id));
+      return tx
+        .update(invites)
+        .set({ revokedAt: clock.now() })
+        .where(and(eq(invites.id, row.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+        .returning({ id: invites.id });
     });
+    if (ended.length === 0) {
+      throw new ApiError(
+        "conflict",
+        "This invite was accepted before it could be revoked. Check the People page.",
+      );
+    }
     return c.json({ ok: true });
   });
 
@@ -464,18 +474,21 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
     // A new link is a new way in, so a token gets no more here than when it makes the invite.
     guardTokenInvite(c.var.caller, row.role, row.teamIds);
     const secret = randomSecret();
-    await db.transaction(async (tx) => {
+    const renewed = await db.transaction(async (tx) => {
       await lockLiveCaller(tx, c.var.caller, clock.now());
       // Whoever made the only live link answers for it, so losing admin, removal or a reset ends it.
-      await tx
+      return tx
         .update(invites)
         .set({
           tokenHash: sha256(secret),
           expiresAt: inviteExpiry(clock.now()),
           createdBy: c.var.caller.person.id,
         })
-        .where(eq(invites.id, row.id));
+        .where(and(eq(invites.id, row.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+        .returning({ id: invites.id });
     });
+    // Accepted or revoked since it was read: a link to it would never work.
+    if (renewed.length === 0) throw new ApiError("not_found", "Not found.");
     return c.json({ url: inviteUrl(env, secret) } satisfies UrlResponse);
   });
 

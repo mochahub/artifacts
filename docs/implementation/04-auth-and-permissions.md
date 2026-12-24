@@ -58,6 +58,8 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 
 Links and tokens made by other people are untouched. A fresh link for a pending invite (`POST /api/invites/:id/link`) counts as made by whoever asked for it: the invite then names them as its inviter, and it ends with their access as their own invites do.
 
+Accepting an invite and revoking it are decided on the invite's row, so exactly one wins. An accept needs the invite unaccepted, unrevoked, unexpired and still on the link that was opened; a revocation needs it unaccepted, and answers 409 if an accept got there first.
+
 **Losing admin** (`PATCH /api/people/:id`, from admin or owner to member or reviewer) ends what only an admin may issue: their unused invites and reset links, and the organization tokens they created. Any of them would hand the same power back. The viewer says so before the change is made. Their share links stay, because a member may make those.
 
 **Requests already open.** A request's caller is read before its body arrives, so a reset, removal or role change can land while it waits. Every write that makes or changes a sign-in, a connector, an invite, a reset link, an organization token or a role therefore runs in one transaction that first locks the caller's `people` row and reads their session or CLI token, `removed_at` and role again. A reset, a removal and a role change hold the same row, so one always sees the other: a request that finishes after them answers 401 or 403 and writes nothing. A sign-in does the same under that lock, and only succeeds if the password, passkey or Google account it proved is still there.
