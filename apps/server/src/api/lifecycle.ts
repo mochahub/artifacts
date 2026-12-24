@@ -473,6 +473,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
             from.frameRows,
             to.frameRows,
             callerKey(c.var.caller) ?? deps.clientIp(c),
+            c.req.raw.signal,
           ),
         },
         blocks: changes(blockHashes(from.blockRows), blockHashes(to.blockRows)),
