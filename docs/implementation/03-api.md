@@ -22,7 +22,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
   - `Authorization: Bearer art_…` (CLI and org tokens)
   - the `art_guest` cookie (share-link guests)
   - a path capability token (content host only)
-- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`.
+- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`. A `POST` with a cookie can't have a content type an HTML form can send (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`): that is 403 `csrf` too. One with no body needs no content type.
 - **Caching:** list and detail `GET`s return an `ETag`; clients send `If-None-Match` and get 304. The MVP viewer polls with this (every 10 seconds on an open artifact, 60 seconds elsewhere).
 - **Pagination:** cursor-based, `?limit=50&before=<cursor>`; responses have `nextCursor` (null at the end).
 - **Request id:** every response carries `X-Request-Id`, the `requestId` in the logs.
@@ -40,7 +40,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | 401 | `unauthenticated` | No valid caller |
 | 401 | `recent_auth_required` | The action needs a sign-in within 10 minutes; the viewer re-prompts |
 | 403 | `forbidden` | Caller can't do this |
-| 403 | `csrf` | Bad `Origin` |
+| 403 | `csrf` | Bad `Origin`, or a form's content type on a `POST` with a cookie |
 | 403 | `read_only` | The artifact is archived (SPEC §5.5) |
 | 404 | `not_found` | Missing, or not visible to the caller (never reveal existence) |
 | 409 | `conflict` | Slug taken, version not latest, etc. |

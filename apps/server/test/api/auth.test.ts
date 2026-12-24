@@ -218,6 +218,23 @@ describe("signing in", () => {
     expect(await error(bearer)).toBe("forbidden");
   });
 
+  test("CSRF: a write with a cookie can't be a form, even one on the viewer's own pages", async () => {
+    const cookie = await signIn(t, OWNER.email, OWNER.password);
+    const send = (type: string | undefined, body: string | undefined, method = "POST", path = "/api/teams") =>
+      t.api(path, { method, cookie, headers: type ? { "Content-Type": type } : {}, body });
+    const team = JSON.stringify({ name: "Made by a form" });
+    for (const type of [
+      "text/plain",
+      "Text/Plain; charset=utf-8",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data; boundary=x",
+    ])
+      expect(await error(await send(type, team))).toBe("csrf");
+    expect((await send("application/json", team)).status).toBe(200);
+    // A write with nothing to say, as logout, archive and resolve send it.
+    expect((await send(undefined, undefined, "POST", "/api/auth/logout")).status).toBe(200);
+  });
+
   test("CSRF: a browser on another site can't sign someone in", async () => {
     const response = await t.api("/api/auth/password", {
       method: "POST",
