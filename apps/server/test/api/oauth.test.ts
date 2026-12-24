@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { ResetLinkCreated, UNTRUSTED_NOTICE } from "@artifacts/schema";
 import { RECENT_AUTH_MS } from "../../src/auth/sessions.ts";
 import { metadataUrl, redirectAllowed, validRedirect } from "../../src/oauth/clients.ts";
-import { isPrivateAddress } from "../../src/oauth/metadata.ts";
+import { fetchMetadata, isPrivateAddress } from "../../src/oauth/metadata.ts";
 import {
   claim,
   code as errorCode,
@@ -586,7 +586,7 @@ describe("OAuth and the hosted MCP", () => {
     expect(liar.status).toBe(400);
   });
 
-  test("the rules that stop a metadata URL reaching inside", () => {
+  test("the rules that stop a metadata URL reaching inside", async () => {
     for (const address of [
       "127.0.0.1",
       "10.0.0.5",
@@ -600,11 +600,40 @@ describe("OAuth and the hosted MCP", () => {
       "fe80::1",
       "::ffff:10.0.0.1",
       "224.0.0.1",
+      // The same addresses as a URL writes them, and inside the other forms that carry an IPv4 address.
+      "::ffff:7f00:1",
+      "::ffff:a00:5",
+      "::ffff:a9fe:a9fe",
+      "0:0:0:0:0:FFFF:7F00:0001",
+      "::ffff:0:7f00:1",
+      "::7f00:1",
+      "::127.0.0.1",
+      "::",
+      "64:ff9b::7f00:1",
+      "64:ff9b::10.0.0.5",
+      "64:ff9b:1::1",
+      "2002:7f00:1::",
+      "2002:c0a8:101::1",
+      "fe80::1%en0",
+      "fec0::1",
+      "ff02::1",
+      "not an address",
     ]) {
       expect(isPrivateAddress(address)).toBe(true);
     }
     expect(isPrivateAddress("93.184.216.34")).toBe(false);
-    expect(isPrivateAddress("2606:4700::1")).toBe(false);
+    for (const address of [
+      "2606:4700::1",
+      "2001:4860:4860::8888",
+      "2001:db8:1:2:3:4:5:6",
+      "::ffff:93.184.216.34",
+      "64:ff9b::5db8:d822",
+      "2002:5db8:d822::1",
+    ])
+      expect(isPrivateAddress(address)).toBe(false);
+    // However a private address is written, the fetch is refused before it is made.
+    for (const host of ["[::ffff:127.0.0.1]", "[64:ff9b::127.0.0.1]", "127.1"])
+      await expect(fetchMetadata(new URL(`https://${host}/c.json`))).rejects.toThrow("private address");
     expect(metadataUrl("http://example.com/c.json")).toBe(null);
     expect(metadataUrl("https://example.com")).toBe(null);
     expect(metadataUrl("https://user:pw@example.com/c")).toBe(null);
