@@ -29,7 +29,7 @@ import { type Asker, actorOf, agentOf } from "../auth/caller.ts";
 import { type CallerFor, can, seesArtifact, seesProject } from "../auth/can.ts";
 import { signPayload, verifyPayload } from "../auth/signed.ts";
 import { carryBoardLocked, publishOntoBoardLocked } from "../boards/merge.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -616,7 +616,7 @@ export function createPublisher(deps: Deps) {
         project &&
         !made &&
         ticket.isNew &&
-        !can(caller, "project.publish", await toProject(deps, project))
+        !can(caller, "project.publish", await toProject(inTx(deps, tx), project))
       ) {
         throw nameTaken();
       }

@@ -216,6 +216,7 @@ export function startJobs(deps: Deps) {
   // Sent after the lock's transaction: it waits on push services, and holds nothing shared.
   const { digest, librarian, deliveries, ...jobs } = jobsFor(deps);
   const run = async () => {
+    // The one transaction whose work uses the pool as well: it runs once at a time, so it can't fill the pool.
     const reserved = await deps.db.transaction(async (tx) => {
       if (!(await tryLockJobs(tx))) return false;
       for (const [name, job] of Object.entries(jobs)) {

@@ -21,6 +21,7 @@ import * as Y from "yjs";
 import type { LoadedArtifact } from "../auth/access.ts";
 import { type Caller, limiterKey } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
+import { inTx } from "../db/index.ts";
 import { activity, editAtoms, editDocs, pages, suggestions, threads, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
@@ -485,8 +486,9 @@ export async function applyOps(
   let runId = policy.reason === "run" ? (request.run ?? null) : null;
 
   const mutate = async (lock: DocLock) => {
+    const locked = inTx(deps, lock.tx);
     if (!accept) {
-      policy = await agentPolicy({ ...deps, db: lock.tx } as unknown as Deps, caller, artifact, {
+      policy = await agentPolicy(locked, caller, artifact, {
         run: request.run,
         suggest: request.suggest,
       });
@@ -548,7 +550,7 @@ export async function applyOps(
           // Checked as a publish checks them, so a bad slug never reaches the draft and fails every checkpoint.
           try {
             await validateWikiSources(
-              deps,
+              locked,
               artifact.row.orgId,
               caller,
               artifact.project.id,

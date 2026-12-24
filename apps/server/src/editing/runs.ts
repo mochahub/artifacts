@@ -4,7 +4,7 @@ import type { LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { acceptBoardLocked } from "../boards/suggestions.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import {
   activity,
   boardSuggestions,
@@ -312,7 +312,7 @@ async function acceptBoardRun(
 ): Promise<Run> {
   let count = 0;
   const done = await withDocLock(deps, artifact.id, async (lock) => {
-    await claim({ ...deps, db: lock.tx } as unknown as Deps, row, "accepted", caller.person.id);
+    await claim(inTx(deps, lock.tx), row, "accepted", caller.person.id);
     const open = await lock.tx
       .select({ id: boardSuggestions.id })
       .from(boardSuggestions)

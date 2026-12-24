@@ -18,6 +18,7 @@ import { wikiTarget } from "@artifacts/schema/wiki";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type * as Y from "yjs";
 import type { ArtifactRow, ProjectRow } from "../auth/access.ts";
+import { inTx } from "../db/index.ts";
 import {
   artifacts,
   boardAssets,
@@ -214,13 +215,14 @@ type Place = { row: ArtifactRow; project: ProjectRow };
  * version's pictures are pending; with one, consuming the ticket and attaching them is this transaction.
  */
 export async function checkpointBoardLocked(
-  deps: Deps,
+  pool: Deps,
   lock: DocLock,
   place: Place,
   options: CheckpointOptions,
   capture?: BoardCaptureInput,
 ): Promise<CheckpointResult> {
   const { tx, row } = lock;
+  const deps = inTx(pool, tx);
   const [current] = await tx.select().from(artifacts).where(eq(artifacts.id, place.row.id)).limit(1);
   if (!current) throw new ApiError("not_found", "No such artifact.");
   const unchanged = { version: current.latestVersion, created: false, kind: null };

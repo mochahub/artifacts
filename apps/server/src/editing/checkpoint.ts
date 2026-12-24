@@ -15,7 +15,7 @@ import { articleLinks } from "@artifacts/schema/wiki";
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { ArtifactRow, ProjectRow } from "../auth/access.ts";
 import { checkpointBoardLocked } from "../boards/checkpoint.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import {
   activity,
   artifacts,
@@ -109,7 +109,7 @@ export async function resolveVersionMeta(
     if (!person) return fail("The page's author is gone.");
     try {
       await validateWikiSources(
-        deps,
+        inTx(deps, tx),
         current.orgId,
         { kind: "person", person, sessionId: "checkpoint", recentAuth: false },
         current.projectId,
@@ -130,11 +130,12 @@ export async function resolveVersionMeta(
  * draft fails it, keeps the draft, and tells the editors.
  */
 export async function checkpointLocked(
-  deps: Deps,
+  pool: Deps,
   lock: DocLock,
   place: Place,
   options: CheckpointOptions,
 ): Promise<CheckpointResult> {
+  const deps = inTx(pool, lock.tx);
   // One dispatch on the draft's kind, inside this lock: saved, quiet, handoff, run and sweep alike (14).
   if (lock.row?.kind === "board") return checkpointBoardLocked(deps, lock, place, options);
   const { tx, row } = lock;

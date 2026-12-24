@@ -431,6 +431,8 @@ A CLI publish, `artifacts_publish_article` or a restore, to an artifact with a d
 
 The publisher's commit takes the advisory lock too. With one order, two replicas can't both make `n`, or deadlock.
 
+**One connection.** Everything inside a transaction reads and writes through it. Shared helpers that use `deps.db` get `inTx(deps, tx)` (`apps/server/src/db/index.ts`), never the pool: the pool has ten connections, and ten transactions that each wait for one more never finish. Test servers use a strict pool, which refuses such a query, and `apps/server/test/pool.test.ts` runs the main writes on a pool of one.
+
 **What makes one:**
 
 | Kind | When | `published_by`, `agent` |

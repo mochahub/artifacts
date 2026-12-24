@@ -25,7 +25,7 @@ import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
-import type { Tx } from "../db/index.ts";
+import { inTx, type Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   blockAliases,
@@ -176,7 +176,8 @@ function markAll(node: PmNode, mark: { type: "author"; attrs: { a: string; t: nu
  * the version's publisher's. A retired draft (empty snapshot, after a publish outside it) keeps its row,
  * so `seq` never goes back.
  */
-async function seed(deps: Deps, lock: DocLock, artifact: LoadedArtifact): Promise<DocRow> {
+async function seed(pool: Deps, lock: DocLock, artifact: LoadedArtifact): Promise<DocRow> {
+  const deps = inTx(pool, lock.tx);
   const state = await editability(deps, artifact);
   if (!state.editable) throw notEditable(state.reason);
   if (state.kind === "board") return seedBoard(deps, lock, artifact, state.pageKey);
@@ -576,10 +577,11 @@ export async function ensureDocLocked(deps: Deps, lock: DocLock, artifact: Loade
  * Seeds first if needed. Pass a lock to read inside it.
  */
 export async function loadDoc(
-  deps: Deps,
+  pool: Deps,
   artifactId: string,
   lock?: DocLock,
 ): Promise<{ ydoc: Y.Doc; row: DocRow }> {
+  const deps = lock ? inTx(pool, lock.tx) : pool;
   let row: DocRow;
   if (lock) {
     const artifact = lock.row?.snapshot.length
@@ -595,14 +597,13 @@ export async function loadDoc(
       row = await ensureDoc(deps, artifact);
     }
   }
-  const db = lock?.tx ?? deps.db;
   const ydoc = new Y.Doc();
   Y.applyUpdate(ydoc, row.snapshot);
   // In pages, so a long run of updates since the snapshot is read whole, never cut off.
   const PAGE = EDIT_COMPACT_UPDATES * 20;
   let last = row.snapshotSeq;
   for (;;) {
-    const page = await db
+    const page = await deps.db
       .select({ seq: editUpdates.seq, update: editUpdates.update })
       .from(editUpdates)
       .where(

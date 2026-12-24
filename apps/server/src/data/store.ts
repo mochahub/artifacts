@@ -6,6 +6,7 @@ import { artifactUsage } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { type DataScope, dataPrefix, dataScopePrefix, usageScopeOf } from "../layout.ts";
+import { limiter } from "../map-limit.ts";
 import { PreconditionFailed } from "../s3.ts";
 
 type Limits = OrgRow["settings"]["limits"];
@@ -48,6 +49,12 @@ export function scopePath(artifactId: string, scope: Scope, me: string | null, f
   return dataScopePrefix(artifactId, scope, { files, me: me ?? undefined });
 }
 
+/**
+ * Each data write keeps a connection while it talks to the bucket (08), so only some of the pool's ten may:
+ * a slow bucket then holds up saved data, not the whole server.
+ */
+const writing = limiter(4);
+
 /** The row lock in 08: writes to one artifact's scope run one at a time. */
 async function withUsage<T>(
   deps: Deps,
@@ -59,27 +66,29 @@ async function withUsage<T>(
     usage: { keys: number; bytes: number },
   ) => Promise<{ value: T; keys: number; bytes: number }>,
 ) {
-  return deps.db.transaction(async (tx) => {
-    await tx
-      .insert(artifactUsage)
-      .values({ artifactId, scope, orgId, keys: 0, bytes: 0, updatedAt: deps.clock.now() })
-      .onConflictDoNothing();
-    const [usage] = await tx
-      .select()
-      .from(artifactUsage)
-      .where(and(eq(artifactUsage.artifactId, artifactId), eq(artifactUsage.scope, scope)))
-      .for("update");
-    const result = await work(tx, { keys: usage?.keys ?? 0, bytes: usage?.bytes ?? 0 });
-    await tx
-      .update(artifactUsage)
-      .set({
-        keys: sql`greatest(${artifactUsage.keys} + ${result.keys}, 0)`,
-        bytes: sql`greatest(${artifactUsage.bytes} + ${result.bytes}, 0)`,
-        updatedAt: deps.clock.now(),
-      })
-      .where(and(eq(artifactUsage.artifactId, artifactId), eq(artifactUsage.scope, scope)));
-    return result.value;
-  });
+  return writing(() =>
+    deps.db.transaction(async (tx) => {
+      await tx
+        .insert(artifactUsage)
+        .values({ artifactId, scope, orgId, keys: 0, bytes: 0, updatedAt: deps.clock.now() })
+        .onConflictDoNothing();
+      const [usage] = await tx
+        .select()
+        .from(artifactUsage)
+        .where(and(eq(artifactUsage.artifactId, artifactId), eq(artifactUsage.scope, scope)))
+        .for("update");
+      const result = await work(tx, { keys: usage?.keys ?? 0, bytes: usage?.bytes ?? 0 });
+      await tx
+        .update(artifactUsage)
+        .set({
+          keys: sql`greatest(${artifactUsage.keys} + ${result.keys}, 0)`,
+          bytes: sql`greatest(${artifactUsage.bytes} + ${result.bytes}, 0)`,
+          updatedAt: deps.clock.now(),
+        })
+        .where(and(eq(artifactUsage.artifactId, artifactId), eq(artifactUsage.scope, scope)));
+      return result.value;
+    }),
+  );
 }
 
 const tooLarge = (limit: number) =>
