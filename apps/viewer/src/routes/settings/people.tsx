@@ -23,6 +23,11 @@ const ROLE_NOTES: Record<InviteRole, string> = {
 };
 const ROLE_CHOICES = ["member", "reviewer", "admin"] as const satisfies readonly InviteRole[];
 
+const runsTheOrg = (role: string) => role === "owner" || role === "admin";
+/** What stops with the role, said before it does: a token may be in use far from here. */
+const losesAdmin = (person: PersonRow, role: string) =>
+  `Make ${person.name} a ${role}? The invites and reset links they sent will stop working, and so will the organization tokens they made. Anything that signs in with one of those tokens, such as an automated build, will need a new one.`;
+
 export function People() {
   const tab = useSignal<"org" | "outside">("org");
   const guests = tab.value === "outside";
@@ -317,6 +322,12 @@ export function People() {
                   aria-pressed={person.role === value}
                   onClick={() =>
                     action.run(async () => {
+                      if (
+                        runsTheOrg(person.role) &&
+                        !runsTheOrg(value) &&
+                        !confirm(losesAdmin(person, value))
+                      )
+                        return;
                       await api(`/api/people/${person.id}`, { method: "PATCH", json: { role: value } });
                       selected.value = { ...person, role: value };
                     })

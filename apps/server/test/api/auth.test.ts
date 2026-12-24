@@ -10,10 +10,14 @@ import { deviceCodes, org, sessions, tokens } from "../../src/db/schema.ts";
 import { MIN_CLI_VERSION } from "../../src/version.ts";
 import { softAuthenticator } from "../authenticator.ts";
 import {
+  acceptInvite,
   addPasskey,
   claim,
   cookieOf,
   code as error,
+  invite,
+  inviteSecret,
+  json,
   OWNER,
   orgToken,
   passkeySignIn,
@@ -631,6 +635,38 @@ describe("what a reset ends", () => {
     expect(reset.status).toBe(200);
     expect((await t.api("/api/me", { bearer: cliToken })).status).toBe(401);
     expect((await t.api("/api/projects", { bearer: org.token })).status).toBe(200);
+  });
+
+  test("a reset ends the invites and reset links the person issued, and a CLI sign-in nobody collected", async () => {
+    const cookie = await signIn(t, OWNER.email, "a reset long password");
+    const join = await invite(t, { cookie }, "invited@example.com", "admin");
+    const { person } = await acceptInvite(t, await invite(t, { cookie }, "colleague@example.com"));
+    const link = await json<{ url: string }>(
+      await t.api(`/api/people/${person.id}/reset-link`, { method: "POST", cookie }),
+    );
+    const resetUrl = `/api/reset/${link.url.split("/reset/")[1]}`;
+    const start = async () =>
+      json<{ deviceCode: string; userCode: string }>(
+        await t.api("/api/device/start", { method: "POST", json: { clientName: "laptop" } }),
+      );
+    const poll = (deviceCode: string) => t.api("/api/device/poll", { method: "POST", json: { deviceCode } });
+    const [approved, waiting] = [await start(), await start()];
+    expect((await t.api(`/api/device/${approved.userCode}/approve`, { method: "POST", cookie })).status).toBe(
+      200,
+    );
+    expect((await t.api(`/api/invites/${inviteSecret(join)}`)).status).toBe(200);
+    expect((await t.api(resetUrl)).status).toBe(200);
+
+    const reset = await t.api(`/api/reset/${await recover(t)}`, {
+      method: "POST",
+      json: { password: "a reset long password" },
+    });
+    expect(reset.status).toBe(200);
+    expect((await t.api(`/api/invites/${inviteSecret(join)}`)).status).toBe(410);
+    expect((await t.api(resetUrl)).status).toBe(410);
+    expect(await json(await poll(approved.deviceCode))).toEqual({ status: "denied" });
+    // Someone else's sign-in, or one nobody approved, carries on.
+    expect(await json(await poll(waiting.deviceCode))).toEqual({ status: "pending" });
   });
 
   test("a reset deletes the person's passkeys, so signing in with one fails", async () => {

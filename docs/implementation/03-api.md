@@ -100,7 +100,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `GET /api/invites/:token` | none | Preview: `{ orgName, invitedBy, role, email, artifact?: { title }, project?: { name }, teams?: [name] }`; 410 if used or expired. |
 | `POST /api/invites/:token/accept` | none | `{ name, password? }` → creates the person, sets `art_session`; the viewer then offers passkey registration. |
 | `GET /api/reset/:token` | none | Preview: `{ email }` or 410. |
-| `POST /api/reset/:token` | none | `{ password }` → sets it, ends the person's other sessions, deletes their linked Google account, signs in. |
+| `POST /api/reset/:token` | none | `{ password }` → sets it, ends the person's other sessions, deletes their linked Google account, revokes the unused invites and reset links they issued, denies a CLI sign-in they approved that hasn't been collected, signs in. |
 
 ### Device flow (CLI sign-in)
 
@@ -132,7 +132,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | `DELETE /api/org/google` | `org.manage`, recent auth | Removes the client. Linked accounts stay, unused. |
 | `GET /api/people` | `people.read` | Members and pending invites: `{ people: [], invites: [] }`; `?kind=outside` lists outside people with what's shared with them. Each person lists `teams: [{ slug, name, role }]`, `projects: [{ slug, name, permission }]` and `google`, whether one is linked. |
 | `GET /api/people/search?q=` | `people.search` | `{ people: [{ id, name, email, role }] }`, 20 at most, matching a name or an email, outside people included. Under 2 characters finds nothing. Members and up, in a browser only. 60 a minute per person. |
-| `PATCH /api/people/:id` | `people.manage` | `{ role }`. Only an owner changes owners; there's always at least one owner. An admin or owner who becomes a member or reviewer also loses the invites and reset links they issued that are still unused. |
+| `PATCH /api/people/:id` | `people.manage` | `{ role }`. Only an owner changes owners; there's always at least one owner. An admin or owner who becomes a member or reviewer also loses the invites and reset links they issued that are still unused, and the organization tokens they made. |
 | `DELETE /api/people/:id` | `people.manage` | Sets `removed_at`, ends sessions and tokens, deletes their teams, project grants and linked Google account, and revokes what they created: unused invites and reset links, organization tokens, share links (04). |
 | `POST /api/people/:id/reset-link` | `people.invite` | → `{ url, expiresAt }`. A token gets 403 for an admin, an owner, itself, or anyone who leads a team or manages a project. |
 | `POST /api/invites` | `people.invite` | `{ email, role, teamIds? }` → `{ invite, url }`. `teamIds` are joined on accepting, and a team deleted meanwhile is skipped. A token gets 403 for an invite with teams. |

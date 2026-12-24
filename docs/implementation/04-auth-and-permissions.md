@@ -42,7 +42,7 @@ Precedence when several are present: Bearer token, then session cookie, then gue
   - 5 failures per account per 15 minutes, then 1 attempt per minute, doubling to a 1-hour cap
   - 30 attempts per IP per 15 minutes
 - Changing or resetting a password ends every other session of that person, and every reset link of theirs that is still unused.
-- A **reset** (through a reset link, which is also how `POST /api/recover` ends) goes further, because it is the way back from a suspected takeover. It ends every session, revokes every CLI token of that person (`revoked_at`, as `DELETE /api/tokens/:id` does) and deletes every passkey and linked Google account of theirs, so nothing an attacker holds survives. The person signs in again with the new password and registers passkeys and CLI logins afresh. Organization tokens aren't personal and are untouched. A routine password change by a signed-in person leaves their CLI tokens and passkeys as they are.
+- A **reset** (through a reset link, which is also how `POST /api/recover` ends) goes further, because it is the way back from a suspected takeover. It ends every session, revokes every CLI token of that person (`revoked_at`, as `DELETE /api/tokens/:id` does) and deletes every passkey and linked Google account of theirs. It also revokes the unused invites and reset links issued as that person, and denies a device code they approved that no CLI has collected yet. So nothing an attacker holds survives, apart from an account someone already made with an invite: check the People page. The person signs in again with the new password and registers passkeys and CLI logins afresh. Organization tokens aren't personal and are untouched. A routine password change by a signed-in person leaves their CLI tokens and passkeys as they are.
 
 ## Removing a person
 
@@ -56,6 +56,8 @@ Precedence when several are present: Bearer token, then session cookie, then gue
 - the **share links they created** (`share_links.created_by` = them), as `revoked_at`, the same as revoking the link from the Share sheet. A guest's access is read from the link on every request, so guests who came in by those links lose access at once; nothing else is needed.
 
 Links and tokens made by other people are untouched.
+
+**Losing admin** (`PATCH /api/people/:id`, from admin or owner to member or reviewer) ends what only an admin may issue: their unused invites and reset links, and the organization tokens they created. Any of them would hand the same power back. The viewer says so before the change is made. Their share links stay, because a member may make those.
 
 ## Passkeys (WebAuthn)
 
