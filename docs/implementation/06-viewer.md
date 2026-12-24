@@ -316,7 +316,7 @@ its legacy fixture setup.
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
 sync provider included in each cold load. Their limits remain 120 KB and 160 KB. It also fails when Search or a canvas would fetch the schema library, which only checks what is sent: import a value they need from its own path, such as `@artifacts/schema/search`, and keep Try it in its own chunk. In
-December 2026 the build measures 56.0 KB for the entry, 119.3 KB for article Edit and 89.0 KB for board
+December 2026 the build measures 56.6 KB for the entry, 119.4 KB for article Edit and 89.0 KB for board
 Edit, which counts the schema library since the canvas reader stopped loading it.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished
