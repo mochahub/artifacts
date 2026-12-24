@@ -308,7 +308,7 @@ Commit checks: every path in `files` passes `isBundlePath` (400 `invalid`), ever
 | `POST /api/artifacts/:id/threads` | `artifact.comment` | `{ pageKey, anchor, body, version }` → `Thread`. Canvas anchors trigger crop generation (05). A page key is up to 500 characters, a quote up to 10,000 and its prefix and suffix 500 each. |
 | `POST /api/threads/:id/comments` | `artifact.comment` | `{ body, marksFixed?: bool, agent? }`. `agent` is the CLI's detected agent, kept only for CLI tokens. `marksFixed` is allowed for CLI tokens and the publisher: sets `status = fixed`, `fixed_version` = latest. A comment on a `fixed` thread by anyone but the fixer sets it back to `open`. |
 | `POST /api/threads/:id/resolve` / `reopen` | `thread.resolve` (people only, never tokens) | |
-| `PATCH /api/comments/:id` / `DELETE` | author only | Edit or delete your own comment within 24 hours. |
+| `PATCH /api/comments/:id` / `DELETE` | author only | Edit or delete your own comment within 24 hours. A token changes only comments written by a token; one written in a browser needs a browser. |
 | `POST /api/artifacts/:id/decisions` | `artifact.decide` (people only) | `{ version, kind, note }` (note up to 10,000 characters) |
 | `GET /api/artifacts/:id/status` | `artifact.read` | For `artifacts status`: `{ version, decision, decisionVersion, note, open: [Thread], fixedAwaiting: [Thread], audience? }`. `audience` says who can see it, in words, for callers with `artifact.share` and organization tokens. |
 | `POST /api/artifacts/:id/seen` | `artifact.read` | `{ version, pageKey?, position? }` updates `views` or `guest_views`. `version` is capped at the latest; a position is kept only for a page the artifact has, up to 2,000 characters. |

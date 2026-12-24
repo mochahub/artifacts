@@ -257,6 +257,33 @@ describe("the review API", () => {
     expect(list.some((row) => row.id === fresh.id)).toBe(false);
   });
 
+  test("a comment written in a browser is changed only from a browser", async () => {
+    const inBrowser = Thread.parse(
+      await (
+        await t.api(`/api/artifacts/${id}/threads`, {
+          method: "POST",
+          cookie,
+          json: { pageKey: "plan", anchor: null, body: "From me", version: 1 },
+        })
+      ).json(),
+    );
+    const browserUrl = `/api/comments/${inBrowser.comments[0]?.id}`;
+    const byToken = (await made()).comments[0]?.id as string;
+    const tokenUrl = `/api/comments/${byToken}`;
+
+    expect((await t.api(browserUrl, { method: "PATCH", bearer: token, json: { body: "x" } })).status).toBe(
+      403,
+    );
+    expect((await t.api(browserUrl, { method: "DELETE", bearer: token })).status).toBe(403);
+    expect(
+      (await t.api(tokenUrl, { method: "PATCH", bearer: token, json: { body: "Agent's" } })).status,
+    ).toBe(200);
+    expect((await t.api(browserUrl, { method: "PATCH", cookie, json: { body: "Mine" } })).status).toBe(200);
+    expect((await t.api(tokenUrl, { method: "PATCH", cookie, json: { body: "Fixed" } })).status).toBe(200);
+    expect((await t.api(tokenUrl, { method: "DELETE", bearer: token })).status).toBe(200);
+    expect((await t.api(browserUrl, { method: "DELETE", cookie })).status).toBe(200);
+  });
+
   test("deleting one reply keeps the thread", async () => {
     const one = await made();
     const added = Comment.parse(await (await reply(one.id, { body: "More" }, { bearer: token })).json());
