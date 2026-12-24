@@ -11,6 +11,7 @@ import {
   SetupResponse,
   type TokenScope,
 } from "@artifacts/schema";
+import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import sharp from "sharp";
 import type { GoogleProvider } from "../src/auth/google.ts";
@@ -411,6 +412,19 @@ export async function readEvents(response: Response, count: number, ms = 3000) {
   }
   await reader.cancel();
   return text;
+}
+
+/** Waits until `count` queries wait for an advisory lock, or `or` says there's no need. */
+export async function lockWaiters(t: TestServer, count = 1, or: () => Promise<boolean> = async () => false) {
+  for (let i = 0; i < 250; i++) {
+    const [row] = await t.server.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from pg_locks join pg_database d on d.oid = database
+        where locktype = 'advisory' and not granted and datname = current_database()`,
+    );
+    if ((row?.n ?? 0) >= count || (await or())) return;
+    await Bun.sleep(20);
+  }
+  throw new Error("nothing waited for the lock");
 }
 
 /** An image of one colour, for renders and crops. */

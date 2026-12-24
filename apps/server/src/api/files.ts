@@ -14,7 +14,7 @@ import { type Routes, requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
 import { checkPrototypeCover } from "../library/covers.ts";
 import { NamedFiles } from "../library/named-files.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { putBlobsIn } from "../publish/blobs.ts";
 
 const CONTENT_TOKEN_MS = 2 * HOUR_MS;
 const IMAGE = /^image\//;
@@ -68,10 +68,8 @@ export function fileRoutes(routes: Routes, deps: Deps) {
       if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647 || !KEY_PATTERN.test(pageKey)) throw notFound();
       const bytes = await readLimited(c.req.raw, PROTOTYPE_COVER.maxBytes);
       await checkPrototypeCover(bytes);
-      const hash = await putBlob(deps, orgId, bytes, "image/webp");
       const { width, height } = PROTOTYPE_COVER;
-      const cover = { hash, width, height };
-      await db.transaction(async (tx) => {
+      const cover = await db.transaction(async (tx) => {
         await lockArtifact(tx, id, "content");
         const [row] = await tx.select().from(artifacts).where(eq(artifacts.id, id));
         if (!row) throw notFound();
@@ -81,6 +79,9 @@ export function fileRoutes(routes: Routes, deps: Deps) {
           .from(versions)
           .where(and(eq(versions.artifactId, id), eq(versions.n, n), isNull(versions.deletedAt)));
         if (!version) throw notFound();
+        // In here, so clean-up can't take it before the page names it (05).
+        const [hash] = await putBlobsIn(deps, tx, orgId, [{ body: bytes, type: "image/webp" }]);
+        const cover = { hash: hash as string, width, height };
         const [changed] = await tx
           .update(pages)
           .set({ meta: sql`${pages.meta} || ${JSON.stringify({ cover })}::jsonb` })
@@ -89,6 +90,7 @@ export function fileRoutes(routes: Routes, deps: Deps) {
           )
           .returning({ id: pages.id });
         if (!changed) throw notFound();
+        return cover;
       });
       return c.json(cover);
     },

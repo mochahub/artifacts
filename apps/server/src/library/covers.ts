@@ -2,12 +2,14 @@ import { type PageCover, PROTOTYPE_COVER } from "@artifacts/schema";
 import { firstArticleImage } from "@artifacts/schema/article";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
+import { inTx } from "../db/index.ts";
+import { lockBlobs } from "../db/locks.ts";
 import { artifacts, frames, pages, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { mapLimit } from "../map-limit.ts";
-import { putBlob } from "../publish/blobs.ts";
+import { knownBlobs, putBlob } from "../publish/blobs.ts";
 
 const ARTICLE_SIDE = 640;
 const ARTICLE_MIN_SIDE = 200;
@@ -104,10 +106,15 @@ export async function backfillArticleCovers(deps: Deps) {
             return Boolean(frame);
           })
         : null;
-      await deps.db
-        .update(pages)
-        .set({ meta: sql`${pages.meta} || ${JSON.stringify({ cover })}::jsonb` })
-        .where(and(eq(pages.id, id), sql`not (${pages.meta} ? 'cover')`));
+      await deps.db.transaction(async (tx) => {
+        // Clean-up may have taken the cover since: nothing named it yet. The next run makes it again.
+        await lockBlobs(tx, "shared");
+        if (cover && !(await knownBlobs(inTx(deps, tx), orgId, [cover.hash])).has(cover.hash)) return;
+        await tx
+          .update(pages)
+          .set({ meta: sql`${pages.meta} || ${JSON.stringify({ cover })}::jsonb` })
+          .where(and(eq(pages.id, id), sql`not (${pages.meta} ? 'cover')`));
+      });
     } catch (error) {
       deps.log.warn("couldn't backfill article cover", { pageId: id, error: String(error) });
     }
