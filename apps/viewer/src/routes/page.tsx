@@ -1,24 +1,23 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import type { ComponentChildren } from "preact";
-import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import type { PageMenu } from "../components/more-button.tsx";
-import { showOpening } from "../components/opening.ts";
-import { noteFor, noteSlot, type PageNote } from "../components/page-note.ts";
+import { Note } from "../components/note-line.tsx";
+import { showOpening, withinReason } from "../components/opening.ts";
+import { noteFor } from "../components/page-note.ts";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
 import { agentShort, shortDate } from "../format.ts";
 import { offline } from "../online.ts";
 import { articleUrl, artifactHref, versionUrl } from "../paths.ts";
-import { type Remote, recall, usePoll } from "../poll.ts";
+import { type Remote, usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
 import { held } from "./held.ts";
-import { prepare } from "./prepare.ts";
+import { isHere, prepare } from "./prepare.ts";
 import { ArticleView, CanvasView, GalleryView, PrototypeView } from "./views.ts";
 
 // With this chunk, for the moves that lead here (components/hold-location.tsx).
@@ -55,14 +54,15 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
     if (!newest?.latestVersion || newest.latestVersion === held.peek()?.version) return;
     const next = { artifact: newest.id, version: newest.latestVersion };
     const place = { project: newest.project, slug: newest.slug, page: params.page ?? null };
-    const waiting = prepare({ ...place, pinned: next.version }, { ...place, pinned: null });
-    if (waiting) {
-      showOpening(waiting);
-      await waiting;
+    const landing = prepare({ ...place, pinned: next.version }, { ...place, pinned: null });
+    if (landing instanceof Promise) {
+      const work = withinReason(landing);
+      showOpening(work);
+      await work;
     }
-    // Moved on to another artifact meanwhile, or that version's details didn't come.
-    if (held.peek()?.artifact === next.artifact && recall(versionUrl(next.artifact, next.version)))
-      held.value = next;
+    // Moved on to another artifact meanwhile, or that version didn't come.
+    if (held.peek()?.artifact !== next.artifact) return;
+    if (isHere(next.artifact, next.version, params.page ?? newest.pages[0]?.key)) held.value = next;
   };
   const changed = async ({ stay = false } = {}) => {
     following.value = !stay;
@@ -92,7 +92,8 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
   useTitle(page?.title ?? (page ? page.key : null), artifact?.title);
   // A page only the newer version has opens in that version.
   const newer = !pinned && loaded && params.page && !page && version !== latest;
-  useEffect(() => {
+  // Before paint: there is nothing to show of it in the version being left.
+  useLayoutEffect(() => {
     if (newer && artifact && latest) held.value = { artifact: artifact.id, version: latest };
   }, [newer]);
   // An artifact that folded a page into another keeps its old links alive: the latest version opens
@@ -315,47 +316,5 @@ function PageView({
         />
       )}
     </>
-  );
-}
-
-/**
- * The line under the bar, from what this page is. It takes its room once, and what is being read stays
- * where it was on screen: at the top of an article that room comes out of the space above the words.
- */
-function Note({
-  note,
-  page,
-  children,
-}: {
-  note: PageNote | null;
-  page: string | null;
-  children?: ComponentChildren;
-}) {
-  const was = useRef({ page, shown: !!note });
-  const shown = !!note;
-  useLayoutEffect(() => {
-    const { page: before, shown: did } = was.current;
-    was.current = { page, shown };
-    if (!page || before !== page || did === shown) return;
-    const root = document.documentElement;
-    const height = 44;
-    // Browsers that hold the reader's place by themselves would count it twice.
-    root.style.overflowAnchor = "none";
-    scrollBy(0, shown ? height : -height);
-    const timer = setTimeout(() => {
-      root.style.overflowAnchor = "";
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [page, shown]);
-  if (!note || !noteSlot.value) return null;
-  return createPortal(
-    <>
-      <span>
-        {note.text}
-        {note.aside && <span class="aside"> {note.aside}</span>}
-      </span>
-      {children}
-    </>,
-    noteSlot.value,
   );
 }

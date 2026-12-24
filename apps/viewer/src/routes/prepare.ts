@@ -1,6 +1,6 @@
 import type { Artifact, VersionDetail, VersionPage } from "@artifacts/schema";
 import type { Place } from "../components/place.ts";
-import { warmFrame } from "../live/warm.ts";
+import { baseFor, warmFrame } from "../live/warm.ts";
 import { articleUrl, artifactApi, artifactHref, boardUrl, renderUrl, versionUrl } from "../paths.ts";
 import { fetchAhead, isAhead, recall } from "../poll.ts";
 import { held } from "./held.ts";
@@ -16,6 +16,14 @@ const PICTURES = 24;
 const within = (work: Promise<unknown>, ms: number) =>
   Promise.race([work, new Promise((done) => setTimeout(done, ms))]);
 
+/** Where a move ends, once everything is here. */
+export type Landing = {
+  /** The address to go on to, when this one only stands for another. */
+  to?: string;
+  /** The version to be on, when it isn't the one being read. */
+  held?: { artifact: string; version: number };
+};
+
 /** Pages whose first look has been fetched, so going back to one waits for nothing. */
 const looked = new Set<string>();
 
@@ -28,16 +36,16 @@ const picture = (url: string) => {
 /**
  * Fetches what a page needs to be drawn whole, so the page before it can stay up until then: its artifact,
  * version, comments and code, and an article's text, a canvas's pictures or a free-form page's address.
- * Null when it is all here already. Otherwise a promise that never rejects: what didn't come is the new
- * page's to say. It gives the address to go on to when this one only stands for another, as an artifact's
- * own does for its first changed page. With `recheck`, an artifact come to from elsewhere is asked for
- * again even if it is remembered, so a press opens its newest version; Back returns to what was there.
+ * What is all here already is answered at once. Otherwise a promise that never rejects: what didn't come
+ * is the new page's to say. An artifact's own address leads on to its first changed page, in the latest
+ * version. With `recheck`, an artifact come to from elsewhere is asked for again even if it is remembered,
+ * so a press opens its newest version; Back returns to what was there.
  */
 export function prepare(
   place: Place,
   from: Place | null,
-  { recheck = true } = {},
-): Promise<string | null> | null {
+  { recheck = true, latest = false } = {},
+): Landing | Promise<Landing> {
   const asked = new Set<string>();
   const ask = <T>(waiting: Promise<unknown>[], path: string, { fresh = false, text = false } = {}) => {
     const known = recall<T>(path);
@@ -51,9 +59,9 @@ export function prepare(
   };
 
   /** What is still on its way, or where to go once nothing is. */
-  const look = (): Promise<unknown> | { to: string | null } => {
+  const look = (): Promise<unknown> | Landing => {
     const waiting: Promise<unknown>[] = [];
-    const settled = () => (waiting.length > 0 ? Promise.all(waiting) : { to: null });
+    const settled = () => (waiting.length > 0 ? Promise.all(waiting) : {});
     const arriving = from?.project !== place.project || from.slug !== place.slug;
     const artifact = ask<Artifact>(waiting, artifactApi(place), {
       fresh: (arriving && recheck) || place.page === null,
@@ -68,7 +76,7 @@ export function prepare(
 
     let version = place.pinned ?? artifact.latestVersion;
     // Whoever is on a held version stays on it from page to page, unless the page is only in the newer one.
-    if (!place.pinned && !opening && held.peek()?.artifact === artifact.id)
+    if (!place.pinned && !opening && !latest && held.peek()?.artifact === artifact.id)
       version = held.peek()?.version || version;
     let detail = ask<VersionDetail>(waiting, versionUrl(artifact.id, version));
     let page = detail?.pages.find((entry) => entry.key === key);
@@ -90,21 +98,21 @@ export function prepare(
     if (page) firstLook(waiting, artifact, version, page);
     if (waiting.length > 0) return settled();
 
-    const reading = held.peek();
-    if (detail && !place.pinned && reading?.artifact === artifact.id && reading.version !== version)
-      held.value = { artifact: artifact.id, version };
     // The version before is for the changes only: it is on its way, and nothing waits for it.
     if (page?.kind === "article" && detail?.previous)
       void fetchAheadOnce(articleUrl(artifact.id, detail.previous, page.key));
     if (opening && first) return { to: artifactHref(artifact, first.key) };
-    return { to: null };
+    const reading = held.peek();
+    return detail && !place.pinned && reading?.artifact === artifact.id && reading.version !== version
+      ? { held: { artifact: artifact.id, version } }
+      : {};
   };
 
   const firstLook = (waiting: Promise<unknown>[], artifact: Artifact, version: number, page: VersionPage) => {
     const id = `${artifact.id}/${version}/${page.key}`;
     if (page.kind === "prototype") {
-      const token = warmFrame(artifact.id, version);
-      if (token && !asked.has(id)) waiting.push(token);
+      const token = asked.has(id) ? null : warmFrame(artifact.id, version);
+      if (token) waiting.push(token);
     } else if (page.kind !== "article") {
       if (page.meta.board) ask(waiting, boardUrl(artifact.id, version));
       if (looked.has(id)) return;
@@ -118,15 +126,26 @@ export function prepare(
   };
 
   const now = look();
-  if (!(now instanceof Promise)) return now.to === null ? null : Promise.resolve(now.to);
+  if (!(now instanceof Promise)) return now;
   return (async () => {
     let next: ReturnType<typeof look> = now;
     while (next instanceof Promise) {
       await next;
       next = look();
     }
-    return next.to;
+    return next;
   })();
+}
+
+/** Whether a page of a version can be drawn from what is here. A canvas's pictures each say it if not. */
+export function isHere(artifactId: string, version: number, key: string | undefined) {
+  const detail = recall<VersionDetail>(versionUrl(artifactId, version));
+  const page = detail?.pages.find((entry) => entry.key === key);
+  if (!page) return !!detail;
+  if (!viewOf(page.kind).ready()) return false;
+  if (page.kind === "article") return recall(articleUrl(artifactId, version, page.key)) !== undefined;
+  if (page.kind === "prototype") return baseFor(artifactId, version) !== null;
+  return !page.meta.board || recall(boardUrl(artifactId, version)) !== undefined;
 }
 
 const fetchAheadOnce = (path: string) =>

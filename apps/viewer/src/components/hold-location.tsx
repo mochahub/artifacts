@@ -2,11 +2,10 @@ import type { ComponentChildren } from "preact";
 import { useMemo, useReducer, useRef } from "preact/hooks";
 import { LocationProvider, useLocation } from "preact-iso";
 import { PageView } from "../routes/artifact.tsx";
-import { showOpening, stopOpening } from "./opening.ts";
+import { held } from "../routes/held.ts";
+import type { Landing } from "../routes/prepare.ts";
+import { showOpening, stopOpening, withinReason } from "./opening.ts";
 import { placeOf, samePlace } from "./place.ts";
-
-/** After this long the next page may as well show that it is waiting. */
-const LONGEST_MS = 8_000;
 
 // What fetches a page ahead comes with the page's own code, so the first screen doesn't carry it.
 let prepare: typeof import("../routes/page.tsx").prepare | null = null;
@@ -35,35 +34,36 @@ export function HoldLocation({ children }: { children: ComponentChildren }) {
   useMemo(() => {
     if (asked.current === next) return;
     asked.current = next;
-    pushed.current = onward.current ? pushed.current : !!next.wasPush;
+    const latest = onward.current;
+    pushed.current = latest ? pushed.current : !!next.wasPush;
     onward.current = false;
-    const land = () => {
+    const land = (landing: Landing | null) => {
       stopOpening();
+      if (landing?.held) held.value = landing.held;
       shown.current = { ...next, wasPush: pushed.current } as typeof next;
+    };
+    const goOn = (to: string) => {
+      onward.current = true;
+      // The query and the fragment go along, so edit links and anchors land on the chosen page.
+      next.route(`${to}${location.search}${location.hash}`, true);
     };
     const place = placeOf(next.path, next.query);
     const from = placeOf(shown.current.path, shown.current.query);
-    if (!place || samePlace(place, from)) return land();
+    if (!place || samePlace(place, from)) return land(null);
 
-    const fetched = (ready: NonNullable<typeof prepare>) => ready(place, from, { recheck: pushed.current });
-    const waiting = prepare ? fetched(prepare) : loadPrepare().then(fetched);
-    if (!waiting) return land();
-    let over = false;
-    const settle = (to: string | null) => {
-      if (over || asked.current !== next) return;
-      over = true;
-      if (to) {
-        onward.current = true;
-        // The query and the fragment go along, so edit links and anchors land on the chosen page.
-        next.route(`${to}${location.search}${location.hash}`, true);
-      } else {
-        land();
-        draw(0);
-      }
-    };
-    showOpening(waiting);
-    waiting.then(settle, () => settle(null));
-    setTimeout(() => settle(null), LONGEST_MS);
+    const fetched = (ready: NonNullable<typeof prepare>) =>
+      ready(place, from, { recheck: pushed.current, latest });
+    const landing = prepare ? fetched(prepare) : loadPrepare().then(fetched);
+    // One that leads on goes the long way round: the address can't change again while this is drawn.
+    if (!(landing instanceof Promise) && !landing.to) return land(landing);
+    const work = withinReason(Promise.resolve(landing)).catch(() => null);
+    showOpening(work);
+    work.then((landing) => {
+      if (asked.current !== next) return;
+      if (landing?.to) return goOn(landing.to);
+      land(landing);
+      draw(0);
+    });
   }, [next]);
 
   return <LocationProvider.ctx.Provider value={shown.current}>{children}</LocationProvider.ctx.Provider>;

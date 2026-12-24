@@ -98,6 +98,7 @@ test("from one article to another: no gap, at the top, and Back is where it was"
   await page.goBack();
   await expect(page).toHaveURL(/\/camerabuddy\/roadmap\/plan$/);
   await expect(page.locator('[data-block="phase-1"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(400);
   expect(await gaps(page)).toEqual([]);
 });
 
@@ -143,7 +144,7 @@ test("an article is read without waiting for the version before it, and nothing 
 test("Refresh keeps the version being read until the newer one is here, or for good", async ({
   page,
 }, info) => {
-  const slug = `refreshed-${info.project.name}`;
+  const slug = `refreshes-${info.project.name}`;
   publishPreparedCopy(slug, token());
   await page.goto(`/camerabuddy/${slug}/plan`);
   await expect(page.locator('[data-block="phase-1"]')).toBeVisible();
@@ -152,14 +153,37 @@ test("Refresh keeps the version being read until the newer one is here, or for g
   const refresh = note.getByRole("button", { name: "Refresh" });
   await expect(refresh).toBeVisible();
   await watchForGaps(page);
-  await page.route("**/versions/3", (route) => route.fulfill({ status: 503, body: "" }));
-  await refresh.click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-opening");
-  await expect(note).toContainText("published v3.");
-  await expect(page.getByText("a faster live view")).toHaveCount(0);
-  await page.unrouteAll();
+  // None of it, then only its words missing, then words that never answer. What did come is kept.
+  const fail = (route: Route) => route.fulfill({ status: 503, body: "" });
+  for (const [glob, how] of [
+    [/\/versions\/3$|\/v\/3\/article\//, fail],
+    ["**/v/3/article/*", fail],
+    ["**/v/3/article/*", () => {}],
+  ] as const) {
+    await page.route(glob, how);
+    await refresh.click();
+    await expect(page.locator("html")).not.toHaveAttribute("data-opening", { timeout: 12_000 });
+    await expect(note).toContainText("published v3.");
+    await expect(page.locator('[data-block="phase-1"]')).toBeVisible();
+    await expect(page.getByText("a faster live view")).toHaveCount(0);
+    await page.unrouteAll();
+  }
   await refresh.click();
   await expect(page.getByText("a faster live view")).toBeVisible();
   await expect(note).toBeHidden();
   expect(await gaps(page)).toEqual([]);
+});
+
+test("a press with no network says so, under the bar and on the page", async ({ page }, info) => {
+  const slug = `press-offline-${info.project.name}`;
+  publishPreparedCopy(slug, token());
+  await page.goto("/camerabuddy");
+  const link = page.locator(`a[href^="/camerabuddy/${slug}"]`).first();
+  await expect(link).toBeVisible();
+  await page.context().setOffline(true);
+  await link.click();
+  await expect(page.getByText("Couldn't load this.")).toBeVisible();
+  await expect(page.locator(".viewer-note")).toHaveText("You're offline.");
+  await page.context().setOffline(false);
+  await expect(page.locator(".viewer-note")).toBeHidden();
 });

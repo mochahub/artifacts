@@ -106,7 +106,7 @@ In setup mode, every route renders the "Almost ready" page (06·1).
      - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
      - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area changes. A view in its own chunk loads with `components/lazy-view.tsx`. The router's `lazy` has no failure path, so every use of it goes through `orFailed` (`components/or-failed.tsx`). Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
      - **A move shows one page and then the next**, with nothing in between. The address changes at the press; the page that is up stays until the one it leads to can be drawn whole: its details, comments and code, an article's text, the pictures a canvas opens on (for at most 1.2 seconds), a free-form page's address. `components/hold-location.tsx` keeps the old address from the router until `routes/prepare.ts` has fetched them. What is already here is drawn at once, and Back opens on what is remembered. After 0.4 seconds the page that is leaving fades to half. What fails to come is the next page's to say, and so is what takes longer than 8 seconds. The placeholder is left for an address opened from outside.
-     - **Refresh is such a move.** If the newer version doesn't come, the one being read stays, with its line.
+     - **Refresh is such a move.** If the newer version, or its words, doesn't come within 8 seconds, the one being read stays, with its line.
      - **Coordinates:** the frame doesn't start at the window's corner. What is placed over a frame sits in a box that covers it exactly and uses the frame's coordinates; what is placed in the window adds the frame's offset and keeps under the bar.
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
@@ -299,7 +299,7 @@ its legacy fixture setup.
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
 sync provider included in each cold load. Their limits remain 120 KB and 160 KB. It also fails when Search or a canvas would fetch the schema library, which only checks what is sent: import a value they need from its own path, such as `@artifacts/schema/search`, and keep Try it in its own chunk. In
-December 2026 the build measures 55.8 KB for the entry, 119.4 KB for article Edit and 89.0 KB for board
+December 2026 the build measures 56.0 KB for the entry, 119.3 KB for article Edit and 89.0 KB for board
 Edit, which counts the schema library since the canvas reader stopped loading it.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished
