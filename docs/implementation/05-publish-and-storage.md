@@ -69,7 +69,7 @@ Files are collected by a crawler that parses HTML (htmlparser2), CSS (postcss) a
 | Frame renders | Playwright WebKit (below) | `frames.renders` → blobs |
 | Page cover renders | Playwright WebKit for prototypes, Sharp for article images | `pages.meta.cover` → blobs |
 | Article HTML | The Markdown pipeline (below) | A blob; `pages.meta.htmlHash` |
-| Backend module (Phase 2) | `bun build api/index.ts --target=browser --format=esm --minify` | A blob; `versions.backend_hash` |
+| Backend module (Phase 2) | `bun build api/index.ts --no-macros --target=browser --format=esm --minify`, run from the CLI's helper folder (07) so the artifact's own Bun settings don't apply. A build that takes in a file from outside the artifact is refused | A blob; `versions.backend_hash` |
 
 ## Rendering canvases (CLI, Playwright WebKit)
 

@@ -104,7 +104,7 @@ type Res = { artifacts: 1, id: string, ok: true, result: unknown }
 2. Check the value and key sizes and the `writesPerSecond` limit (default 10).
 3. In one Postgres transaction, lock the `artifact_usage` row for `(artifact, scope)` (`SELECT … FOR UPDATE`; 02), `HeadObject` the key for its current size, compute the new key count and bytes, and refuse with `too_large` if over the limits.
 4. `PutObject` with `If-Match: <etag>` (from the client), or `If-None-Match: *` for create-only. With no precondition, the write is unconditional (last write wins). A 412 from the bucket is returned to the client as 412. `If-Match` on a key that doesn't exist is also 412: buckets that pass spike S3 answer 404, and the app maps it to 412.
-5. Update the usage row and commit. Writes to one artifact's scope are serialized by the row lock, which is fine at these limits. If the process dies between 4 and 5, the daily job recounts usage for artifacts written that day.
+5. Update the usage row and commit. Writes to one artifact's scope are serialized by the row lock, which is fine at these limits. At most four saves run at once on each server, over all artifacts, and the rest wait: each keeps a database connection while it talks to the bucket, so a slow bucket holds up saved data and nothing else. If the process dies between 4 and 5, the daily job recounts usage for artifacts written that day.
 
 Conditional writes are required of the bucket. Railway's bucket and SeaweedFS both pass (spike S3), so there's no lock-only fallback.
 
