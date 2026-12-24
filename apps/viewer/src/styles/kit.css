@@ -27,6 +27,7 @@
   font: 700 34px / 1.12 var(--serif);
   letter-spacing: -0.01em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .h1.m {
   font-size: 30px;
@@ -43,7 +44,8 @@
 .fn {
   font-size: 14px;
   line-height: 1.45;
-  color: var(--tx3);
+  color: var(--tx2);
+  overflow-wrap: anywhere;
 }
 .gh {
   font-size: 15px;
@@ -51,6 +53,9 @@
   color: var(--tx2);
   margin: 2px 0 -8px;
   display: block;
+}
+.row > .gh {
+  margin: 0;
 }
 .gh.split {
   display: flex;
@@ -188,9 +193,16 @@ button.li:active::after,
   width: 22px;
   height: 22px;
 }
+/* A name can be one long word: it breaks rather than run under what comes after it. */
 .grow {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A long value wraps before it squeezes its label. */
+.li > .grow + .ss {
+  max-width: 65%;
+  overflow-wrap: anywhere;
 }
 .tt {
   font-size: 17px;
@@ -265,7 +277,7 @@ button.li:active::after,
   min-height: 52px;
   border: 0;
   border-radius: 99px;
-  padding: 0 22px;
+  padding: 4px 22px;
   font: 600 17px var(--ui);
   color: inherit;
   background: none;
@@ -303,16 +315,16 @@ button.li:active::after,
 
 @media (hover: hover) {
   .btn:not(.ink, .mark, .soft, :disabled):hover {
-    background: var(--hover);
+    background-color: var(--hover);
   }
   .btn.soft:not(:disabled):hover {
-    background: var(--press);
+    background-color: var(--press);
   }
   .btn.ink:not(:disabled):hover {
-    background: color-mix(in srgb, var(--tx) 86%, var(--bg));
+    background-color: color-mix(in srgb, var(--tx) 86%, var(--bg));
   }
   .btn.mark:not(:disabled):hover {
-    background: color-mix(in srgb, var(--mark) 90%, var(--mark-ink));
+    background-color: color-mix(in srgb, var(--mark) 90%, var(--mark-ink));
   }
 }
 :where(.btn):focus {
@@ -338,8 +350,30 @@ button.li:active::after,
   border-color: var(--mark);
   box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.25);
 }
-select.field {
-  min-height: 48px;
+/* components/select.tsx: the system menu behind, our box and chevron in front. */
+.select {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.select select {
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.select select.field {
+  padding-right: 44px;
+}
+.select svg {
+  position: absolute;
+  inset-block: 0;
+  right: 14px;
+  margin-block: auto;
+  width: 18px;
+  height: 18px;
+  color: var(--tx2);
+  pointer-events: none;
 }
 .term {
   border-radius: 16px;
@@ -407,6 +441,7 @@ select.field {
   outline-offset: 2px;
 }
 .round {
+  position: relative;
   width: 38px;
   height: 38px;
   border: 0;
@@ -423,6 +458,13 @@ select.field {
 .round svg {
   width: 19px;
   height: 19px;
+}
+/* 38 px to look at, 44 px to press. */
+.round::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
 }
 
 @media (hover: hover) {
@@ -544,6 +586,7 @@ select.field {
   border: 0;
   background: none;
   cursor: pointer;
+  min-width: 44px;
   min-height: 44px;
   font-family: var(--ui);
 }
@@ -650,6 +693,9 @@ a.av:active {
   .av:not(.agent) {
     padding-block: calc((34px - 1cap) / 2);
   }
+  .identity-setting .av:not(.agent) {
+    padding-block: calc((48px - 1cap) / 2);
+  }
 }
 .th {
   display: block;
@@ -712,7 +758,7 @@ a.av:active {
   border-radius: 99px;
   background: var(--card);
   box-shadow: var(--lift);
-  color: var(--tx3);
+  color: var(--tx2);
 }
 .search svg {
   width: 18px;
@@ -759,6 +805,7 @@ a.av:active {
   padding: 0 6px;
 }
 .seg button {
+  position: relative;
   flex: 1;
   min-height: 38px;
   padding: 0 8px;
@@ -770,6 +817,12 @@ a.av:active {
   cursor: pointer;
   white-space: nowrap;
 }
+/* The pill's own 3 px belong to the button: 44 px to press. */
+.seg button::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+}
 .theme-seg {
   margin: 0;
   border: 0;
@@ -778,9 +831,10 @@ a.av:active {
 .theme-seg button {
   flex: 1 0 auto;
 }
+/* Little at the sides: the three words fit the narrowest rail in a wider system font than Apple's. */
 .seg.compact button {
   min-height: 30px;
-  padding: 0 8px;
+  padding: 0 4px;
   font-size: 13px;
 }
 .seg button[aria-pressed="true"] {
@@ -818,13 +872,12 @@ a.av:active {
   display: inline-flex;
   align-items: center;
   flex: none;
-  min-height: 46px;
-  padding: 0 10px 0 14px;
+  max-width: 100%;
   border-radius: 99px;
   background: var(--card);
   box-shadow: 0 0 0 0.5px var(--sep);
   color: var(--tx);
-  font: 600 15px var(--ui);
+  font: 600 16px var(--ui);
   cursor: pointer;
 }
 .sort select {
@@ -834,13 +887,17 @@ a.av:active {
   background: none;
   color: inherit;
   font: inherit;
-  padding: 0 22px 0 0;
+  /* The menu is the whole pill: a press on its edge or its chevron opens it too. */
+  min-height: 46px;
+  max-width: 100%;
+  padding: 0 34px 0 16px;
+  text-overflow: ellipsis;
   cursor: pointer;
   outline: none;
 }
 .sort svg {
   position: absolute;
-  right: 11px;
+  right: 12px;
   width: 16px;
   height: 16px;
   pointer-events: none;
@@ -870,6 +927,8 @@ a.av:active {
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Each card ends where its words do, not where its neighbour's do. */
+  align-items: start;
   gap: 14px;
 }
 

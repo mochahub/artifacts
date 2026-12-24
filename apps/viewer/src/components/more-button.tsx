@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals";
 import { Ellipsis } from "lucide-preact";
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { createPortal } from "preact/compat";
 import { useDesktop } from "./desktop.ts";
 
@@ -23,6 +23,12 @@ export type PageMenu = {
 
 /** The place in the bar for More, while there is a bar (artifact-shell.tsx). */
 export const moreSlot = signal<HTMLElement | null>(null);
+/** The place before it, for the one thing a page asks its reader to do. */
+export const actionSlot = signal<HTMLElement | null>(null);
+
+/** A page's own button in the bar, such as Edit. Nothing floats over the page. */
+export const BarAction = ({ children }: { children: ComponentChildren }) =>
+  actionSlot.value ? createPortal(children, actionSlot.value) : null;
 
 /**
  * Opens the artifact's menu or touch sheet. The page showing owns what the menu holds, so the page

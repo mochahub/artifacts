@@ -21,8 +21,8 @@ const CHOICES = [
   },
   {
     key: "defaultProjectAccess",
-    label: "New project access",
-    description: "Who can open newly created projects.",
+    label: "New space access",
+    description: "Who can open new spaces.",
     options: [
       ["org", "Organization"],
       ["restricted", "Only people added"],

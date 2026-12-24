@@ -300,7 +300,7 @@ export function People() {
             {person.projects.length > 0 && (
               <div class="li">
                 <div class="grow">
-                  <div class="tt">Projects</div>
+                  <div class="tt">Spaces</div>
                 </div>
                 <span class="ss">
                   {person.projects.map((project, i) => (

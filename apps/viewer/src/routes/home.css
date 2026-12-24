@@ -12,15 +12,6 @@
   margin: 0;
 }
 
-.home-page-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .home-page :where(ul, ol) {
   padding: 0;
   list-style: none;
@@ -84,10 +75,23 @@
   color: var(--tx2);
 }
 
+.home-tools .home-search-link {
+  width: 44px;
+  height: 44px;
+}
+
 .home-tools .home-new {
   width: 44px;
   min-height: 44px;
   padding: 0;
+}
+
+/* The only way to Settings on a phone. */
+.home-tools a.av::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
 }
 
 .home-new span {
@@ -245,8 +249,13 @@
   display: block;
 }
 
+/* A phone's picture stands in a wide box: paper around it, not a black slab. */
 .home-lead .cover {
   aspect-ratio: 1.87;
+}
+
+.home-lead .th {
+  background: var(--soft);
 }
 
 .home-kicker {
@@ -328,6 +337,24 @@
   color: var(--tx2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A line is pressed anywhere in its row, not only on its words. */
+@media (max-width: 899px) {
+  .home-log > li {
+    padding: 0;
+  }
+
+  .home-log time,
+  .home-log p {
+    padding-block: 12px;
+  }
+
+  .home-log a {
+    display: block;
+    margin-block: -12px;
+    padding-block: 12px;
+  }
 }
 
 .home-spaces {

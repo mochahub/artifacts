@@ -6,9 +6,19 @@ import { artifactHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { folderOptions, MoveSheet, type SpaceContents, type SpaceRow, spaceApi } from "./library-folders.tsx";
+import { Select } from "./select.tsx";
 import { Sheet } from "./sheet.tsx";
 import { starred, toggleStar } from "./starred.ts";
 import { TYPES } from "./type-icon.tsx";
+
+/** Nothing to read is no row: these can't be set here. */
+const Row = ({ label, value }: { label: string; value?: string | null }) =>
+  value ? (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
+  ) : null;
 
 export function DetailsRows({ artifact, onChanged }: { artifact: Artifact; onChanged(): void }) {
   const { route } = useLocation();
@@ -35,7 +45,7 @@ export function DetailsRows({ artifact, onChanged }: { artifact: Artifact; onCha
     }
   };
   const typeName = artifact.type ? TYPES[artifact.type].label : "Plain page";
-  const status = artifact.properties?.status ?? (artifact.latestVersion === 0 ? "Being made" : "—");
+  const status = artifact.properties?.status ?? (artifact.latestVersion === 0 ? "Being made" : null);
   return (
     <>
       <dl class="library-details">
@@ -44,7 +54,7 @@ export function DetailsRows({ artifact, onChanged }: { artifact: Artifact; onCha
         </dt>
         <dd>
           {canPublish ? (
-            <select
+            <Select
               id="artifact-details-type"
               value={artifact.type ?? ""}
               disabled={busy.value}
@@ -56,7 +66,7 @@ export function DetailsRows({ artifact, onChanged }: { artifact: Artifact; onCha
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             typeName
           )}
@@ -66,12 +76,9 @@ export function DetailsRows({ artifact, onChanged }: { artifact: Artifact; onCha
           {folderOptions(folders).find(({ id }) => id === artifact.folderId)?.name ??
             (artifact.folderId ? "Folder" : "Top of space")}
         </dd>
-        <dt>Status</dt>
-        <dd>{status}</dd>
-        <dt>Owner</dt>
-        <dd>{artifact.ownerName ?? "—"}</dd>
-        <dt>Date</dt>
-        <dd>{artifact.properties?.date ?? "—"}</dd>
+        <Row label="Status" value={status} />
+        <Row label="Owner" value={artifact.ownerName} />
+        <Row label="Date" value={artifact.properties?.date} />
       </dl>
       {error.value && editing.value !== "rename" && <p role="alert">{error.value}</p>}
       {me.value && (

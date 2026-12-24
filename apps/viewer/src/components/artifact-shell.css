@@ -112,6 +112,38 @@
     padding-block: calc((16px - 1cap) / 2);
   }
 }
+.bar-action {
+  flex: none;
+}
+/* 44 px to press, 32 px to look at: the fill stops at the clear border. */
+.bar-action .btn {
+  width: auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+  gap: 6px;
+  font-size: 15px;
+}
+.bar-action .btn svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 480px) {
+  .bar-action .btn.soft {
+    width: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .bar-action .btn.soft svg {
+    width: 20px;
+    height: 20px;
+  }
+  .bar-action .bar-word {
+    display: none;
+  }
+}
 /* Kept when a page has no More to show, so the trail doesn't move as pages change. */
 .bar-more {
   flex: none;
@@ -151,6 +183,15 @@
   color: inherit;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
+}
+/* A long space name shortens; Home never does. */
+.trail-up a + .trail-sep + a {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 43px;
 }
 .trail a svg {
   flex: none;
@@ -276,8 +317,16 @@
 .drawer .rail-scroll {
   overscroll-behavior: contain;
 }
-.drawer .rail a {
+.drawer .rail a,
+.drawer .rail-branch button {
+  min-width: 44px;
   min-height: 44px;
+}
+.drawer .rail-children summary {
+  padding-block: 12px;
+}
+.drawer .seg.compact button {
+  min-height: 38px;
 }
 /* The page under the drawer stays where it is. */
 html:has(.drawer[open]) {

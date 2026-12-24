@@ -78,7 +78,7 @@ function audienceLine(state: DocState) {
   if (state.agentMaintained) return "Maintained by agents: their edits apply directly";
   if (!state.audience) return null;
   const lands = state.agents?.edits === "direct" ? "apply directly" : "arrive as suggestions";
-  return `${state.audience.label} · ${AGENT}'s edits ${lands}`;
+  return `${state.audience.label}, ${AGENT}'s edits ${lands}`;
 }
 
 export function Editor({ artifact, pageKey, state: initial, sources, onClose }: EditorProps) {
@@ -881,14 +881,11 @@ function RunStrip({
         </span>
         <div class="grow">
           <div class="tt agent-word">
-            {run.status === "active" ? `${agent} is working on this page` : `${agent} finished`}
+            {run.status === "active"
+              ? `${agent} is working on this page`
+              : `${agent} finished${run.edits === "suggestion" ? `, ${plural(run.suggestions, "change")}` : ""}`}
           </div>
-          <div class="ss">
-            {run.goal}
-            {run.status !== "active" && run.edits === "suggestion"
-              ? ` · ${plural(run.suggestions, "change")}`
-              : ""}
-          </div>
+          <div class="ss">{run.goal}</div>
         </div>
       </div>
       <div class="acts">
@@ -1042,7 +1039,7 @@ function ReviewSheet({
     );
   };
   return (
-    <Sheet title="What changed" subtitle={`${agent} · ${plural(list.length, "change")}`} onClose={onClose}>
+    <Sheet title="What changed" subtitle={`${agent}, ${plural(list.length, "change")}`} onClose={onClose}>
       <p class="ss">“{run.goal}”</p>
       <div class="group review-list">
         {list.map((suggestion) => (

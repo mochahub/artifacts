@@ -15,14 +15,6 @@
   font: 17px / 1.4 var(--ui);
   padding-top: env(safe-area-inset-top);
 }
-.ed .sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .ed-bar {
   display: flex;
   align-items: center;
@@ -95,6 +87,7 @@
 }
 .ed-modes {
   display: flex;
+  flex: none;
   gap: 4px;
 }
 .ed-modes button {
@@ -114,10 +107,23 @@
   border-bottom-color: var(--tx);
 }
 .ed-modes-row .aud {
+  display: block;
   margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14px;
   color: var(--tx2);
   white-space: nowrap;
+}
+/* On the narrowest phones the words of the audience still fit beside the modes. */
+@media (max-width: 360px) {
+  .ed-modes-row {
+    padding: 0 8px;
+  }
+  .ed-modes button {
+    padding: 0 7px;
+  }
 }
 
 .lockline {

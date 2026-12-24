@@ -6,7 +6,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { message, post } from "../api.ts";
 import { AgentMark, Avatar } from "../components/cards.tsx";
 import { Sheet } from "../components/sheet.tsx";
-import { agentShort, ago, capitalize } from "../format.ts";
+import { agentShort, ago, capitalize, plural } from "../format.ts";
 import { askInstall, shouldAsk } from "../notify.ts";
 import { compareHref } from "../paths.ts";
 import type { Remote } from "../poll.ts";
@@ -92,6 +92,7 @@ export function CommentSheet({
   const busy = useSignal(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
     if (!needsName) field.current?.focus();
     // After what was kept from last time.
     field.current?.setSelectionRange(body.value.length, body.value.length);
@@ -99,7 +100,10 @@ export function CommentSheet({
       if (event.key === "Escape") onClose();
     };
     addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
+    return () => {
+      removeEventListener("keydown", onKey);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
 
   const canPost = !busy.value && Boolean(body.value.trim()) && (!needsName || Boolean(name.value.trim()));
@@ -535,7 +539,9 @@ export function DecideSheet({
           note.value = e.currentTarget.value;
         }}
       />
-      {artifact.counts.open > 0 && <p class="fn">{artifact.counts.open} open comments go with it.</p>}
+      {artifact.counts.open > 0 && (
+        <p class="fn">{plural(artifact.counts.open, "open comment")} on this artifact.</p>
+      )}
       {error.value && <p class="err">{error.value}</p>}
       <button type="button" class="btn ink" onClick={submit}>
         {kind.value === "approved" ? "Approve" : "Request changes"}

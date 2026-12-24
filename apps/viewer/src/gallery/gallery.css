@@ -52,6 +52,9 @@
   color: #fff;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
+.light:focus {
+  outline: none;
+}
 .light img,
 .light video {
   max-width: 100%;

@@ -1,11 +1,12 @@
 import "./entry.css";
 import type { Artifact, ArtifactLinks, Attribution, DocState } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { MessageCircle, Pencil } from "lucide-preact";
+import { MessageCircle, Pencil, PencilLine, PencilOff } from "lucide-preact";
 import type { ComponentType, RefObject } from "preact";
 import { useEffect } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { api } from "../api.ts";
+import { BarAction } from "../components/more-button.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { useEvents } from "../events.ts";
 import { ago } from "../format.ts";
@@ -159,32 +160,37 @@ export function useEditing({
     doc.reason !== "no_access" &&
     latest &&
     !!me.value;
-  const key = canEdit ? (
-    <button type="button" class="btn mark edit-key" onClick={start} disabled={opening.value}>
+  const button = canEdit ? (
+    <button type="button" class="btn mark" onClick={start} disabled={opening.value}>
       <Pencil />
       {opening.value ? "Opening" : "Edit"}
     </button>
   ) : blocked ? (
     <button
       type="button"
-      class="btn soft edit-key"
+      class="btn soft"
+      aria-label="Not editable here"
       onClick={() => {
         why.value = true;
       }}
     >
-      Not editable here
+      <PencilOff />
+      <span class="bar-word">Not editable here</span>
     </button>
   ) : canAsk ? (
     <button
       type="button"
-      class="btn soft edit-key"
+      class="btn soft"
+      aria-label="Ask to edit"
       onClick={() => {
         asking.value = true;
       }}
     >
-      Ask to edit
+      <PencilLine />
+      <span class="bar-word">Ask to edit</span>
     </button>
   ) : null;
+  const key = button && <BarAction>{button}</BarAction>;
 
   const Editor = editor.value;
   const overlay = (
