@@ -2,6 +2,7 @@ import { useSignal } from "@preact/signals";
 import { type ComponentType, render } from "preact";
 import { useEffect } from "preact/hooks";
 import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
+import { HoldLocation } from "./components/hold-location.tsx";
 import { InstallSheet } from "./components/install.tsx";
 import { NotFound } from "./components/loaded.tsx";
 import { CodeFailed, orFailed, RouteFailed } from "./components/or-failed.tsx";
@@ -116,34 +117,36 @@ function App() {
   return (
     <LocationProvider scope={APP_LINKS}>
       <ErrorBoundary>
-        <Router>
-          <Route path="/" component={Home} />
-          <Route path="/projects" component={Projects} />
-          <Route path="/activity" component={Activity} />
-          <Route path="/search" component={SearchPage} />
-          <Route path="/sign-in" component={SignIn} />
-          <Route path="/device" component={Device} />
-          <Route path="/device/connect" component={Connect} />
-          <Route path="/reset/:token" component={Reset} />
-          <Route path="/join/:token" component={Join} />
-          <Route path="/s/:token" component={GuestLanding} />
-          <Route path="/settings" component={Settings} />
-          <Route path="/settings/profile" component={ProfileSettings} />
-          <Route path="/settings/:section" component={Settings} />
-          <Route path="/settings/teams/:slug" component={Settings} />
-          <Route path="/inbox/share" component={Inbox} />
-          <Route path="/wikis/:wiki/inbox" component={Inbox} />
-          <Route path="/wikis/:wiki/proposals/:id" component={Proposal} />
-          <Route path="/settings/librarian/runs" component={Settings} />
-          <Route path="/settings/librarian/runs/:id" component={Settings} />
-          <Route path="/:project" component={ProjectPage} />
-          <Route path="/:project/:artifact" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/compare" component={ComparePage} />
-          <Route path="/:project/:artifact/v/:n" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/v/:n/:page" component={ArtifactRoute} />
-          <Route path="/:project/:artifact/:page" component={ArtifactRoute} />
-          <Route default component={NotFound} />
-        </Router>
+        <HoldLocation>
+          <Router>
+            <Route path="/" component={Home} />
+            <Route path="/projects" component={Projects} />
+            <Route path="/activity" component={Activity} />
+            <Route path="/search" component={SearchPage} />
+            <Route path="/sign-in" component={SignIn} />
+            <Route path="/device" component={Device} />
+            <Route path="/device/connect" component={Connect} />
+            <Route path="/reset/:token" component={Reset} />
+            <Route path="/join/:token" component={Join} />
+            <Route path="/s/:token" component={GuestLanding} />
+            <Route path="/settings" component={Settings} />
+            <Route path="/settings/profile" component={ProfileSettings} />
+            <Route path="/settings/:section" component={Settings} />
+            <Route path="/settings/teams/:slug" component={Settings} />
+            <Route path="/inbox/share" component={Inbox} />
+            <Route path="/wikis/:wiki/inbox" component={Inbox} />
+            <Route path="/wikis/:wiki/proposals/:id" component={Proposal} />
+            <Route path="/settings/librarian/runs" component={Settings} />
+            <Route path="/settings/librarian/runs/:id" component={Settings} />
+            <Route path="/:project" component={ProjectPage} />
+            <Route path="/:project/:artifact" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/compare" component={ComparePage} />
+            <Route path="/:project/:artifact/v/:n" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/v/:n/:page" component={ArtifactRoute} />
+            <Route path="/:project/:artifact/:page" component={ArtifactRoute} />
+            <Route default component={NotFound} />
+          </Router>
+        </HoldLocation>
         <QuickSearch />
         <TappedNotifications />
         {askInstall.value && (

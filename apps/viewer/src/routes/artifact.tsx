@@ -14,7 +14,7 @@ import { type Remote, usePoll } from "../poll.ts";
 import { me } from "../session.ts";
 import { useTitle } from "../title.ts";
 
-const PageView = lazyView(() => import("./page.tsx").then((m) => m.PageRoute));
+export const PageView = lazyView(() => import("./page.tsx").then((m) => m.PageRoute));
 
 /**
  * Every address of an artifact: its own, its pages', and a version's. One component for all of them, so

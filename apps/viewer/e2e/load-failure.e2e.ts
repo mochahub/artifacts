@@ -162,9 +162,12 @@ test("a comparison that doesn't load says so, and names each side once it has", 
 
 test("a canvas whose pictures don't come says so on each frame, and one press asks for them all", async ({
   page,
-}) => {
+}, info) => {
+  // A copy of its own: other tests leave comments on the shared one, and a pin can cover the button.
+  const slug = `lost-pictures-${info.project.name}`;
+  publishPreparedCopy(slug, token());
   await page.route("**/api/artifacts/*/r/*", (route) => route.abort());
-  await page.goto("/camerabuddy/roadmap/mocks");
+  await page.goto(`/camerabuddy/${slug}/mocks`);
   const lost = page.getByRole("button", { name: "Couldn't load this. Try again" });
   await expect(lost).toHaveCount(26);
   await page.unroute("**/api/artifacts/*/r/*");

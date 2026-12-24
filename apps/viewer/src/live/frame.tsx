@@ -1,14 +1,15 @@
-import type { Artifact, ContentToken, DataScope, VersionPage } from "@artifacts/schema";
+import type { Artifact, DataScope, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
-import { ApiFailure, isMissing, post } from "../api.ts";
+import { ApiFailure, isMissing } from "../api.ts";
 import { LoadFailed } from "../components/placeholder.tsx";
 import { ownPress } from "../own-press.ts";
 import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
 import { type Press, pressedThere, pressFor, resolveLink } from "./links.ts";
-import { type FrameBase, frameBase, usable } from "./token.ts";
+import type { FrameBase } from "./token.ts";
+import { askBase, baseFor, dropBase } from "./warm.ts";
 
 type Props = {
   artifact: Artifact;
@@ -116,14 +117,16 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
       moving.current = true;
       frame.location.replace(href);
     };
-    const of = `${artifact.id}/${version}`;
-    if (usable(base.current, of, Date.now())) open(base.current);
-    else
-      post<ContentToken>(`/api/artifacts/${artifact.id}/content-token`, { version }).then(
-        (token) => {
+    const known = baseFor(artifact.id, version);
+    if (known) {
+      base.current = known;
+      open(known);
+    } else
+      askBase(artifact.id, version).then(
+        (asked) => {
           if (!current) return;
-          base.current = frameBase(token, of);
-          open(base.current);
+          base.current = asked;
+          open(asked);
         },
         (failure) => {
           if (!current) return;
@@ -139,6 +142,7 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
       current = false;
     };
   }, [artifact.id, version, path, src, error, offer, page, attempt.value]);
+  useEffect(() => () => dropBase(base.current), []);
 
   // Before paint: a cached page can run and post while a plain effect is still waiting, and a request
   // nobody heard is never answered.

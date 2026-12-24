@@ -11,8 +11,8 @@ import { CanvasEngine, type Pin } from "../canvas/engine.ts";
 import { canvasCommand } from "../canvas/keys.ts";
 import { MoreButton, type PageMenu } from "../components/more-button.tsx";
 import { useEvents } from "../events.ts";
-import { renderUrl } from "../paths.ts";
-import type { Remote } from "../poll.ts";
+import { boardUrl, renderUrl } from "../paths.ts";
+import { isAhead, type Remote, recall } from "../poll.ts";
 import { pinned } from "../review/pinned.ts";
 import type { Draft } from "../review/sheets.tsx";
 import { useCommentShortcut } from "../review/shortcut.ts";
@@ -146,7 +146,8 @@ export function BoardReader({
   const overlay = useRef<HTMLDivElement>(null);
   const engine = useRef<CanvasEngine | null>(null);
   const layer = useRef<BoardLayer | null>(null);
-  const view = useSignal<BoardVersionView | null>(null);
+  // Fetched ahead when the page was opened from another, so it is drawn at once (routes/prepare.ts).
+  const view = useSignal(recall<BoardVersionView>(boardUrl(artifact.id, version)) ?? null);
   const state = useSignal<BoardState | null>(null);
   const outline = useSignal(false);
   const selected = useSignal<string | null>(null);
@@ -160,7 +161,13 @@ export function BoardReader({
 
   useEffect(() => {
     let live = true;
-    api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).then(
+    const url = boardUrl(artifact.id, version);
+    const known = isAhead(url) ? recall<BoardVersionView>(url) : null;
+    if (known) {
+      view.value = known;
+      return;
+    }
+    api<BoardVersionView>(url).then(
       (value) => {
         if (live) view.value = value;
       },
@@ -348,9 +355,7 @@ export function BoardReader({
       async () => {
         if (!live) return;
         threads.refresh();
-        const value = await api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).catch(
-          () => null,
-        );
+        const value = await api<BoardVersionView>(boardUrl(artifact.id, version)).catch(() => null);
         if (live && value) view.value = value;
       },
       () => {},
@@ -395,7 +400,7 @@ export function BoardReader({
           editing.value = false;
           onLatest?.();
           refreshState();
-          api<BoardVersionView>(`${base}/board/snapshot?version=${version}`).then(
+          api<BoardVersionView>(boardUrl(artifact.id, version)).then(
             (value) => {
               view.value = value;
             },

@@ -22,14 +22,17 @@ export function lazyView<P extends object>(
   }: { Waiting?: ComponentType<P>; Failed?: ComponentType<P> } = {},
 ) {
   let View: ComponentType<P> | null = null;
-  return function LazyView(props: P) {
+  const preload = () =>
+    load().then((view) => {
+      View = view;
+    });
+  function LazyView(props: P) {
     const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
     useLayoutEffect(() => {
       if (View) return;
       let current = true;
-      load().then(
-        (view) => {
-          View = view;
+      preload().then(
+        () => {
           if (current) setState("ready");
         },
         () => {
@@ -42,5 +45,7 @@ export function lazyView<P extends object>(
     }, []);
     if (View) return <View {...props} />;
     return state === "failed" ? <Failed {...props} /> : <Waiting {...props} />;
-  };
+  }
+  /** Fetched ahead, the view is drawn at once when its turn comes (routes/prepare.ts). */
+  return Object.assign(LazyView, { preload, ready: () => View !== null });
 }

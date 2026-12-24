@@ -104,7 +104,9 @@ In setup mode, every route renders the "Almost ready" page (06·1).
      - **It takes its room once.** It is 44 px whatever it says (`--note-h`), so a free-form page is resized once when a line comes and never while it changes, and an article's words stay where they were on screen.
      - **The sidebar** is the rail the lists have (`components/rail.tsx`), with the same width and hidden state. From 900 px wide it sits left of the bar and the page and pushes them. Narrower, it is a drawer over a scrim, closed until asked for and never remembered.
      - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
-     - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. The router's `lazy` has no failure path, so every use of it goes through `orFailed` (`components/or-failed.tsx`). Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
+     - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area changes. A view in its own chunk loads with `components/lazy-view.tsx`. The router's `lazy` has no failure path, so every use of it goes through `orFailed` (`components/or-failed.tsx`). Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
+     - **A move shows one page and then the next**, with nothing in between. The address changes at the press; the page that is up stays until the one it leads to can be drawn whole: its details, comments and code, an article's text, the pictures a canvas opens on (for at most 1.2 seconds), a free-form page's address. `components/hold-location.tsx` keeps the old address from the router until `routes/prepare.ts` has fetched them. What is already here is drawn at once, and Back opens on what is remembered. After 0.4 seconds the page that is leaving fades to half. What fails to come is the next page's to say, and so is what takes longer than 8 seconds. The placeholder is left for an address opened from outside.
+     - **Refresh is such a move.** If the newer version doesn't come, the one being read stays, with its line.
      - **Coordinates:** the frame doesn't start at the window's corner. What is placed over a frame sits in a box that covers it exactly and uses the frame's coordinates; what is placed in the window adds the frame's offset and keeps under the bar.
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
@@ -209,10 +211,11 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 
 **Never trust stored HTML.** The viewer only loads article HTML that the server re-sanitized at commit ([05](05-publish-and-storage.md#building-articles-cli)). The viewer's CSP is the second layer, not the first.
 
-- **Rendering:** fetch the sanitized HTML (03), insert it, then decorate:
+- **Rendering:** `routes/page.tsx` fetches the sanitized HTML (03) beside the version, and the view draws it before the first paint, then decorates it:
   - attach comment counts to `[data-block]`
   - highlight anchored quotes with the CSS Custom Highlight API where available, falling back to `<mark>` wrapping
   - mark changed blocks with a blue dot
+- **What changed** (`diff.ts`, `change-line.ts`): the text of the version before is fetched after the page is up, and the page never waits for it. The version itself says whether any block changed, so "Changed since v1." has its place above the text from the start, and becomes "Changed in 3 places since v1." with Show, at the same height. A version that only removed something can't say so up front, and its line comes with the count. The comparison is worked out on a copy; the marks are in the page only while Show changes is on.
 - **Text-quote comments:** take the selection, find its block and character offsets, and build `{ exact, prefix (32 chars), suffix (32 chars) }`.
 - **Reading position:** per page, sent with `POST /seen` at most every 10 seconds.
 - **Settings:** size, theme and typeface in `localStorage` per device.
@@ -295,8 +298,9 @@ its legacy fixture setup.
 `bun run size` (also `bun apps/viewer/scripts/board-size.ts`) checks the reader entry's complete static
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
-sync provider included in each cold load. Their limits remain 120 KB and 160 KB. It also fails when Search or a canvas would fetch the schema library, which only checks what is sent: import a value they need from its own path, such as `@artifacts/schema/search`, and keep Try it in its own chunk. The final November
-2026 build measures 59.81 KB for the entry, 118.42 KB for article Edit and 53.08 KB for board Edit.
+sync provider included in each cold load. Their limits remain 120 KB and 160 KB. It also fails when Search or a canvas would fetch the schema library, which only checks what is sent: import a value they need from its own path, such as `@artifacts/schema/search`, and keep Try it in its own chunk. In
+December 2026 the build measures 55.8 KB for the entry, 119.4 KB for article Edit and 89.0 KB for board
+Edit, which counts the schema library since the canvas reader stopped loading it.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished
 review data after returning to the board; it passes in native Linux acceptance.

@@ -197,6 +197,11 @@
   position: relative;
   min-height: calc(100dvh - var(--bar-h) - var(--note-h));
 }
+/* The next page is taking a moment: the one that stays up until then steps back (opening.ts). */
+:root[data-opening] :is(.page-area, .main) {
+  opacity: 0.5;
+  transition: opacity 0.3s ease 0.4s;
+}
 .page-area .screen {
   min-height: calc(100dvh - var(--bar-h) - var(--note-h));
   padding-top: 44px;

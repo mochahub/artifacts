@@ -5,23 +5,24 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
-import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import type { PageMenu } from "../components/more-button.tsx";
+import { showOpening } from "../components/opening.ts";
 import { noteFor, noteSlot, type PageNote } from "../components/page-note.ts";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
 import { agentShort, shortDate } from "../format.ts";
 import { offline } from "../online.ts";
-import { artifactHref } from "../paths.ts";
-import { type Remote, usePoll } from "../poll.ts";
+import { articleUrl, artifactHref, versionUrl } from "../paths.ts";
+import { type Remote, recall, usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
+import { held } from "./held.ts";
+import { prepare } from "./prepare.ts";
+import { ArticleView, CanvasView, GalleryView, PrototypeView } from "./views.ts";
 
-const PrototypeView = lazyView(() => import("../live/prototype.tsx").then((m) => m.PrototypeView));
-const CanvasView = lazyView(() => import("../canvas/view.tsx").then((m) => m.CanvasView));
-const ArticleView = lazyView(() => import("../article/view.tsx").then((m) => m.ArticleView));
-const GalleryView = lazyView(() => import("../gallery/view.tsx").then((m) => m.GalleryView));
+// With this chunk, for the moves that lead here (components/hold-location.tsx).
+export { prepare };
 
 /** One page of an artifact, in the page area of the shell around it (routes/artifact.tsx). */
 export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; artifact: Artifact | null }) {
@@ -32,7 +33,12 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
   // A version published while someone reads waits for them to press Refresh: swapping the page under
   // them would throw away a comment they're writing. Their own changes, and the first version of an
   // artifact being made, are followed straight away.
-  const held = useSignal<{ artifact: string; version: number } | null>(null);
+  useEffect(
+    () => () => {
+      held.value = null;
+    },
+    [],
+  );
   const holding = !pinned && artifact && latest && held.value?.artifact === artifact.id && held.value.version;
   const version = pinned ?? (holding || latest);
   useEffect(() => {
@@ -42,12 +48,30 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
       held.value = { artifact: artifact.id, version: latest };
     }
   }, [artifact?.id, latest, pinned]);
-  const follow = () => {
-    if (artifact && latest) held.value = { artifact: artifact.id, version: latest };
+  // The version on screen stays until the newer one can be drawn, and for good if it doesn't come.
+  const following = useSignal(false);
+  const follow = async () => {
+    const newest = remote.data.peek();
+    if (!newest?.latestVersion || newest.latestVersion === held.peek()?.version) return;
+    const next = { artifact: newest.id, version: newest.latestVersion };
+    const place = { project: newest.project, slug: newest.slug, page: params.page ?? null };
+    const waiting = prepare({ ...place, pinned: next.version }, { ...place, pinned: null });
+    if (waiting) {
+      showOpening(waiting);
+      await waiting;
+    }
+    // Moved on to another artifact meanwhile, or that version's details didn't come.
+    if (held.peek()?.artifact === next.artifact && recall(versionUrl(next.artifact, next.version)))
+      held.value = next;
   };
-  const changed = ({ stay = false } = {}) => remote.refresh().then(stay ? undefined : follow);
+  const changed = async ({ stay = false } = {}) => {
+    following.value = !stay;
+    await remote.refresh();
+    if (!stay) await follow();
+    following.value = false;
+  };
   const detail = usePoll<VersionDetail>(
-    artifact && version ? `/api/artifacts/${artifact.id}/versions/${version}` : null,
+    artifact && version ? versionUrl(artifact.id, version) : null,
     3_600_000,
   );
   const threads = usePoll<Thread[]>(artifact ? `/api/artifacts/${artifact.id}/threads` : null, 10_000);
@@ -58,11 +82,18 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
   const loaded = detail.loading ? null : detail.data.value;
   const key = params.page ?? artifact?.pages[0]?.key;
   const page = loaded?.pages.find((entry) => entry.key === key);
+  // Asked for beside the version when the page is known to be an article, and shown with it.
+  const kind = page?.kind ?? artifact?.pages.find((entry) => entry.key === key)?.kind;
+  const text = usePoll<string>(
+    artifact && version && key && kind === "article" ? articleUrl(artifact.id, version, key) : null,
+    3_600_000,
+    { text: true },
+  );
   useTitle(page?.title ?? (page ? page.key : null), artifact?.title);
   // A page only the newer version has opens in that version.
   const newer = !pinned && loaded && params.page && !page && version !== latest;
   useEffect(() => {
-    if (newer) follow();
+    if (newer && artifact && latest) held.value = { artifact: artifact.id, version: latest };
   }, [newer]);
   // An artifact that folded a page into another keeps its old links alive: the latest version opens
   // where the artifact itself does. A pinned version never had the page, so that one isn't found.
@@ -91,7 +122,8 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
     artifact && latest && version
       ? {
           version,
-          latest,
+          // A reader's own change is on its way to them: nothing to press.
+          latest: following.value && !pinned ? version : latest,
           pinned: !!pinned,
           // The artifact is read again on every event, so the newest publisher is already here.
           publisher: agentShort(artifact.agent ?? artifact.publishedBy),
@@ -110,7 +142,13 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
           </button>
         )}
         {note?.action === "open" && artifact && (
-          <a class="vchip" href={artifactHref(artifact, params.page)} onClick={follow}>
+          <a
+            class="vchip"
+            href={artifactHref(artifact, params.page)}
+            onClick={() => {
+              if (latest) held.value = { artifact: artifact.id, version: latest };
+            }}
+          >
             Open v{latest}
           </a>
         )}
@@ -119,7 +157,11 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
         <Loaded
           from={[remote, detail]}
           // Threads load beside the detail; the last artifact's pins must not land on this one's frames.
-          value={artifact && loaded && version && !threads.loading ? { artifact, loaded, version } : null}
+          value={
+            artifact && loaded && version && !threads.loading && !text.loading
+              ? { artifact, loaded, version }
+              : null
+          }
           placeholder={<PlaceholderPage />}
           failed={(retry) => (
             <main class="screen">
@@ -137,6 +179,7 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
                 version={version}
                 previous={loaded.previous}
                 threads={threads}
+                text={text}
                 onChanged={changed}
                 onLatest={changed}
               />
@@ -160,6 +203,7 @@ function PageView({
   version,
   previous,
   threads,
+  text,
   onChanged,
   onLatest,
 }: {
@@ -170,6 +214,7 @@ function PageView({
   version: number;
   previous: number | null;
   threads: Remote<Thread[]>;
+  text: Remote<string>;
   onChanged(options?: { stay?: boolean }): void;
   onLatest(): void;
 }) {
@@ -215,7 +260,15 @@ function PageView({
           onVersions={chrome.onVersions}
         />
       ) : page.kind === "article" ? (
-        <ArticleView artifact={artifact} page={page} version={version} previous={previous} {...chrome} />
+        <ArticleView
+          key={`${artifact.id}/${page.key}`}
+          artifact={artifact}
+          page={page}
+          version={version}
+          previous={previous}
+          text={text}
+          {...chrome}
+        />
       ) : (
         <CanvasView
           artifact={artifact}
