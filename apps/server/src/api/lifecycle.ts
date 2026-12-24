@@ -7,10 +7,10 @@ import type {
   RestoreResult,
 } from "@artifacts/schema";
 import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
-import { and, asc, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
-import { type CallerFor, runsTheOrg, seesArtifact } from "../auth/can.ts";
+import { type CallerFor, can, runsTheOrg, seesArtifact } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
@@ -214,8 +214,20 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
   }
 
   routes.get("/api/deleted", { action: "deleted.read" }, async (c) => {
-    const person = c.var.caller.person;
-    return c.json(await deletedList(c.var.org.id, runsTheOrg(person) ? null : person.id));
+    const { caller } = c.var;
+    if (runsTheOrg(caller.person)) return c.json(await deletedList(c.var.org.id, null));
+    const list = await deletedList(c.var.org.id, caller.person.id);
+    // A removed version's artifact is still live, and may change: list it only while they could restore it.
+    const live = await findArtifacts(deps, c.var.org.id, [
+      ...new Set(list.flatMap((entry) => (entry.kind === "version" ? [entry.artifact.id] : []))),
+    ]);
+    return c.json(
+      list.filter((entry) => {
+        if (entry.kind !== "version") return true;
+        const resource = live.get(entry.artifact.id);
+        return Boolean(resource && can(caller, "artifact.delete", resource));
+      }),
+    );
   });
 
   routes.get("/api/org/deleted", { action: "org.manage" }, async (c) =>
@@ -278,9 +290,14 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           blockRows,
           version.n,
         );
+        // Every removed version a thread passes through is kept: its quote or crop may show any of them.
         await tx
           .update(threads)
-          .set({ createdVersion: next.n, movedFromVersion: version.n })
+          .set({
+            createdVersion: next.n,
+            movedFromVersion: version.n,
+            movedFromVersions: sql`array_append(${threads.movedFromVersions}, ${version.n}::int)`,
+          })
           .where(and(eq(threads.artifactId, resource.id), eq(threads.createdVersion, version.n)));
       });
       await record(c, "version_deleted", { version: version.n });
@@ -456,6 +473,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
             from.frameRows,
             to.frameRows,
             callerKey(c.var.caller) ?? deps.clientIp(c),
+            c.req.raw.signal,
           ),
         },
         blocks: changes(blockHashes(from.blockRows), blockHashes(to.blockRows)),
@@ -526,6 +544,13 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
         visible.push(entry);
       if (visible.length === 50) break;
     }
+    // A team's name is for those who may see teams (04), whatever row it is on.
+    const seesTeams = can(caller, "team.read", { type: "org" });
+    const payloadFor = (payload: Record<string, unknown>) => {
+      if (seesTeams || !("team" in payload)) return payload;
+      const { team: _team, ...rest } = payload;
+      return rest;
+    };
     return etagJson(c, {
       items: visible.map(({ row, actor, title, slug, project, personPicture, guestPicture }) => ({
         pictureUrl: row.agent ? undefined : identityImageUrl(personPicture ?? guestPicture),
@@ -537,7 +562,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           : {}),
         agent: row.agent && actor ? agentLabel(actor, row.agent) : row.agent,
         artifact: title && slug && project ? { title, slug, project } : null,
-        payload: row.payload,
+        payload: payloadFor(row.payload),
         createdAt: row.createdAt.toISOString(),
       })),
       nextCursor:

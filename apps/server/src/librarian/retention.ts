@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import {
   librarianAttempts,
   librarianConfig,
@@ -60,7 +60,7 @@ export async function retainLibrarian(deps: Deps): Promise<void> {
     );
 }
 
-/** After account revocation commits: clear private submissions and cancel their executable runs.
+/** After account revocation commits: clear private submissions, cancel their executable runs and unclaimed items.
  * Failed bucket deletion leaves rawExpiresAt due so the retention job retries. */
 export async function purgeSubmittedSources(deps: Deps, orgId: string, personId: string): Promise<void> {
   const owned = await deps.db
@@ -84,6 +84,17 @@ export async function purgeSubmittedSources(deps: Deps, orgId: string, personId:
         .update(librarianInbox)
         .set({ input: null, note: null, quarantineKey: null })
         .where(eq(librarianInbox.id, row.id));
+      // Work not yet claimed never starts once its submitter is gone.
+      await tx
+        .update(librarianInbox)
+        .set({ status: "cancelled", updatedAt: deps.clock.now() })
+        .where(
+          and(
+            eq(librarianInbox.id, row.id),
+            isNull(librarianInbox.runId),
+            inArray(librarianInbox.status, ["ready", "queued"]),
+          ),
+        );
     });
   }
 }

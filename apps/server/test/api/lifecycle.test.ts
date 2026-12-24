@@ -302,6 +302,17 @@ describe("lifecycle", () => {
       { type: "text", blockKey: "intro/p1", quote: { exact: "Hello", prefix: "", suffix: "" } },
       "plan",
     );
+    // Selected text on a free-form page keeps its spot, but not the words.
+    const dom = await threadOn(
+      {
+        type: "dom",
+        path: "body>p",
+        x: 0.1,
+        y: 0.2,
+        quote: { exact: "Hello", prefix: "pre ", suffix: " post" },
+      },
+      "plan",
+    );
     expect(pin.crop).not.toBeNull();
     await post(`/api/artifacts/${row.id}/versions/2/delete`, { bearer: token });
     expect((await threadsOf(row.id)).find((entry) => entry.id === quote.id)).toMatchObject({
@@ -314,6 +325,49 @@ describe("lifecycle", () => {
     expect((await t.api(`/api/artifacts/${row.id}/versions/2`, { method: "DELETE", cookie })).status).toBe(
       200,
     );
+    const after = await threadsOf(row.id);
+    expect(after.find((entry) => entry.id === pin.id)?.crop).toBeNull();
+    expect(await t.server.bucket.head(`crops/${pin.id}.webp`)).toBeNull();
+    expect(after.find((entry) => entry.id === quote.id)?.anchor).toEqual({
+      type: "block",
+      blockKey: "intro/p1",
+    });
+    expect(after.find((entry) => entry.id === dom.id)?.anchor).toEqual({
+      type: "dom",
+      path: "body>p",
+      x: 0.1,
+      y: 0.2,
+    });
+  });
+
+  test("purging a version scrubs threads that moved off it, even after later removals", async () => {
+    const png = await solidImage(786, 1704, "#20232a");
+    const row = await fresh();
+    await publish(t, token, { slug: row.slug, frameHash: hash(`chain-${row.slug}`), renderBytes: png });
+    await publish(t, token, { slug: row.slug, frameHash: hash(`chain2-${row.slug}`) });
+    await publish(t, token, { slug: row.slug, frameHash: hash(`chain3-${row.slug}`) });
+    const threadOn = async (anchor: unknown, pageKey: string) =>
+      (await (
+        await t.api(`/api/artifacts/${row.id}/threads`, {
+          method: "POST",
+          bearer: token,
+          json: { pageKey, anchor, body: "A secret", version: 2 },
+        })
+      ).json()) as { id: string; crop: string | null };
+    const pin = await threadOn({ type: "frame", frameKey: "live-view", x: 0.5, y: 0.5 }, "mocks");
+    const quote = await threadOn(
+      { type: "text", blockKey: "intro/p1", quote: { exact: "Hello", prefix: "", suffix: "" } },
+      "plan",
+    );
+    expect(pin.crop).not.toBeNull();
+    // Both move to v3, then to v4; v3 comes back, and v2 is purged.
+    expect((await post(`/api/artifacts/${row.id}/versions/2/delete`, { bearer: token })).status).toBe(200);
+    expect((await post(`/api/artifacts/${row.id}/versions/3/delete`, { bearer: token })).status).toBe(200);
+    expect((await post(`/api/artifacts/${row.id}/versions/3/undelete`, { bearer: token })).status).toBe(200);
+    const fresh_ = await signIn(t, OWNER.email, OWNER.password);
+    expect(
+      (await t.api(`/api/artifacts/${row.id}/versions/2`, { method: "DELETE", cookie: fresh_ })).status,
+    ).toBe(200);
     const after = await threadsOf(row.id);
     expect(after.find((entry) => entry.id === pin.id)?.crop).toBeNull();
     expect(await t.server.bucket.head(`crops/${pin.id}.webp`)).toBeNull();

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   addBoardObject,
+  assetsMap,
   boardStamp,
   deletedMap,
   emptyBoard,
@@ -8,6 +9,7 @@ import {
   newObject,
   objectsMap,
   setRegister,
+  validateBoard,
   yToBoard,
 } from "@artifacts/doc/board";
 import { poseBounds, unionBounds } from "@artifacts/doc/board-geometry";
@@ -21,7 +23,7 @@ import {
   type PublishResult,
   SUGGESTION_DAYS,
 } from "@artifacts/schema";
-import type { BoardEditRequest, BoardSnapshot } from "@artifacts/schema/boards";
+import { type BoardEditRequest, BoardRenderedData, type BoardSnapshot } from "@artifacts/schema/boards";
 import { and, eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { type ArtifactRow, findArtifact } from "../auth/access.ts";
@@ -64,8 +66,9 @@ const identity = (page: string, frame: string) => `${page}\u0000${frame}`;
 const GAP = 80;
 const TRIES = 100;
 
+/** Rendered data a board can hold, or the publish is refused inside its transaction: nothing is saved. */
 function renderedFrom(frame: FrameRecord, version: number): RenderedData {
-  return {
+  const data = BoardRenderedData.safeParse({
     source: { page: frame.pageKey, board: frame.boardKey, frame: frame.frameKey },
     version,
     contentHash: frame.contentHash,
@@ -73,7 +76,13 @@ function renderedFrom(frame: FrameRecord, version: number): RenderedData {
     intrinsic: { w: frame.w, h: frame.h },
     livePath: frame.livePath,
     missing: false,
-  };
+  });
+  if (!data.success)
+    throw new ApiError(
+      "invalid",
+      `Frame ${frame.frameKey} can't go on the board: ${data.error.issues[0]?.message}`,
+    );
+  return data.data;
 }
 
 /**
@@ -101,6 +110,7 @@ export async function mergeBoardFramesLocked(
   );
   const before = Y.encodeStateVector(ydoc);
   const represented = new Set<string>();
+  const touched = new Set<string>();
   const placed: string[] = [];
   const suggested: string[] = [];
   const unplaced: string[] = [];
@@ -115,7 +125,10 @@ export async function mergeBoardFramesLocked(
       const frame = incoming.get(at);
       const next = frame ? renderedFrom(frame, input.version) : { ...data, missing: true };
       // Geometry is the person's: only the rendered source changes, whatever the new intrinsic size.
-      if (JSON.stringify(next) !== JSON.stringify(data)) setRegister(ydoc, id, "data", next, stamp);
+      if (JSON.stringify(next) !== JSON.stringify(data)) {
+        setRegister(ydoc, id, "data", next, stamp);
+        touched.add(id);
+      }
     }
     // Deleted on purpose stays deleted: the tombstone keeps the source tuple across epochs.
     for (const [, tombstone] of deletedMap(ydoc)) {
@@ -183,6 +196,7 @@ export async function mergeBoardFramesLocked(
             stamp,
           ),
         );
+        touched.add(id);
         placed.push(frame.frameKey);
       } else {
         const ref = `$f${index + 1}`;
@@ -224,6 +238,9 @@ export async function mergeBoardFramesLocked(
       suggested.push(id);
     }
   }
+  // Like a board op: what this merge wrote must leave a board that can still be saved.
+  const checked = validateBoard(ydoc, { assets: new Set(assetsMap(ydoc).keys()), touched });
+  if (!checked.ok) throw new ApiError("invalid", `The board would be invalid: ${checked.reason}`);
   const update = Y.encodeStateAsUpdate(ydoc, before);
   return {
     snapshot: yToBoard(ydoc),

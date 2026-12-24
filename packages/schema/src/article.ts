@@ -167,7 +167,39 @@ const parseFragment = (html: string) => unified().use(rehypeParse, { fragment: t
  * The Markdown pipeline in 05, for the CLI and for articles published through the MCP. Output is
  * sanitized here, and again by the server at commit whichever way it came.
  */
+/** Deepest container nesting Markdown may have: parse time grows faster than linearly past it. */
+export const MAX_MARKDOWN_NESTING = 32;
+export class MarkdownTooDeep extends Error {}
+
+/**
+ * The deepest container nesting, in one linear pass: leading quotes and list markers per line, and open
+ * `:::` directives. A closer counts only when it could close the innermost directive, so it never undercounts.
+ */
+export function markdownNesting(source: string): number {
+  let worst = 0;
+  const open: { size: number; prefix: number }[] = [];
+  for (const line of source.split(/\r\n?|\n/)) {
+    const lead = /^(?:[ \t]*(?:>|[-*+]\s|\d{1,9}[.)]\s))*/.exec(line)?.[0] ?? "";
+    const prefix = (lead.match(/>|[-*+]\s|\d{1,9}[.)]\s/g) ?? []).length;
+    const rest = line.slice(lead.length);
+    const opener = /^\s*(:{3,})[A-Za-z]/.exec(rest);
+    const closer = /^ {0,3}(:{3,})[ \t]*$/.exec(rest);
+    const top = open.at(-1);
+    if (opener) open.push({ size: (opener[1] as string).length, prefix });
+    else if (closer && top && (closer[1] as string).length >= top.size && prefix <= top.prefix) open.pop();
+    worst = Math.max(worst, prefix + open.length);
+  }
+  return worst;
+}
+
+/** Refuses Markdown nested deeper than MAX_MARKDOWN_NESTING, before any parser sees it. */
+export function assertNesting(source: string) {
+  if (markdownNesting(source) > MAX_MARKDOWN_NESTING)
+    throw new MarkdownTooDeep(`Quotes, lists or directives nest more than ${MAX_MARKDOWN_NESTING} deep.`);
+}
+
 export function buildArticle(input: ArticleInput): ArticleOutput {
+  assertNesting(input.source);
   const blocks: ArticleOutput["blocks"] = [];
   const outline: ArticleOutput["outline"] = [];
   const problems: ArticleOutput["problems"] = [];

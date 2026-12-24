@@ -241,6 +241,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         return;
       }
       if (!("environmentId" in change)) {
+        if (caller.kind !== "person") throw new ApiError("forbidden", "Sign in to start a new thread.");
         if (asking && !own.some((m) => m.id === asking.connectorId))
           throw new ApiError("forbidden", "Only the assigned connector's owner can start a new thread.");
         if (await startingThread(tx, resource.id))

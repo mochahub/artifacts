@@ -251,7 +251,7 @@ Deleted artifacts (`deleted_at` set) are invisible to everyone except in `GET /a
 | `artifact.share_outside` | Links, outside invites, adding an outside person, sharing with a team that has one in it, and moving an artifact out of a restricted project. As `artifact.share` in an open project. In a restricted one: admins, owner and members with project `manage`, as people. |
 | `artifact.archive`, `artifact.delete` | Same as `manage` (archive and delete are undoable) |
 | `artifact.purge` | The publisher or an admin, as a **person** with `recentAuth`. Never a token, and not a project manager, who can delete but not erase. |
-| `deleted.read` | People, and cliTokens with `manage`: their own deletions; admins: all. Agents can undelete, so they need to find what they deleted. |
+| `deleted.read` | People, and cliTokens with `manage`: their own deletions, and a removed version only while they could still restore it (`artifact.delete` on its live artifact); admins: all. Agents can undelete, so they need to find what they deleted. |
 | `data.read` | Anyone with `artifact.read` (for `me`, only their own key space) |
 | `data.write` | Anyone except orgToken with `artifact.comment`, on their own `me` space or `shared`. Not on archived artifacts. A backend's `env.DATA` writes follow the same rule for the caller of that request: read-only for viewers and on archived artifacts (08). |
 | `data.export` | The publisher and admins (people or cliToken with `data`) |
@@ -317,12 +317,13 @@ A second generated table covers every caller against an open and a restricted pr
 | `POST /api/oauth/register` | 20 per IP per hour |
 | `POST /api/recover` | 5 per IP per hour |
 | `POST /api/setup` | 20 per IP per hour, while in setup mode |
-| Search (`GET /api/search`) | 60 per caller per minute |
+| Search (`GET /api/search`, library search) | 60 per caller per minute. 4 run at once per caller and up to 8 more wait their turn; past that they're refused |
+| Publish commits (`POST /api/publish/commit`) | 4 run at once per caller and up to 32 more wait their turn; past that they're refused |
 | People search (`GET /api/people/search`) | 60 per person per minute |
 | Compare (`GET /api/artifacts/:id/compare`) | 30 per caller per minute, for diffs not yet made |
 | Event streams (`GET /api/events`) | 10 open per caller |
 
-Each map holds at most 50,000 keys; past that, expired keys go first and then the oldest tenth, so random addresses can't grow memory without bound or wipe every limit at once.
+Each map holds at most 50,000 keys; past that, expired keys go first and then the oldest tenth, so random addresses can't grow memory without bound or wipe every limit at once. Expired keys also go every 15 minutes whatever the size. Failed sign-ins are kept by a SHA-256 digest of the address, so each takes the same small room, and an address longer than 254 characters is refused before it is counted.
 
 With more than one replica, limits are per replica. That's acceptable for a self-hosted deployment.
 

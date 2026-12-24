@@ -404,6 +404,42 @@ describe("rate limit memory and input bounds", () => {
     expect(() => limits.checkPassword(OWNER.email, "ip")).toThrow("Too many attempts");
   });
 
+  const failureKeys = (limits: RateLimits) =>
+    (limits as unknown as { accountFailures: Map<string, number[]> }).accountFailures;
+
+  test("what a failed sign-in keeps is the same small size for any address", () => {
+    const limits = new RateLimits(testClock());
+    for (let i = 0; i < 1_000; i++) limits.passwordFailed(`${String(i).padStart(242, "a")}@example.com`);
+    const keys = [...failureKeys(limits).keys()];
+    expect(keys).toHaveLength(1_000);
+    expect(keys.reduce((sum, key) => sum + key.length, 0)).toBe(64 * 1_000);
+  });
+
+  test("failures past their window are let go without waiting for the map to fill", () => {
+    const clock = testClock();
+    const limits = new RateLimits(clock);
+    for (let i = 0; i < 100; i++) limits.passwordFailed(`old${i}@example.com`);
+    clock.advance(3 * 3600_000);
+    limits.passwordFailed("new@example.com");
+    expect(failureKeys(limits).size).toBe(1);
+  });
+
+  test("an address longer than 254 characters is refused before it is counted", async () => {
+    const t = await startTestServer();
+    try {
+      await claim(t);
+      const email = `${"a".repeat(288)}@example.com`;
+      const response = await t.api("/api/auth/password", {
+        method: "POST",
+        json: { email, password: "wrong password" },
+      });
+      expect(response.status).toBe(400);
+      expect(failureKeys(t.server.deps.limits).size).toBe(0);
+    } finally {
+      await t.stop();
+    }
+  });
+
   test("an oversized password is refused without counting against the account", async () => {
     const t = await startTestServer();
     try {

@@ -21,7 +21,7 @@ import { pageReadText } from "@artifacts/schema/mcp";
 import { z } from "zod";
 import { ApiCallError, type Client } from "../client.ts";
 import type { Input } from "../command.ts";
-import { CliError, type Output, UsageError } from "../output.ts";
+import { CliError, clean, type Output, UsageError } from "../output.ts";
 import { signedIn } from "../session.ts";
 import { namedArtifact, resolveArtifact, versionNumber } from "../target.ts";
 
@@ -383,7 +383,10 @@ export async function pageCommand(
       writeFileSync(path, markdown);
       return out.result({ path, bytes: Buffer.byteLength(markdown) }, () => out.say(path));
     }
-    return out.result(data({ markdown }), () => process.stdout.write(markdown));
+    // Into a file or a pipe the text goes as it is. On a terminal it's cleaned, as other plain output is.
+    return out.result(data({ markdown }), () =>
+      process.stdout.write(process.stdout.isTTY ? clean(markdown) : markdown),
+    );
   }
 
   // create

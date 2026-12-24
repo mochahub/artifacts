@@ -24,4 +24,4 @@ Lists stay at one query per concern: `visibleTo` adds one query, for the caller'
 | 1,000 | 20,000 | 101 ms | 319 ms | 45 ms | 17 ms |
 | 10,000 | 200,000 | 288 ms | 2,501 ms | 242 ms | 161 ms |
 
-SPEC §7.5's largest deployment has 1,000 artifacts, so this is fine there. A word in every block is the worst case, because each match gets ranked. The 60 searches a minute per caller also bound it. Past 10,000 artifacts, the place to start is pushing the visibility rule into SQL for the common case, with `can()` still deciding.
+SPEC §7.5's largest deployment has 1,000 artifacts, so this is fine there. A word in every block is the worst case, because each match gets ranked. The 60 searches a minute per caller also bound it, and one caller has only 4 running at once while the rest wait their turn, so nobody holds more than a small share of the database pool. Past 10,000 artifacts, the place to start is pushing the visibility rule into SQL for the common case, with `can()` still deciding.

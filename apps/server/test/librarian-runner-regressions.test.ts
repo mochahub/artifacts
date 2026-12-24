@@ -23,6 +23,7 @@ import { claimRun } from "../src/librarian/budget.ts";
 import { createLibrarianJob, finalizeExecution } from "../src/librarian/integration.ts";
 import { encryptProviderKey } from "../src/librarian/keys.ts";
 import { cancelRun, finishLocked, locked, reapExpiredRuns, withRunFence } from "../src/librarian/leases.ts";
+import { purgeSubmittedSources } from "../src/librarian/retention.ts";
 import { ProviderFailure } from "../src/librarian/runner/provider.ts";
 import { createDatabase, testClock, testEnv } from "./helpers.ts";
 
@@ -223,6 +224,78 @@ test("runner persists Delegate ownership in the mutation transaction before term
   expect((await deps.db.select().from(editRuns).where(eq(editRuns.id, delegate)))[0]?.status).toBe(
     "cancelled",
   );
+});
+
+async function readyFromRemovedMember() {
+  const memberId = crypto.randomUUID(),
+    source = crypto.randomUUID(),
+    inboxId = crypto.randomUUID();
+  await deps.db.insert(people).values({
+    id: memberId,
+    orgId,
+    email: `${memberId}@fixture.test`,
+    name: "Leaving",
+    role: "member",
+  });
+  await deps.db.insert(artifacts).values({
+    id: source,
+    orgId,
+    projectId: wikiId,
+    slug: `s${source.replaceAll("-", "")}`.slice(0, 40),
+    title: "Leaving source",
+    publisherId: memberId,
+    visibility: "org",
+  });
+  await deps.db.insert(librarianInbox).values({
+    id: inboxId,
+    orgId,
+    wikiId,
+    submittedBy: memberId,
+    kind: "text",
+    title: "Removed member item",
+    status: "ready",
+    sourceArtifactId: source,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: "a".repeat(64),
+    rawExpiresAt: new Date(clock.now().getTime() + 600000),
+  });
+  await deps.db.update(people).set({ removedAt: clock.now() }).where(eq(people.id, memberId));
+  let calls = 0;
+  deps.log = { info: () => {} } as unknown as Deps["log"];
+  const job = createLibrarianJob(deps, {
+    authorizeTool: async () => {},
+    tool: async () => ({}),
+    provider: async () => ({
+      countTokens: async () => {
+        calls++;
+        throw new Error("model must not be called");
+      },
+      respond: async () => {
+        calls++;
+        throw new Error("model must not be called");
+      },
+    }),
+  });
+  return { memberId, inboxId, job, calls: () => calls };
+}
+
+test("a removed person's ready submission never reaches the model", async () => {
+  const { inboxId, job, calls } = await readyFromRemovedMember();
+  await job.librarian();
+  const [run] = await deps.db.select().from(librarianRuns).where(eq(librarianRuns.inboxId, inboxId));
+  expect(run?.state).toBe("failed");
+  expect(calls()).toBe(0);
+});
+
+test("removing a person cancels their unclaimed submissions", async () => {
+  const { memberId, inboxId, job } = await readyFromRemovedMember();
+  deps.bucket = { deletePrefix: async () => {} } as unknown as Deps["bucket"];
+  await purgeSubmittedSources(deps, orgId, memberId);
+  expect((await deps.db.select().from(librarianInbox).where(eq(librarianInbox.id, inboxId)))[0]?.status).toBe(
+    "cancelled",
+  );
+  await job.librarian();
+  expect(await deps.db.select().from(librarianRuns).where(eq(librarianRuns.inboxId, inboxId))).toEqual([]);
 });
 
 test("cancelled inbox fences a still-running engine and provider count 401 persistently disables future jobs", async () => {

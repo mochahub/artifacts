@@ -1,8 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
-import { librarianConfig, librarianInbox, librarianWikis, tokens, versions } from "../db/schema.ts";
+import { librarianConfig, librarianInbox, librarianWikis, people, tokens, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 
 /** Explicit read-only service grant for trusted promoted sources. Human audiences stay unchanged.
@@ -65,4 +65,29 @@ export async function canReadPromotedSource(
     version.files["__librarian_source.json"] &&
     can(caller, "artifact.read", { ...resource, visibility: "org" })
   );
+}
+
+/** Reload current submission authority; never reuse the admin creator as the model identity. */
+export async function submissionCaller(deps: Deps, orgId: string, id: string): Promise<Caller> {
+  const [token] = await deps.db
+    .select()
+    .from(tokens)
+    .where(and(eq(tokens.orgId, orgId), eq(tokens.id, id)));
+  if (token) {
+    if (token.kind !== "org" || token.revokedAt || (token.expiresAt && token.expiresAt <= deps.clock.now()))
+      throw new Error("submission_unavailable");
+    return {
+      kind: "orgToken",
+      tokenId: token.id,
+      createdBy: token.createdBy,
+      scopes: token.scopes,
+      projectIds: token.projectIds,
+    };
+  }
+  const [person] = await deps.db
+    .select()
+    .from(people)
+    .where(and(eq(people.orgId, orgId), eq(people.id, id), isNull(people.removedAt)));
+  if (!person) throw new Error("submission_unavailable");
+  return { kind: "person", person, sessionId: "librarian-ingestion", recentAuth: false };
 }

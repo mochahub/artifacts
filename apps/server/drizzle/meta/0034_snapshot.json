@@ -1,6 +1,6 @@
 {
-  "id": "1be46d27-c065-452d-ba65-174de78e3d1c",
-  "prevId": "11e057d7-5b89-40b1-8422-20c2d243c585",
+  "id": "5de3c820-ed4b-442a-a025-17e97281cd28",
+  "prevId": "19400e83-a406-4c71-ba4b-2f3958af067f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2493,11 +2493,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "connectors_org_environment_unique": {
-          "name": "connectors_org_environment_unique",
+        "connectors_org_person_environment_unique": {
+          "name": "connectors_org_person_environment_unique",
           "nullsNotDistinct": false,
           "columns": [
             "org_id",
+            "person_id",
             "environment_id"
           ]
         }
@@ -8623,6 +8624,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "moved_from_versions": {
+          "name": "moved_from_versions",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::int[]"
         },
         "author_person_id": {
           "name": "author_person_id",

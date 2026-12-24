@@ -197,6 +197,21 @@ export function safeTarget(root: string, path: string) {
   return target.startsWith(`${resolve(root)}${sep}`) ? target : null;
 }
 
+/** A folder or file named after a slug from the server: only a real slug, so the server can't pick where it goes. */
+export function slugPath(root: string, slug: string, suffix = "") {
+  if (!SLUG_PATTERN.test(slug))
+    throw new CliError(`The server sent ${JSON.stringify(slug)}, which isn't a slug.`);
+  return join(root, `${slug}${suffix}`);
+}
+
+/** A version number from the server, checked before it names a folder. */
+function versionOf(n: unknown) {
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 1) {
+    throw new CliError(`The server sent ${JSON.stringify(n)}, which isn't a version number.`);
+  }
+  return n;
+}
+
 async function download(url: string, hash: string): Promise<Uint8Array> {
   const response = await fetch(url);
   if (!response.ok) throw new CliError(`A download failed (${response.status}).`);
@@ -338,14 +353,15 @@ export async function exportCommand(
   let versions = 0;
   const skipped: { path: string; name: string }[] = [];
   for (const entry of cards) {
-    const base = join(root, entry.slug);
+    const base = slugPath(root, entry.slug);
     const artifact = Artifact.parse(await client.get(`/api/artifacts/by-slug/${project}/${entry.slug}`));
     const history = await client.get<VersionRow[]>(`/api/artifacts/${artifact.id}/versions`);
+    const numbers = history.map(({ n }) => versionOf(n));
     json(join(base, "card.json"), entry);
     json(join(base, "versions.json"), history);
     json(join(base, "comments.json"), await client.get(`/api/artifacts/${artifact.id}/threads?status=all`));
     json(join(base, "decisions.json"), await client.get(`/api/artifacts/${artifact.id}/decisions`));
-    for (const { n } of history) {
+    for (const n of numbers) {
       const bundle = VersionBundle.parse(
         await client.get(
           `/api/library/projects/${project}/${entry.slug}/bundle${query({ version: String(n) })}`,

@@ -38,6 +38,8 @@ Commands about one artifact use the nearest `artifact.json` from the current fol
 
 ## Commands
 
+Plain output shows text other people wrote (titles, summaries, wiki text, backend logs), so every line the CLI prints as text has its control characters replaced with spaces: a terminal shows that text and never acts on it. `--json` output is the server's text as sent.
+
 ### Setup and accounts
 
 | Command | Does |
@@ -83,7 +85,7 @@ Commands about one artifact use the nearest `artifact.json` from the current fol
 | `artifacts wiki show <slug> [--json]` | Calls `GET /api/wikis/:slug`. Prints the rules summary, pages and sources with summaries and untrusted marks, then garden findings as `kind slug: message`, then the ten latest log entries. Empty Pages, Sources, Garden and Log sections say `none`. |
 | `artifacts wiki list [--json]` | Lists visible wikis with audience and page count, from `GET /api/projects` and each `GET /api/wikis/:slug`. |
 | `artifacts wiki links <project/slug> [--json]` | Resolves the artifact, then calls `GET /api/artifacts/:id/links`. Prints the artifact's role, untrusted mark and origin, then outgoing links, backlinks and sources, marking wanted and untrusted targets and showing origins when present. Empty sections say `none`. Non-wiki artifacts print no wiki sections. |
-| `artifacts wiki export <wiki> <dir> [--json]` | Writes every page and source the caller can see as `<slug>.md` in `<dir>`, which must be empty or absent. Each file is the server's `GET /api/artifacts/:id/export.md` for the latest version: front matter (`title`, `summary`, `tags`, `role`, `sources`, `origin`, `untrusted`), then the body with atoms exact and `[[links]]` as written. Files a page refers to (images, chart data) come from its version's bundle into `<dir>/<slug>/`, and the page's links are rewritten to `<slug>/…` so every relative link in the tree resolves. A drawn board (a native board checkpoint, 14) has no Markdown: it is written as a folder `<slug>.board/` in the shape `board export` writes (below), counted in `boards`. A page that can't be exported (a legacy canvas, say) is listed as skipped and the rest are written. `--json` prints `{ wiki, dir, pages, boards, files, skipped, left }`. |
+| `artifacts wiki export <wiki> <dir> [--json]` | Writes every page and source the caller can see as `<slug>.md` in `<dir>`, which must be empty or absent. Each file is the server's `GET /api/artifacts/:id/export.md` for the latest version: front matter (`title`, `summary`, `tags`, `role`, `sources`, `origin`, `untrusted`), then the body with atoms exact and `[[links]]` as written. Files a page refers to (images, chart data) come from its version's bundle into `<dir>/<slug>/`, and the page's links are rewritten to `<slug>/…` so every relative link in the tree resolves. A drawn board (a native board checkpoint, 14) has no Markdown: it is written as a folder `<slug>.board/` in the shape `board export` writes (below), counted in `boards`. A page that can't be exported (a legacy canvas, say), or whose slug the server sent isn't one, is listed as skipped and the rest are written. A page whose file name pull would refuse (`agents.md`, `claude.md`) is written as `<slug>.page.md` and listed in `left`. `--json` prints `{ wiki, dir, pages, boards, files, skipped, left }`. |
 
 Publishing and packing pass the manifest's `project` into article rendering and
 its `wiki` field (or null) into the commit. See [Wikis](12-wikis.md).

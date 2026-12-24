@@ -609,10 +609,10 @@ describe("T3 deliveries", () => {
     const machine = await register("start");
     const other = await register("other", person.token);
     expect(await json<Connector[]>(t.api("/api/connectors", { bearer: person.token }))).toEqual([other]);
-    const start = (bearer = owner.token) =>
+    const start = (cookie = ownerCookie) =>
       t.api("/api/start", {
         method: "POST",
-        bearer,
+        cookie,
         json: {
           project: "camerabuddy",
           prompt: "Draft the release notes",
@@ -621,7 +621,7 @@ describe("T3 deliveries", () => {
           t3ProjectId,
         },
       });
-    expect((await start(person.token)).status).toBe(403);
+    expect((await start(person.cookie)).status).toBe(403);
     const draft = await json<{ id: string; slug: string }>(start());
     expect(draft.slug).toBe("draft-the-release-notes");
     const detail = await json<Record<string, unknown>>(
@@ -670,6 +670,100 @@ describe("T3 deliveries", () => {
     expect(
       (await t.server.db.select().from(deliveries).where(eq(deliveries.artifactId, draft.id)))[0]?.status,
     ).toBe("sent");
+  });
+
+  test("starting a thread on a machine needs a browser session, setting an existing one doesn't", async () => {
+    const machine = await register("session-start");
+    const publishOnly = `art_test_publish_${Bun.randomUUIDv7()}`;
+    await t.server.db.insert(tokens).values({
+      id: Bun.randomUUIDv7(),
+      orgId: owner.orgId,
+      kind: "cli",
+      personId: owner.person.id,
+      createdBy: owner.person.id,
+      name: "publish only",
+      tokenHash: sha256(publishOnly),
+      scopes: ["publish"],
+    });
+    const starts = async () =>
+      (await t.server.db.select().from(deliveries).where(eq(deliveries.connectorId, machine.id))).filter(
+        (d) => d.kind === "start",
+      ).length;
+    for (const bearer of [owner.token, publishOnly]) {
+      const res = await t.api("/api/start", {
+        method: "POST",
+        bearer,
+        json: {
+          project: "camerabuddy",
+          prompt: "Token start",
+          type: "docs",
+          connectorId: machine.id,
+          t3ProjectId,
+        },
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(
+      (await t.server.db.select().from(artifacts).where(eq(artifacts.title, "Token start"))).length,
+    ).toBe(0);
+    const id = await artifact("session-start-home");
+    const home = (body: unknown, auth: { bearer?: string; cookie?: string }) =>
+      t.api(`/api/artifacts/${id}/home`, { method: "PUT", json: body, ...auth });
+    expect((await home({ threadId: "new" }, { bearer: owner.token })).status).toBe(403);
+    // Without read the artifact is hidden from it.
+    expect((await home({ threadId: "new" }, { bearer: publishOnly })).status).toBe(404);
+    expect(await starts()).toBe(0);
+    const existing = { environmentId: machine.environmentId, threadId: "thread/one" };
+    expect((await home(existing, { bearer: owner.token })).status).toBe(200);
+    expect((await home({ threadId: "new" }, { cookie: ownerCookie })).status).toBe(200);
+    expect(await starts()).toBe(1);
+    const [job] = await poll(machine);
+    if (!job) throw new Error("Missing start job");
+    expect(
+      (await result(machine, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
+    ).toBe(200);
+  });
+
+  test("each person registers their own machine whatever environment id others have registered", async () => {
+    const reviewerMachine = await json<Connector>(
+      t.api("/api/connectors", {
+        method: "POST",
+        bearer: person.token,
+        json: {
+          environmentId: "shared-env",
+          label: "Reviewer machine",
+          platform: "linux",
+          version: "1",
+          projects: [],
+          threads: [],
+        },
+      }),
+    );
+    const machine = await register("shared-env");
+    expect(machine.id).not.toBe(reviewerMachine.id);
+    expect((await register("shared-env")).id).toBe(machine.id);
+    const id = await artifact("shared-env-home");
+    expect(
+      (await api(id, "home", "PUT", { environmentId: "shared-env", threadId: "thread/one" })).status,
+    ).toBe(200);
+    expect((await state(id)).home).toMatchObject({
+      machine: "Machine shared-env",
+      personId: owner.person.id,
+    });
+    await comment(id);
+    await api(id, "deliveries/send", "POST");
+    expect(await poll(reviewerMachine, person.token)).toEqual([]);
+    const [job] = await poll(machine);
+    expect(job?.target).toEqual({ environmentId: "shared-env", threadId: "thread/one" });
+    if (!job) throw new Error("Missing job");
+    expect(
+      (await result(machine, job.id, { outcome: "failed", error: "Test complete", retry: false })).status,
+    ).toBe(200);
+    expect(
+      (await t.api(`/api/connectors/${reviewerMachine.id}`, { method: "DELETE", cookie: person.cookie }))
+        .status,
+    ).toBe(204);
+    expect((await register("shared-env")).id).toBe(machine.id);
   });
 
   test("each person chooses their wait or to hold, and writing keeps the batch back", async () => {

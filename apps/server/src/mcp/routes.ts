@@ -24,7 +24,12 @@ import {
   UNTRUSTED_NOTICE,
   WikiMeta,
 } from "@artifacts/schema";
-import { articleRecords, buildArticle } from "@artifacts/schema/article";
+import {
+  articleRecords,
+  buildArticle,
+  MAX_MARKDOWN_NESTING,
+  markdownNesting,
+} from "@artifacts/schema/article";
 import { BoardCreateRequest, BoardEditRequest } from "@artifacts/schema/boards";
 import {
   BOARD_TOOLS,
@@ -309,6 +314,8 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       if (Buffer.byteLength(markdown) > MAX_MARKDOWN) {
         throw new ApiError("too_large", "That article is too long.", { limit: MAX_MARKDOWN });
       }
+      if (markdownNesting(markdown) > MAX_MARKDOWN_NESTING)
+        throw new ToolError("That article nests quotes, lists or directives too deeply.");
       const wikiFields = Object.fromEntries(
         ["role", "sources", "origin", "untrusted"]
           .filter((k) => input[k] !== undefined && (k !== "origin" || !structuredOrigin))

@@ -5,6 +5,7 @@ import { toProject } from "../auth/access.ts";
 import { artifacts, deliveries, projects } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
+import { ApiError } from "../http/errors.ts";
 import { type Routes, requireCan } from "../http/routes.ts";
 import { notFound } from "./connectors.ts";
 import { online, ownMachines } from "./service.ts";
@@ -13,6 +14,8 @@ export function startRoutes(routes: Routes, deps: Deps) {
   const { db, clock } = deps;
   routes.post("/api/start", { action: "account.read" }, async (c) => {
     const { org, caller } = c.var;
+    // Starting an agent on a machine is the person's own act, never a token's.
+    if (caller.kind !== "person") throw new ApiError("forbidden", "Sign in to start work on a machine.");
     const body = await parseBody(c, StartRequest);
     const [project] = await db
       .select()

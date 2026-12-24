@@ -40,7 +40,7 @@ export const WikiRole = z.enum(WIKI_ROLES);
 const Id = z.uuid();
 const Time = z.iso.datetime({ offset: true });
 const Sha256 = z.string().regex(SHA256_HEX);
-const Email = z.string().email();
+const Email = z.string().max(254).email();
 const Password = z.string().min(PASSWORD_MIN).max(PASSWORD_MAX);
 const AgentName = z.string().max(AGENT_MAX);
 

@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildArticle, mermaidSources } from "@artifacts/schema/article";
+import { buildArticle, MarkdownTooDeep, mermaidSources } from "@artifacts/schema/article";
 import { BLOCK_ID_PATTERN } from "@artifacts/schema/constants";
 import type { AtomKind } from "@artifacts/schema/editing";
 import { mintBlockId } from "../src/ids.ts";
-import { docToMarkdown, markdownToDoc } from "../src/markdown.ts";
+import { docToMarkdown, markdownToDoc, parseMarkdown } from "../src/markdown.ts";
 import { editorSchema, type ProseMirrorJSON } from "../src/schema.ts";
 import { docToY, validate, yToDoc } from "../src/ydoc.ts";
 
@@ -172,5 +172,13 @@ describe("round trip over fixtures/editing", () => {
     };
     const { blockIds } = docToMarkdown(doc, () => "");
     expect(blockIds).toEqual(["~aaaaaaaaaa", "~bbbbbbbbbb", "~cccccccccc", "~dddddddddd"]);
+  });
+
+  test("deeply nested Markdown is refused quickly, before parsing", () => {
+    for (const source of [">".repeat(16_384) + " a", ":::stats\n".repeat(2_000)]) {
+      const start = performance.now();
+      expect(() => parseMarkdown(source)).toThrow(MarkdownTooDeep);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { articleBlocks } from "@artifacts/schema/article";
+import { articleBlocks, assertNesting } from "@artifacts/schema/article";
 import type { AtomKind } from "@artifacts/schema/editing";
 import type {
   Blockquote,
@@ -38,7 +38,10 @@ class Unmappable extends Error {}
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkDirective);
 
-export const parseMarkdown = (source: string) => parser.parse(source) as Root;
+export const parseMarkdown = (source: string) => {
+  assertNesting(source);
+  return parser.parse(source) as Root;
+};
 
 const soleChild = (node: MdNode | undefined, types: string[]) =>
   node?.type === "paragraph" && node.children.length === 1 && types.includes(node.children[0]?.type ?? "");

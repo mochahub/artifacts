@@ -133,7 +133,7 @@
 
 Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
-- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, environmentId)`. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
+- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
 - `GET /api/connectors/:id/deliveries?wait=25` is a long poll for at most 25 s.
   - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.
@@ -146,7 +146,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
 ### Viewer
 
 - **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`. Everyone signed in who can read the artifact sees where its comments go. `asking.candidates` names other threads on someone's machine, so it is empty for anyone who can't answer: only members with comment access can.
-- **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments requires a browser session. Home changes are recorded in activity.
+- **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments, and starting a new thread as the home or as an answer, require a browser session; a token can still set an existing thread. Home changes are recorded in activity.
 - **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
 - **The artifact sheet** shows:
   - **Comments go to** \<thread\> on \<machine\>, with **Change**. The picker lists the home first, then the connectors' recent threads ranked by same repo, unsettled, then most recent. It also offers *A new thread, linked to the old one* and *No agent*.
@@ -155,7 +155,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
   - Waiting for the linked connector, or for a person to pick a destination.
   - Last T3 delivery, its outcome, destination and time.
 - **"+ New" with a live connector** shows **Made by**: a T3 machine and project, then **Start in T3**.
-  - `POST /api/start` takes a `StartRequest`. It makes an empty draft artifact in the chosen space, with its `type` and title from the prompt and no versions yet, and a `start` delivery whose message asks the agent to make it and publish to that slug.
+  - `POST /api/start` takes a `StartRequest`. It makes an empty draft artifact in the chosen space, with its `type` and title from the prompt and no versions yet, and a `start` delivery whose message asks the agent to make it and publish to that slug. It requires a browser session.
   - The home is set when the result comes back.
   - The draft shows as "Being made" until its first version.
 - **Settings › Agents:**

@@ -74,7 +74,7 @@ Files are collected by a crawler that parses HTML (htmlparser2), CSS (postcss) a
 ## Rendering canvases (CLI, Playwright WebKit)
 
 For each canvas page and each board:
-1. **Build the board page.** Start from a minimal HTML shell, add the page's `styles` and `scripts`, then the board's HTML. A local static server rooted at the bundle (`http://127.0.0.1:<port>/`) serves it beside the board's own file, as `__board-<id>.html`, so the board's relative paths work. All other network requests are blocked (`page.route("**", …)`), so a missing file fails here rather than in the viewer.
+1. **Build the board page.** Start from a minimal HTML shell, add the page's `styles` and `scripts`, then the board's HTML. A local static server rooted at the bundle (`http://127.0.0.1:<port>/`) serves it beside the board's own file, as `__board-<id>.html`, so the board's relative paths work. All other network requests are blocked (`page.route("**", …)`; WebSockets by `routeWebSocket`, and a `connect-src 'self'` policy on the board page that its workers inherit) and reported, so a missing file fails here rather than in the viewer.
 2. **Make it deterministic:**
    - inject the fixtures in place of the data API (`window.__ARTIFACTS_FIXTURES__`)
    - freeze `Date` to `2026-01-01T09:41:00` local
@@ -98,7 +98,7 @@ For an article, the server reads the first bundled image reference from its sani
 
 ## Building articles (CLI)
 
-The pipeline is in `packages/schema/src/article.ts`, which the CLI uses and the server uses for `artifacts_publish_article` (03). Pipeline: unified, then `remark-parse`, `remark-gfm` and `remark-directive`. Custom plugins handle:
+The pipeline is in `packages/schema/src/article.ts`, which the CLI uses and the server uses for `artifacts_publish_article` (03). Pipeline: unified, then `remark-parse`, `remark-gfm` and `remark-directive`. Markdown whose quotes, lists or `:::` directives nest more than 32 deep is refused before it is parsed, so parse time stays about linear in size; editing ops are refused the same way. Custom plugins handle:
 - **callouts:** `> [!NOTE]`
 - **figures:** an image followed by an italic paragraph becomes `figure` with `figcaption`
 - **verdict badges:** `{Verified}`, `{Unverified}`
@@ -153,7 +153,7 @@ The server runs this inside commit, for every thread with `status ≠ resolved` 
 
 **Restored and removed versions:**
 - Restoring a version re-anchors exactly the same way.
-- Removing a version moves threads made on it to the next live version, with `moved_from_version` set and their anchors re-checked against that version. The API reports `anchorState: moved_version` for them while the anchor is still fine. Purging the version deletes their crops and removes quoted text, because both show what was removed.
+- Removing a version moves threads made on it to the next live version, with the removed version added to `moved_from_versions` and their anchors re-checked against that version. The API reports `anchorState: moved_version` for them while the anchor is still fine. Purging any version a thread moved off deletes its crop and removes quoted text, because both may show what was removed, even when the thread moved again later.
 
 The change summary in `PublishResult` and `GET /compare` comes from comparing `content_hash` per frame key and block key between the two versions.
 

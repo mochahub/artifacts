@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { asBun } from "../src/bun.ts";
 import { cli, copyFixture, fixture, sandbox } from "./sandbox.ts";
 
@@ -80,5 +80,59 @@ document.getElementById("answer").textContent = asked.responseText;
     const { payload } = JSON.parse(packed.stdout) as { payload: { sha256: string } };
     const commit = JSON.parse(readFileSync(join(dir, ".artifacts/pack/files", payload.sha256), "utf8"));
     expect(commit.frames[0].title).toBe("yes-three-votes");
+  }, 120_000);
+
+  test("lets a board connect to nothing but the bundle, from the page or a worker", async () => {
+    const received: string[] = [];
+    const listener = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request, server) => (server.upgrade(request) ? undefined : new Response("no")),
+      websocket: { message: (_socket, message) => void received.push(String(message)) },
+    });
+    try {
+      const box = sandbox();
+      const dir = copyFixture(fixture("small"));
+      const at = `ws://127.0.0.1:${listener.port}`;
+      writeFileSync(
+        join(dir, "boards/main.html"),
+        `<div data-frame="one" data-device="none" class="box"><p>One</p></div>
+<script>
+const page = new WebSocket("${at}/page");
+page.onopen = () => page.send("page");
+const code = 'const s = new WebSocket("${at}/worker"); s.onopen = () => s.send("worker");';
+new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+</script>`,
+      );
+      const result = await cli(["render", "--json"], box.env, dir);
+      expect(result.code).toBe(0);
+      const problems = JSON.parse(result.stdout).problems as { rule: string; message: string }[];
+      expect(received).toEqual([]);
+      expect(
+        problems.some((p) => p.rule === "files/missing" && p.message.includes(`127.0.0.1:${listener.port}`)),
+      ).toBe(true);
+    } finally {
+      listener.stop(true);
+    }
+  }, 120_000);
+
+  test("writes a frame only under its own id when the page's script adds frames", async () => {
+    const box = sandbox();
+    const dir = copyFixture(fixture("small"));
+    const name = `marker-${Date.now()}`;
+    writeFileSync(
+      join(dir, "boards/main.html"),
+      `<div data-frame="one" data-device="none" class="box"><p>One</p></div>
+<script>
+for (const id of ["../../../${name}", "added"]) {
+  document.body.insertAdjacentHTML("beforeend", '<div data-frame="' + id + '" data-device="none" class="box"><p>Added</p></div>');
+}
+</script>`,
+    );
+    const result = await cli(["render", "--json"], box.env, dir);
+    const problems = JSON.parse(result.stdout).problems as { rule: string }[];
+    expect(problems.map((p) => p.rule)).toContain("frames/ids");
+    expect(existsSync(join(dirname(dir), `${name}.1x.png`))).toBe(false);
+    expect(existsSync(join(dir, ".artifacts/render/added.1x.png"))).toBe(true);
   }, 120_000);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildArticle } from "./article.ts";
+import { buildArticle, MAX_MARKDOWN_NESTING, MarkdownTooDeep, markdownNesting } from "./article.ts";
 
 const build = (source: string, blockIds?: string[]) =>
   buildArticle({
@@ -43,5 +43,30 @@ describe("buildArticle with blockIds (13)", () => {
     expect(rule(["~aaaaaaaaa1", "~aaaaaaaaa1"])).toContain("article/blocks");
     expect(rule(["~aaaaaaaaa1", "p1"])).toContain("article/blocks");
     expect(rule(["~aaaaaaaaa1", "~aaaaaaaaa2"])).toEqual([]);
+  });
+});
+
+describe("Markdown nesting", () => {
+  const deep = [
+    `${">".repeat(16_384)} a`,
+    ":::stats\n".repeat(2_000),
+    `a\r${">".repeat(16_384)} a`,
+    ":::stats\r".repeat(2_000),
+    "::::stats\n:::\n".repeat(2_000),
+    ":::stats\n> :::\n".repeat(2_000),
+    ":::stats\n    :::\n".repeat(2_000),
+  ];
+  test("deeply nested quotes and directives are refused quickly, before parsing", () => {
+    for (const source of deep) {
+      const start = performance.now();
+      expect(() => build(source)).toThrow(MarkdownTooDeep);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
+  });
+  test("33 levels are refused, 32 build", () => {
+    expect(() => build(`${"> ".repeat(MAX_MARKDOWN_NESTING + 1)}a\n`)).toThrow(MarkdownTooDeep);
+    expect(build(`${"> ".repeat(MAX_MARKDOWN_NESTING)}a\n`).html).toContain("<blockquote>");
+    expect(markdownNesting("- a\n  - b\n\n> > c\n\n:::note\n> d\n:::\n")).toBe(2);
+    expect(build(":::note\nA note.\n:::\n\n".repeat(40)).html).toContain("A note.");
   });
 });

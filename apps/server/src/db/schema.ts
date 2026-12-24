@@ -881,6 +881,8 @@ export const threads = pgTable(
     createdVersion: integer("created_version").notNull(),
     fixedVersion: integer("fixed_version"),
     movedFromVersion: integer("moved_from_version"),
+    /** Every removed version the thread moved off, oldest first: its quote or crop may show any of them. */
+    movedFromVersions: integer("moved_from_versions").array().notNull().default(sql`'{}'::int[]`),
     authorPersonId: uuid("author_person_id").references(() => people.id),
     authorGuestId: uuid("author_guest_id").references(() => guests.id),
     authorName: text("author_name").notNull(),
@@ -1706,7 +1708,7 @@ export const connectors = pgTable(
     createdAt: createdAt(),
     revokedAt: time("revoked_at"),
   },
-  (t) => [unique("connectors_org_environment_unique").on(t.orgId, t.environmentId)],
+  (t) => [unique("connectors_org_person_environment_unique").on(t.orgId, t.personId, t.environmentId)],
 );
 
 /**

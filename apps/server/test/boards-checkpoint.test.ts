@@ -27,7 +27,7 @@ import {
 import { collectGarbage } from "../src/jobs/index.ts";
 import { blobKey } from "../src/layout.ts";
 import { putBlob } from "../src/publish/blobs.ts";
-import { claim, json, OWNER, signIn, solidImage, startTestServer, type TestServer } from "./helpers.ts";
+import { claim, code, json, OWNER, signIn, solidImage, startTestServer, type TestServer } from "./helpers.ts";
 import { file } from "./publish-helper.ts";
 
 /** 14, "Checkpoints, pictures and anchors", "Assets and limits" and "Republish merge", over HTTP. */
@@ -66,7 +66,11 @@ describe("boards server", () => {
   const render = file("__renders/a.webp", "render-one", "image/webp");
 
   /** One canvas page with one CLI frame, the way the CLI publishes a board. */
-  async function publishCanvas(contentHash: string, frameKey = "live-view") {
+  async function publishCanvas(
+    contentHash: string,
+    frameKey = "live-view",
+    over: { w?: number; h?: number; title?: string } = {},
+  ) {
     const page = file("index.html", `<h1>${contentHash}</h1>`);
     const manifest = file(
       MANIFEST,
@@ -117,6 +121,7 @@ describe("boards server", () => {
             contentHash,
             renders: { "1x": render.sha256, "2x": render.sha256, "3x": render.sha256, thumb: render.sha256 },
             livePath: "index.html",
+            ...over,
           },
         ],
         blocks: [],
@@ -474,6 +479,24 @@ describe("boards server", () => {
     expect(
       await t.server.db.select().from(boardSuggestions).where(eq(boardSuggestions.artifactId, id)),
     ).toHaveLength(0);
+  });
+  test("a republish whose frame data the board can't hold is refused before anything is saved", async () => {
+    const [before] = await t.server.db.select().from(editDocs).where(eq(editDocs.artifactId, id));
+    // A size the board refuses, on a frame the board already shows.
+    const sized = await publishCanvas(sha("frame-bad-size"), "live-view", { w: 0, h: -5 });
+    expect(sized.status).toBe(400);
+    expect(await code(sized)).toBe("invalid");
+    // A label the board refuses, on a frame placed directly.
+    const titled = await publishCanvas(sha("frame-bad-title"), "long-title", { title: "x".repeat(300) });
+    expect(titled.status).toBe(400);
+    const [after] = await t.server.db.select().from(editDocs).where(eq(editDocs.artifactId, id));
+    expect(after?.seq).toBe(before?.seq as number);
+    const saved = await t.api(`/api/artifacts/${id}/board/checkpoint`, {
+      method: "POST",
+      cookie: owner,
+      json: { epoch: after?.epoch },
+    });
+    expect(saved.status).toBe(200);
   });
   test("crop attachment uses frozen anchor provenance across checkpoints and rejects moved pins", async () => {
     const [artifact] = await t.server.db.select().from(artifacts).where(eq(artifacts.id, id));

@@ -17,11 +17,14 @@ export type Output = {
   result(value: unknown, human: () => void): void;
 };
 
+/** Lines carry text other people wrote, so a terminal shows it and never acts on it: control characters become spaces. */
+export const clean = (line: string) => line.replace(/(?![\n\t])\p{Cc}/gu, " ");
+
 export function createOutput(json: boolean): Output {
   return {
     json,
-    say: (line) => (json ? console.error(line) : console.log(line)),
-    warn: (line) => console.error(line),
+    say: (line) => (json ? console.error(clean(line)) : console.log(clean(line))),
+    warn: (line) => console.error(clean(line)),
     result(value, human) {
       if (json) console.log(JSON.stringify(value, null, 2));
       else human();

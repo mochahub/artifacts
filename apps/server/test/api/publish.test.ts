@@ -2,8 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Artifact, DAY_MS, PublishPrepared, PublishResult, VersionRow } from "@artifacts/schema";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { Caller } from "../../src/auth/caller.ts";
+import { RateLimits } from "../../src/auth/rate-limit.ts";
+import { systemClock } from "../../src/clock.ts";
 import { lockArtifact } from "../../src/db/locks.ts";
 import { artifactAccess } from "../../src/db/schema.ts";
+import type { Deps } from "../../src/deps.ts";
+import { beginCommit, OPEN_COMMITS_MAX, WAITING_COMMITS_MAX } from "../../src/publish/routes.ts";
 import {
   claim,
   code as error,
@@ -14,6 +19,34 @@ import {
   type TestServer,
 } from "../helpers.ts";
 import { file, hash, makeAccount, makePerson, publish, published } from "../publish-helper.ts";
+
+describe("open commits", () => {
+  test("one caller runs a few commits at once; more wait their turn, and past the line they're refused", async () => {
+    const deps = { limits: new RateLimits(systemClock) } as unknown as Deps;
+    const token = (tokenId: string) => ({ kind: "orgToken", tokenId }) as unknown as Caller;
+    const held = await Promise.all(
+      Array.from({ length: OPEN_COMMITS_MAX }, () => beginCommit(deps, token("a"))),
+    );
+    const through: number[] = [];
+    const line = Array.from({ length: WAITING_COMMITS_MAX }, (_, i) =>
+      beginCommit(deps, token("a")).then((release) => {
+        through.push(i);
+        return release;
+      }),
+    );
+    await expect(beginCommit(deps, token("a"))).rejects.toMatchObject({ code: "rate_limited" });
+    (await beginCommit(deps, token("b")))();
+    expect(through).toEqual([]);
+    held[0]?.();
+    held[0]?.();
+    (await line[0])?.();
+    await line[1];
+    expect(through).toEqual([0, 1]);
+    for (const release of held.slice(1)) release();
+    for (const waiting of line.slice(1)) (await waiting)();
+    (await beginCommit(deps, token("a")))();
+  });
+});
 
 describe("publishing", () => {
   let t: TestServer;
@@ -26,6 +59,21 @@ describe("publishing", () => {
     owner = await claim(t);
   });
   afterAll(() => t.stop());
+
+  test("a commit counts against the caller's open commits", async () => {
+    const me = { kind: "person", person: { id: owner.person.id } } as unknown as Caller;
+    const deps = t.server.deps;
+    const held = await Promise.all(Array.from({ length: OPEN_COMMITS_MAX }, () => beginCommit(deps, me)));
+    const line = Array.from({ length: WAITING_COMMITS_MAX }, () => beginCommit(deps, me));
+    const commit = () => t.api("/api/publish/commit", { method: "POST", bearer: owner.token, json: {} });
+    try {
+      expect((await commit()).status).toBe(429);
+    } finally {
+      for (const release of held) release();
+      for (const waiting of line) (await waiting)();
+    }
+    expect((await commit()).status).toBe(400);
+  });
 
   test("the first publish makes the project, the artifact and v1", async () => {
     const response = await publish(t, owner.token);

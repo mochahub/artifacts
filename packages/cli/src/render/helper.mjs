@@ -69,7 +69,12 @@ const server = Bun.serve({
     const generated = pagesByPath.get(path);
     const api = /(?:^|\/)api\/(.*)$/.exec(path);
     if (api && job.backend) return backend(request, api[1], url.search);
-    if (generated) return new Response(generated, { headers: { "Content-Type": "text/html" } });
+    // connect-src also binds the page's workers, which routeWebSocket alone doesn't reach.
+    if (generated) {
+      return new Response(generated, {
+        headers: { "Content-Type": "text/html", "Content-Security-Policy": "connect-src 'self'" },
+      });
+    }
     // Only files that really live under the bundle: "/..%2Froot-x/secret" is a sibling folder whose
     // name starts the same, and a link in the bundle may lead anywhere. The page's own script asks here.
     const file = Bun.file(resolve(realRoot, path));
@@ -110,14 +115,28 @@ const determinism = (fixtures, seed, now) => `
   { let state = ${[...seed].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) | 0, 7)} >>> 0;
     Math.random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; }; }`;
 
+const BLOCKED = "artifacts-blocked:";
+const BLOCKED_REPORT = `document.addEventListener("securitypolicyviolation", (event) => console.warn(${JSON.stringify(BLOCKED)} + event.blockedURI));`;
+
 async function openBoard(browser, board, scale, failures) {
   const context = await browser.newContext({
     viewport: VIEWPORT,
     deviceScaleFactor: scale,
     reducedMotion: "reduce",
   });
+  // page.route doesn't see sockets: close them, and report them like any other blocked request.
+  await context.routeWebSocket("**/*", (socket) => {
+    failures.add(socket.url());
+    socket.close();
+  });
   const page = await context.newPage();
   await page.addInitScript(determinism(job.fixtures, board.key, NOW));
+  // The policy stops a connection before page.route sees it, so the page reports what it stopped.
+  await page.addInitScript(BLOCKED_REPORT);
+  page.on("console", (message) => {
+    const text = message.text();
+    if (text.startsWith(BLOCKED)) failures.add(text.slice(BLOCKED.length));
+  });
   await page.route("**", (route) => {
     if (route.request().url().startsWith(origin)) return route.continue();
     failures.add(route.request().url());
@@ -286,6 +305,17 @@ async function renderBoard(browser, board, problems) {
     if (scale === 1) {
       info = await page.evaluate(inspect, TOP_FRAMES);
       problems.push(...info.problems);
+      // The page's script can add frames after lint has read the file: only checked ids reach a selector or path.
+      info.frames = info.frames.filter((frame) => {
+        if (typeof frame.id === "string" && /^[a-z0-9-]+$/.test(frame.id)) return true;
+        problems.push({
+          rule: "frames/ids",
+          severity: "error",
+          file: board.src,
+          message: `Frame id ${JSON.stringify(frame.id)} must use only a-z, 0-9 and -.`,
+        });
+        return false;
+      });
     }
     for (const frame of info.frames) {
       const png = await page.locator(frameAt(frame.id)).screenshot({ animations: "disabled" });
