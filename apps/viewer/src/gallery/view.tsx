@@ -1,7 +1,7 @@
 import type { Artifact, PageMeta, VersionPageOf } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { ChevronLeft, ChevronRight, X } from "lucide-preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { MoreButton } from "../components/more-button.tsx";
 import { renderUrl } from "../paths.ts";
 
@@ -37,6 +37,17 @@ export function GalleryView({
   const open = useSignal<number | null>(null);
   const items = page.meta.items ?? [];
   const touch = useRef<number | null>(null);
+  const light = useRef<HTMLDivElement>(null);
+  const showing = open.value !== null;
+  // As a sheet does (components/sheet.tsx): focus goes in, and back to the picture that opened it.
+  useLayoutEffect(() => {
+    if (!showing) return;
+    const opener = document.activeElement as HTMLElement | null;
+    light.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [showing]);
   const step = (by: number) => {
     if (open.value !== null) open.value = (open.value + by + items.length) % items.length;
   };
@@ -78,6 +89,9 @@ export function GalleryView({
         <div
           class="light"
           role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
+          ref={light}
           aria-label={current.caption ?? "Item"}
           onTouchStart={(event) => {
             touch.current = event.touches[0]?.clientX ?? null;
