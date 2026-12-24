@@ -2,17 +2,9 @@ import * as Y from "yjs";
 
 /**
  * Yjs keeps an update that builds on content it hasn't seen, and applies it when that content arrives,
- * long after anyone checked it. A draft never holds one: a change is checked and lands, or it isn't in.
+ * long after anyone checked it. A draft never holds one (`dropParked`): a change is checked and lands, or
+ * it isn't in.
  */
-
-/** Forgets whatever the document is still waiting to apply. Says whether there was anything. */
-export function dropParked(ydoc: Y.Doc): boolean {
-  const { store } = ydoc;
-  const parked = store.pendingStructs !== null || store.pendingDs !== null;
-  store.pendingStructs = null;
-  store.pendingDs = null;
-  return parked;
-}
 
 /** Whether everything an update builds on or deletes is in the document already, or in the update. */
 export function standsOn(ydoc: Y.Doc, update: Uint8Array): boolean {

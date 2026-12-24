@@ -9,6 +9,7 @@ import {
 } from "@artifacts/doc/board";
 import { mintBoardObjectId } from "@artifacts/doc/board-ids";
 import { keysBetween } from "@artifacts/doc/board-order";
+import { dropParked } from "@artifacts/doc/sync";
 import {
   type AtomKind,
   EDIT_COMPACT_BYTES,
@@ -47,7 +48,6 @@ import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { legacyBlockIds } from "./legacy-ids.ts";
 import { docToY, markdownToDoc, contentHash as nodeHash, topBlocks } from "./model.ts";
-import { dropParked } from "./parked.ts";
 import { afterCommit, captureSnapshot } from "./transaction.ts";
 
 export type DocRow = typeof editDocs.$inferSelect;

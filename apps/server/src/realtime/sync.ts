@@ -19,6 +19,7 @@ import {
   awarenessMessage,
   controlMessage,
   decodeAwareness,
+  dropParked,
   encodeAwareness,
   encodeAwarenessUpdate,
   readMessage,
@@ -62,7 +63,7 @@ import type { OrgRow } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import { boardAssets, editAtoms, editDocs, editPresence, editUpdates, people } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
-import { dropParked, standsOn } from "../editing/parked.ts";
+import { standsOn } from "../editing/parked.ts";
 import {
   authorKey,
   compact,
