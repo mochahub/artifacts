@@ -116,6 +116,15 @@
   color: var(--tx2);
   white-space: nowrap;
 }
+/* On the narrowest phones the words of the audience still fit beside the modes. */
+@media (max-width: 360px) {
+  .ed-modes-row {
+    padding: 0 8px;
+  }
+  .ed-modes button {
+    padding: 0 7px;
+  }
+}
 
 .lockline {
   display: flex;

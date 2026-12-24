@@ -202,8 +202,10 @@
   border-radius: 9px;
   color: var(--tx2);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 .rail a svg {
+  flex: none;
   width: 18px;
   height: 18px;
 }
@@ -243,7 +245,8 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--tx2);
-  padding: 14px 10px 4px;
+  margin-top: 8px;
+  padding: 6px 10px;
 }
 
 :where(.tab, .rail a) {

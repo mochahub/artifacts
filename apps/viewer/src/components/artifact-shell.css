@@ -133,6 +133,15 @@
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
+/* A long space name shortens; Home never does. */
+.trail-up a + .trail-sep + a {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 43px;
+}
 .trail a svg {
   flex: none;
   width: 15px;

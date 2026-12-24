@@ -124,7 +124,7 @@ export function Picker({
   return (
     <>
       <input
-        class="field grow"
+        class="field"
         type="search"
         autocomplete="off"
         enterKeyHint="done"

@@ -20,6 +20,9 @@ body {
   color: var(--tx2);
   opacity: 1;
 }
+input:placeholder-shown {
+  text-overflow: ellipsis;
+}
 
 /* For screen readers only. The margin is out too: a paragraph's would push the page down. */
 .sr {

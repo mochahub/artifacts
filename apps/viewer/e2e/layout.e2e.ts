@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type APIRequestContext, expect, test } from "@playwright/test";
-import { auth, chooseMore, token } from "./helpers.ts";
+import { auth, chooseMore, overflowsSideways, token } from "./helpers.ts";
 import { publishFixture, publishPreparedCopy } from "./seed.ts";
 
 test.use({ serviceWorkers: "block", colorScheme: "light" });
@@ -64,6 +64,42 @@ test("a space without folders has no Folders heading", async ({ page, request },
   await expect(page.getByRole("heading", { name: "Items" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Folders" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New folder" })).toBeVisible();
+});
+
+test("a space name of one long word breaks or shortens, and nothing runs over", async ({
+  page,
+  request,
+}, info) => {
+  const phone = info.project.name === "iphone";
+  // 40 characters without a space to break at.
+  const name = `studiohandbookforeverybodyinthefirm${phone ? "phone" : "ondsk"}`;
+  await publishIn(request, name);
+  if (phone) await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`/${name}`);
+  const heading = page.getByRole("heading", { level: 1, name });
+  await expect(heading).toBeVisible();
+  const share = await page.getByRole("button", { name: "Share", exact: true }).boundingBox();
+  const text = await heading.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().right;
+  });
+  expect(text).toBeLessThanOrEqual(share?.x ?? 0);
+  expect(await overflowsSideways(page)).toBe(false);
+  if (!phone)
+    expect(
+      await page.locator("aside.rail").evaluate((element) => {
+        const links = [...element.querySelectorAll<HTMLElement>("a")];
+        return links.filter((link) => link.scrollWidth > link.clientWidth).map((link) => link.textContent);
+      }),
+    ).toEqual([]);
+
+  await page.goto(`/${name}/brief/plan`);
+  const space = page.getByRole("navigation", { name: "Artifact navigation" }).getByRole("link", { name });
+  await expect(space).toHaveCSS("text-overflow", "ellipsis");
+  const bar = await page.getByRole("navigation", { name: "Artifact navigation" }).boundingBox();
+  const link = await space.boundingBox();
+  expect((link?.x ?? 0) + (link?.width ?? 0)).toBeLessThanOrEqual((bar?.x ?? 0) + (bar?.width ?? 0) + 1);
 });
 
 test("a link with no style of its own takes the colour of the words around it", async ({ page }) => {

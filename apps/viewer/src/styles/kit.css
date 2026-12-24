@@ -27,6 +27,7 @@
   font: 700 34px / 1.12 var(--serif);
   letter-spacing: -0.01em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .h1.m {
   font-size: 30px;
@@ -191,9 +192,11 @@ button.li:active::after,
   width: 22px;
   height: 22px;
 }
+/* A name can be one long word: it breaks rather than run under what comes after it. */
 .grow {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tt {
   font-size: 17px;
@@ -863,6 +866,7 @@ a.av:active {
   display: inline-flex;
   align-items: center;
   flex: none;
+  max-width: 100%;
   border-radius: 99px;
   background: var(--card);
   box-shadow: 0 0 0 0.5px var(--sep);
@@ -879,7 +883,9 @@ a.av:active {
   font: inherit;
   /* The menu is the whole pill: a press on its edge or its chevron opens it too. */
   min-height: 46px;
+  max-width: 100%;
   padding: 0 34px 0 16px;
+  text-overflow: ellipsis;
   cursor: pointer;
   outline: none;
 }

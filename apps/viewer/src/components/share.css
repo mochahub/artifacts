@@ -83,11 +83,6 @@
   background: var(--card);
 }
 
-.share-item .grow {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .share-item .btn-li .ss {
   display: block;
 }
