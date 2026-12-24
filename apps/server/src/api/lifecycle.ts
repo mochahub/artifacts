@@ -7,7 +7,7 @@ import type {
   RestoreResult,
 } from "@artifacts/schema";
 import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
-import { and, asc, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
 import { type CallerFor, runsTheOrg, seesArtifact } from "../auth/can.ts";
@@ -278,9 +278,14 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
           blockRows,
           version.n,
         );
+        // Every removed version a thread passes through is kept: its quote or crop may show any of them.
         await tx
           .update(threads)
-          .set({ createdVersion: next.n, movedFromVersion: version.n })
+          .set({
+            createdVersion: next.n,
+            movedFromVersion: version.n,
+            movedFromVersions: sql`array_append(${threads.movedFromVersions}, ${version.n}::int)`,
+          })
           .where(and(eq(threads.artifactId, resource.id), eq(threads.createdVersion, version.n)));
       });
       await record(c, "version_deleted", { version: version.n });

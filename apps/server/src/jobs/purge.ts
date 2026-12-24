@@ -1,5 +1,5 @@
 import type { Anchor } from "@artifacts/schema";
-import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
@@ -206,7 +206,16 @@ export async function purgeVersion(
     const moved = await tx
       .select()
       .from(threads)
-      .where(and(eq(threads.artifactId, artifact.id), eq(threads.movedFromVersion, version.n)));
+      .where(
+        and(
+          eq(threads.artifactId, artifact.id),
+          // The single column too: a server still on the old code may have moved a thread mid-upgrade.
+          or(
+            eq(threads.movedFromVersion, version.n),
+            sql`${version.n}::int = any(${threads.movedFromVersions})`,
+          ),
+        ),
+      );
     for (const { id, anchor } of moved) {
       await tx
         .update(threads)

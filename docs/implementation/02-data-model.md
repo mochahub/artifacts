@@ -302,7 +302,8 @@ Article and prototype pages may carry `meta.cover: { hash, width, height }` for 
 | `status` | `thread_status` | |
 | `created_version` | int | Version it was made on. |
 | `fixed_version` | int null | Set by an agent's `reply --fixed`. |
-| `moved_from_version` | int null | The removed version this thread was made on. It survives later re-anchoring, and purging that version scrubs the thread's crop and quote, which show the removed content. |
+| `moved_from_version` | int null | The last removed version this thread moved off. It survives later re-anchoring. |
+| `moved_from_versions` | int[] | Every removed version this thread moved off, oldest first. Purging any of them scrubs the thread's crop and quote (an article quote becomes its block, a free-form page's selected text is dropped), which may show the removed content. |
 | `author_person_id`, `author_guest_id` | uuid null | Exactly one is set. |
 | `author_name` | text | Snapshot for display. |
 | `crop_key` | text null | `crops/<thread id>.webp` for canvas threads. |
