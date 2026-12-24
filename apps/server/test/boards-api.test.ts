@@ -784,4 +784,35 @@ describe("board routes", () => {
       (await t.api(`/api/runs/${run.id}/accept`, { method: "POST", cookie: owner, json: {} })).status,
     ).toBe(200);
   });
+
+  test("article ops are refused on a board, which stays editable and saveable", async () => {
+    const article = await t.api(`/api/artifacts/${id}/doc/ops`, {
+      method: "POST",
+      cookie: owner,
+      json: { ops: [{ op: "insert", after: null, markdown: "x" }] },
+    });
+    expect(article.status).toBe(409);
+    expect(await json(article)).toMatchObject({ error: { details: { editable: "not_article" } } });
+    const draft = await read("draft=1", { cookie: owner });
+    const applied = BoardEditResult.parse(
+      await json(
+        await ops(
+          {
+            epoch: draft.epoch,
+            requestId: Bun.randomUUIDv7(),
+            bases: {},
+            ops: [sticky("$k", "Still a board", 600)],
+          },
+          { cookie: owner },
+        ),
+      ),
+    );
+    expect(applied.outcome).toBe("applied");
+    const saved = await t.api(`/api/artifacts/${id}/board/checkpoint`, {
+      method: "POST",
+      cookie: owner,
+      json: { epoch: draft.epoch },
+    });
+    expect(saved.status).toBe(200);
+  });
 });

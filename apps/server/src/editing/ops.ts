@@ -448,10 +448,11 @@ export async function applyOps(
     });
   }
   const state = await editability(deps, artifact);
-  if (!state.editable) {
+  // Article ops only: a board draft is refused, as the other article routes do (14).
+  if (!state.editable || state.kind !== "article") {
     throw new ApiError("conflict", "This page can't be edited here.", {
       reason: "not_editable",
-      editable: state.reason,
+      editable: state.editable ? "not_article" : state.reason,
     });
   }
   let policy: Policy;
@@ -506,6 +507,12 @@ export async function applyOps(
     }
 
     const { ydoc, row } = await loadDoc(deps, artifact.id, lock);
+    // The kind above was read outside the lock; the locked draft decides.
+    if (row.kind !== "article")
+      throw new ApiError("conflict", "This page can't be edited here.", {
+        reason: "not_editable",
+        editable: "not_article",
+      });
     const key = accept?.authorKey ?? (await authorKey(deps, artifact.id, actor, request.sources ?? [], lock));
     const mark: Mark = {
       type: AUTHOR,
