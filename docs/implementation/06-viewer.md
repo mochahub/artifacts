@@ -131,6 +131,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
    - **Commented passages:** highlighted yellow, with the comment number in the margin.
 3. **Comment on a passage.** Select text: Safari's own menu stays above the selection; the viewer shows its own yellow **Comment** button below it. (A website can't add to Safari's selection menu.) Or tap Comment in the toolbar, then a paragraph.
 4. **The quote travels.** The comment sheet shows the quoted text in quotation marks, then the field.
+   - **What was typed is kept.** A comment being written stays on this device, under whoever is signed in, for the page it is on (a reply, for its thread) until it is posted or the box is emptied (`review/kept.ts`). Closing the sheet, a reload or another version doesn't lose it. Signing out forgets it, with the editor's drafts.
 5. **Contents.** The outline sheet with reading progress, changed dots and open counts.
 6. **Embeds and settings.** An embedded canvas frame opens in the canvas. The Aa popover sets text size, theme (Light / Dark / Auto) and typeface (Serif / Sans), remembered per device in `localStorage`.
 

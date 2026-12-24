@@ -26,10 +26,12 @@ test("a version you've opened works with no network", async ({ page, context }) 
 
   // Signing out must not leave that behind for the next person on this device.
   await context.setOffline(false);
+  await page.evaluate(() => localStorage.setItem("artifacts.comment.someone.page", "Unsent"));
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/sign-in/);
   await expect
     .poll(() => page.evaluate(async () => (await caches.keys()).filter((name) => name !== "shell-v1")))
     .toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("artifacts.comment.someone.page"))).toBeNull();
 });

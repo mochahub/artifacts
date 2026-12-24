@@ -11,6 +11,7 @@ import { askInstall, shouldAsk } from "../notify.ts";
 import { compareHref } from "../paths.ts";
 import type { Remote } from "../poll.ts";
 import { me } from "../session.ts";
+import { useKeptText } from "./kept.ts";
 import { agentPrompt } from "./prompt.ts";
 
 /**
@@ -83,7 +84,7 @@ export function CommentSheet({
   onPosted(thread: Thread): void;
 }) {
   useKeyboardInset();
-  const body = useSignal("");
+  const body = useKeptText(`${artifact.id}.${draft.pageKey}`);
   useStillWriting(artifact, body.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);
@@ -92,6 +93,8 @@ export function CommentSheet({
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!needsName) field.current?.focus();
+    // After what was kept from last time.
+    field.current?.setSelectionRange(body.value.length, body.value.length);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
@@ -112,6 +115,7 @@ export function CommentSheet({
         guestName: needsName ? name.value : undefined,
       });
       if (needsName) namedGuests.add(artifact);
+      body.value = "";
       onPosted(thread);
       if (me.value && shouldAsk()) askInstall.value = true;
     } catch (failure) {
@@ -212,7 +216,7 @@ export function ThreadSheet({
   onClose(): void;
 }) {
   useKeyboardInset();
-  const reply = useSignal("");
+  const reply = useKeptText(`thread.${thread.id}`);
   useStillWriting(artifact, reply.value);
   const name = useSignal("");
   const needsName = artifact.permissions.guestNeedsName && !namedGuests.has(artifact);

@@ -269,3 +269,38 @@ test("request changes, and the artifact says so", async ({ page }, info) => {
   await expect(moreSurface(page).getByText(`Tighten it ${info.project.name}`)).toBeVisible();
   await expect(moreSurface(page).getByText(/^With .*Claude$/)).toBeVisible();
 });
+
+test("a half-written comment waits for the page it is on, until it is posted or cleared", async ({
+  page,
+}, info) => {
+  const slug = `kept-${info.project.name}`;
+  publishCopy(slug, token());
+  const sheet = page.getByRole("dialog", { name: "New comment" });
+  const box = sheet.getByLabel("Comment");
+  const start = async () => {
+    await chooseMore(page, "Comment");
+    await page.locator('[data-block="phase-1"]').click();
+    await expect(box).toBeFocused();
+  };
+  await page.goto(`/camerabuddy/${slug}/plan`);
+  await start();
+  await box.fill("Is pairing really");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await page.reload();
+  await start();
+  await expect(box).toHaveValue("Is pairing really");
+  // It carries on from the end of what was there.
+  await page.keyboard.type(" first?");
+  await sheet.getByRole("button", { name: "Post" }).click();
+  await expect(sheet).toHaveCount(0);
+  await start();
+  await expect(box).toHaveValue("");
+
+  await box.fill("Never mind");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await page.goto("/settings");
+  const kept = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("artifacts.comment.")));
+  expect(await kept()).toHaveLength(1);
+});
