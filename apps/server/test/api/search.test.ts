@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { parseSearchQuery, type SearchOptions, SearchResults, withoutSearchFilter } from "@artifacts/schema";
 import { eq } from "drizzle-orm";
+import type { Caller } from "../../src/auth/caller.ts";
+import { RateLimits } from "../../src/auth/rate-limit.ts";
+import { systemClock } from "../../src/clock.ts";
 import { artifacts, people } from "../../src/db/schema.ts";
+import type { Deps } from "../../src/deps.ts";
+import { beginSearch, OPEN_SEARCHES_MAX } from "../../src/library/search.ts";
 import { claim, json, startTestServer, type TestServer } from "../helpers.ts";
 import { makeAccount, makePerson, published, sessionFor } from "../publish-helper.ts";
 
@@ -34,10 +39,27 @@ describe("search tokens", () => {
   });
 });
 
+describe("open searches", () => {
+  test("one caller holds at most a few searches open; others and released slots are unaffected", () => {
+    const deps = { limits: new RateLimits(systemClock) } as unknown as Deps;
+    const guest = (guestId: string) => ({ kind: "guest", guestId }) as unknown as Caller;
+    const held = Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(deps, guest("a")));
+    expect(() => beginSearch(deps, guest("a"))).toThrow(expect.objectContaining({ code: "rate_limited" }));
+    beginSearch(deps, guest("b"))();
+    held[0]?.();
+    // Releasing twice frees one slot only.
+    held[0]?.();
+    const again = beginSearch(deps, guest("a"));
+    expect(() => beginSearch(deps, guest("a"))).toThrow(expect.objectContaining({ code: "rate_limited" }));
+    for (const release of [again, ...held.slice(1)]) release();
+  });
+});
+
 describe("viewer search filters", () => {
   let t: TestServer;
   let token: string;
   let member: Awaited<ReturnType<typeof makeAccount>>;
+  let ownerId: string;
 
   const search = async (params: Record<string, string>, bearer = token) => {
     const response = await t.api(`/api/search?${new URLSearchParams(params)}`, { bearer });
@@ -56,6 +78,7 @@ describe("viewer search filters", () => {
     t = await startTestServer();
     const owner = await claim(t);
     token = owner.token;
+    ownerId = owner.person.id;
     const ownerCookie = await sessionFor(t, owner.orgId, owner.person.id);
     member = await makeAccount(t, owner.orgId, "member");
     const hiddenOwner = await makePerson(t, owner.orgId, "member");
@@ -132,6 +155,18 @@ describe("viewer search filters", () => {
     );
   });
   afterAll(() => t.stop());
+
+  test("both search routes count against the caller's open searches", async () => {
+    const me = { kind: "person", person: { id: ownerId } } as unknown as Caller;
+    const held = Array.from({ length: OPEN_SEARCHES_MAX }, () => beginSearch(t.server.deps, me));
+    const routes = ["/api/search?q=brief", "/api/library/search?q=brief"];
+    try {
+      for (const route of routes) expect((await t.api(route, { bearer: token })).status).toBe(429);
+    } finally {
+      for (const release of held) release();
+    }
+    for (const route of routes) expect((await t.api(route, { bearer: token })).status).toBe(200);
+  });
 
   test("every kind of result names its space as people see it", async () => {
     const { artifacts: titles, content } = await search({ q: "winter release" });

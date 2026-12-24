@@ -34,7 +34,7 @@ import { artifactBySlug, artifactParam } from "../http/resources.ts";
 import type { RouteRequest, Routes } from "../http/routes.ts";
 import { buildCards, matchesType, openCounts, outlines } from "../library/cards.ts";
 import { spaceFolders } from "../library/folders.ts";
-import { rateLimitSearch, searchHits, snippet } from "../library/search.ts";
+import { beginSearch, searchHits, snippet } from "../library/search.ts";
 import { filteredSearchIds, searchIds, searchOptions } from "../library/search-filters.ts";
 import { ofType } from "../library/types.ts";
 import { visibleTo } from "../library/visible.ts";
@@ -95,86 +95,90 @@ export function listRoutes(routes: Routes, deps: Deps) {
     }
     const empty: SearchResults = { artifacts: [], pages: [], comments: [], content: [] };
     if (q.length < 2 && !Object.keys(filters).length) return c.json(empty);
-    rateLimitSearch(deps, c.var.caller);
-    const list = (await visible(deps, c)).filter(({ row }) => !row.archivedAt);
-    const known = new Map(list.map((entry) => [entry.row.id, entry]));
-    const ids = await filteredSearchIds(deps, c.var.caller, [...known.keys()], filters);
-    if (ids.length === 0) return c.json(empty);
-    const result = (id: string) => {
-      const { row, project } = known.get(id) as LoadedArtifact;
-      return { id, project: project.slug, projectName: project.name, slug: row.slug, title: row.title };
-    };
-    const idsSql = searchIds(ids);
-    const like = containing(q);
-    const titleRows = db
-      .select({ id: artifacts.id })
-      .from(artifacts)
-      .where(
-        and(
-          sql`${artifacts.id} = any(${idsSql})`,
-          q.length >= 2
-            ? sql`(${artifacts.title} ilike ${like} or ${artifacts.slug} ilike ${like})`
-            : undefined,
-        ),
-      )
-      .orderBy(desc(artifacts.updatedAt), artifacts.id)
-      .limit(RESULTS);
-    if (q.length < 2) {
-      return c.json({ ...empty, artifacts: (await titleRows).map(({ id }) => result(id)) });
-    }
-    const [titles, pageRows, commentRows, content] = await Promise.all([
-      titleRows,
-      db
-        .select({ artifactId: versions.artifactId, key: pages.pageKey, title: pages.title })
-        .from(pages)
-        .innerJoin(versions, eq(versions.id, pages.versionId))
-        .innerJoin(artifacts, eq(artifacts.id, versions.artifactId))
+    const release = beginSearch(deps, c.var.caller);
+    try {
+      const list = (await visible(deps, c)).filter(({ row }) => !row.archivedAt);
+      const known = new Map(list.map((entry) => [entry.row.id, entry]));
+      const ids = await filteredSearchIds(deps, c.var.caller, [...known.keys()], filters);
+      if (ids.length === 0) return c.json(empty);
+      const result = (id: string) => {
+        const { row, project } = known.get(id) as LoadedArtifact;
+        return { id, project: project.slug, projectName: project.name, slug: row.slug, title: row.title };
+      };
+      const idsSql = searchIds(ids);
+      const like = containing(q);
+      const titleRows = db
+        .select({ id: artifacts.id })
+        .from(artifacts)
         .where(
           and(
-            sql`${versions.artifactId} = any(${idsSql})`,
-            eq(versions.n, artifacts.latestVersion),
-            ilike(pages.title, like),
+            sql`${artifacts.id} = any(${idsSql})`,
+            q.length >= 2
+              ? sql`(${artifacts.title} ilike ${like} or ${artifacts.slug} ilike ${like})`
+              : undefined,
           ),
         )
-        .limit(RESULTS),
-      db
-        .select({
-          thread: threads.n,
-          pageKey: threads.pageKey,
-          artifactId: threads.artifactId,
-          body: comments.body,
-          author: comments.authorName,
-        })
-        .from(comments)
-        .innerJoin(threads, eq(threads.id, comments.threadId))
-        .where(and(sql`${threads.artifactId} = any(${idsSql})`, ilike(comments.body, like)))
-        .orderBy(desc(comments.createdAt))
-        .limit(RESULTS),
-      // Words in the work itself, which the title and comment searches above can't see.
-      searchHits(deps, { ids, q, limit: RESULTS, offset: 0, sources: CONTENT_SOURCES }),
-    ]);
-    return c.json({
-      artifacts: titles.map(({ id }) => result(id)),
-      pages: pageRows.map((row) => ({
-        ...result(row.artifactId),
-        pageKey: row.key,
-        pageTitle: row.title,
-      })),
-      comments: commentRows.map((row) => ({
-        ...result(row.artifactId),
-        thread: row.thread,
-        pageKey: row.pageKey,
-        body: row.body.slice(0, 200),
-        author: row.author,
-      })),
-      content: content.map((hit) => ({
-        ...result(hit.artifactId),
-        source: hit.source,
-        pageKey: hit.page,
-        ref: hit.ref,
-        snippet: snippet(hit.text, q),
-      })),
-    } satisfies SearchResults);
+        .orderBy(desc(artifacts.updatedAt), artifacts.id)
+        .limit(RESULTS);
+      if (q.length < 2) {
+        return c.json({ ...empty, artifacts: (await titleRows).map(({ id }) => result(id)) });
+      }
+      const [titles, pageRows, commentRows, content] = await Promise.all([
+        titleRows,
+        db
+          .select({ artifactId: versions.artifactId, key: pages.pageKey, title: pages.title })
+          .from(pages)
+          .innerJoin(versions, eq(versions.id, pages.versionId))
+          .innerJoin(artifacts, eq(artifacts.id, versions.artifactId))
+          .where(
+            and(
+              sql`${versions.artifactId} = any(${idsSql})`,
+              eq(versions.n, artifacts.latestVersion),
+              ilike(pages.title, like),
+            ),
+          )
+          .limit(RESULTS),
+        db
+          .select({
+            thread: threads.n,
+            pageKey: threads.pageKey,
+            artifactId: threads.artifactId,
+            body: comments.body,
+            author: comments.authorName,
+          })
+          .from(comments)
+          .innerJoin(threads, eq(threads.id, comments.threadId))
+          .where(and(sql`${threads.artifactId} = any(${idsSql})`, ilike(comments.body, like)))
+          .orderBy(desc(comments.createdAt))
+          .limit(RESULTS),
+        // Words in the work itself, which the title and comment searches above can't see.
+        searchHits(deps, { ids, q, limit: RESULTS, offset: 0, sources: CONTENT_SOURCES }),
+      ]);
+      return c.json({
+        artifacts: titles.map(({ id }) => result(id)),
+        pages: pageRows.map((row) => ({
+          ...result(row.artifactId),
+          pageKey: row.key,
+          pageTitle: row.title,
+        })),
+        comments: commentRows.map((row) => ({
+          ...result(row.artifactId),
+          thread: row.thread,
+          pageKey: row.pageKey,
+          body: row.body.slice(0, 200),
+          author: row.author,
+        })),
+        content: content.map((hit) => ({
+          ...result(hit.artifactId),
+          source: hit.source,
+          pageKey: hit.page,
+          ref: hit.ref,
+          snippet: snippet(hit.text, q),
+        })),
+      } satisfies SearchResults);
+    } finally {
+      release();
+    }
   });
 
   routes.get("/api/home", { action: "home.read", compress: true }, async (c) => {

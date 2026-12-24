@@ -16,7 +16,7 @@ import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { libraryCards } from "./cards.ts";
 import { liveVersion } from "./read.ts";
-import { rateLimitSearch, searchHits, snippet } from "./search.ts";
+import { beginSearch, searchHits, snippet } from "./search.ts";
 import { ofType } from "./types.ts";
 import { visibleTo } from "./visible.ts";
 
@@ -71,27 +71,31 @@ export async function librarySearch(deps: Deps, orgId: string, caller: Caller, i
   const q = input.q.trim().slice(0, 200);
   const { limit, offset } = paging(input.limit, input.cursor);
   if (q.length < 2) throw new ApiError("invalid", "Search for at least 2 characters.");
-  rateLimitSearch(deps, caller);
-  const projectIds = await scopedProjects(deps, orgId, input);
-  const list = ofType(await visibleTo(deps, orgId, caller, { projectIds }), input.type).filter(
-    (entry) => input.archived !== false || !entry.row.archivedAt,
-  );
-  const known = new Map(list.map((entry) => [entry.row.id, entry]));
-  const hits = await searchHits(deps, { ids: [...known.keys()], q, limit: limit + 1, offset });
-  const page = hits.slice(0, limit);
-  const matches = new Map(
-    page.map((hit) => [
-      hit.artifactId,
-      { source: hit.source, page: hit.page, ref: hit.ref, snippet: snippet(hit.text, q) },
-    ]),
-  );
-  const cards = await libraryCards(
-    deps,
-    caller,
-    page.map((hit) => known.get(hit.artifactId) as LoadedArtifact),
-    matches,
-  );
-  return { cards, nextCursor: nextCursor(offset, limit, hits.length > limit) } satisfies LibraryPage;
+  const release = beginSearch(deps, caller);
+  try {
+    const projectIds = await scopedProjects(deps, orgId, input);
+    const list = ofType(await visibleTo(deps, orgId, caller, { projectIds }), input.type).filter(
+      (entry) => input.archived !== false || !entry.row.archivedAt,
+    );
+    const known = new Map(list.map((entry) => [entry.row.id, entry]));
+    const hits = await searchHits(deps, { ids: [...known.keys()], q, limit: limit + 1, offset });
+    const page = hits.slice(0, limit);
+    const matches = new Map(
+      page.map((hit) => [
+        hit.artifactId,
+        { source: hit.source, page: hit.page, ref: hit.ref, snippet: snippet(hit.text, q) },
+      ]),
+    );
+    const cards = await libraryCards(
+      deps,
+      caller,
+      page.map((hit) => known.get(hit.artifactId) as LoadedArtifact),
+      matches,
+    );
+    return { cards, nextCursor: nextCursor(offset, limit, hits.length > limit) } satisfies LibraryPage;
+  } finally {
+    release();
+  }
 }
 
 export async function libraryProjects(
