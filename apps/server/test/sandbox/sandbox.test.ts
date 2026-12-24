@@ -391,7 +391,7 @@ describe("the backend sandbox", () => {
     });
   }, 30_000);
 
-  test("a backend stuck where the deadline can't reach fails alone, and the backend waiting behind it answers", async () => {
+  test("a backend stuck where the deadline can't reach fails alone, and backends waiting behind it answer", async () => {
     await withLimits({ backendTimeoutMs: 500 }, async () => {
       // A long built-in loop never checks the deadline, so only the child's backstop can stop it.
       const stuck = await deploy(
@@ -416,6 +416,51 @@ describe("the backend sandbox", () => {
       const waiting = others.map((other) => other.call("x"));
       for (const answer of await Promise.all(hung)) expect([502, 504]).toContain(answer.status);
       expect(await Promise.all(waiting.map(async (r) => (await r).status))).toEqual([200, 200]);
+    });
+  }, 30_000);
+
+  test("a backend that has to send its code again doesn't start the child's backstop while it waits", async () => {
+    await withLimits({ backendTimeoutMs: 1000 }, async () => {
+      // The first loop says when it's running, so what's sent next waits behind it on the child.
+      const first = await deploy(
+        onFirstChild(
+          (i) =>
+            `// first loop ${i}\nexport default { async fetch(r, env) { await env.DATA.put("running", 1); while (true) {} } };`,
+        ),
+      );
+      const loops = await Promise.all(
+        Array.from({ length: 4 }, (_, n) =>
+          deploy(
+            onFirstChild((i) => `// cold loop ${n}.${i}\nexport default { fetch() { while (true) {} } };`),
+          ),
+        ),
+      );
+      // A data call left out when it answers gets its instance dropped, so its next request needs its code.
+      const cold = await deploy(
+        onFirstChild(
+          (i) =>
+            `// c${i}\nexport default { fetch(r, env) { env.DATA.get("x"); return Response.json("again"); } };`,
+        ),
+      );
+      const later = await deploy(
+        onFirstChild((i) => `// l${i}\nexport default { fetch() { return Response.json("alive"); } };`),
+      );
+      expect((await cold.call("x")).status).toBe(200);
+      expect((await later.call("x")).status).toBe(200); // Warm.
+      const running = first.call("x");
+      for (let i = 0; i < 100 && !(await sharedKeys(first.id)).includes("running"); i++) await Bun.sleep(20);
+      const again = cold.call("x");
+      await Bun.sleep(20);
+      // Four loops of a second each: longer than the backstop, which is the limit and two seconds.
+      const rest = loops.map((loop) => loop.call("x"));
+      await Bun.sleep(20);
+      const last = later.call("x");
+      expect((await again).status).toBe(200);
+      // Every loop timing out on its own deadline shows the child was never killed.
+      expect(await Promise.all([running, ...rest].map(async (r) => (await r).status))).toEqual(
+        Array(5).fill(504),
+      );
+      expect((await last).status).toBe(200);
     });
   }, 30_000);
 
