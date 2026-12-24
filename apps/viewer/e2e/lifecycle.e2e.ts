@@ -15,6 +15,7 @@ test("archive shows the banner and stops comments; unarchive undoes it", async (
   await expect(page.getByText(/^Archived on .*Read-only\.$/)).toBeVisible();
   await shot(page, "07-5-archived");
   await page.goto(`/camerabuddy/${slug}/plan`);
+  await expect(page.locator(".viewer-note")).toHaveText(/^Archived on .*Comments are closed\.$/);
   const archived = await openMore(page);
   await expect(archived.getByText(/^Archived on .*Read-only\.$/)).toBeVisible();
   await expect(moreItem(archived, "Comment")).toHaveCount(0);

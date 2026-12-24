@@ -96,6 +96,12 @@ In setup mode, every route renders the "Almost ready" page (06·1).
    - **A prototype fills the page area.** A `prototype` page is a free-form web page: the live frame takes everything under the bar and beside the sidebar, at any width. The page owns its navigation: the viewer draws no page switcher over any page, and carries out the links a page has (08, "Links"). A page key the latest version no longer has opens the artifact's first page, so a page folded into another keeps its address.
    - **The bar and the sidebar** (`components/artifact-shell.tsx`) are around every page of an artifact, whatever its kind. Nothing in them is ever over the page.
      - **The bar:** 44 px plus the safe area, in normal flow above the page and stuck to the top while an article scrolls. Solid `--bg` with a hairline under it, in the viewer's theme even above a dark canvas. From the left: the sidebar button, then Home / the space / the title, and More at the right with the open comment count. When room runs out the title shortens and then goes; Home and the space stay whole. The page renders its own More button into the bar, because it owns what the menu holds.
+     - **The line under the bar** (`components/page-note.ts`, drawn by `routes/page.tsx`) says what a reader must know about this page, on every kind of page, and is part of the frame around it like the bar. One line at a time, by what matters most to what is being read:
+       1. "You're reading v1. The latest is v2." with Open v2: the address names an older version.
+       2. "Claude published v3." with Refresh: a version came out while someone was reading. The page stays on the one they opened, still open for comments, until they press Refresh. Their own changes, except a decision, and the first version of an artifact being made are followed straight away.
+       3. "You're offline. This is v3, as last loaded." After 2 seconds without a network, as the device says it: the service worker answers polls offline, so a failed poll can't tell. Lines 1 and 2 say it too, and offer nothing then.
+       4. "Archived on Dec 3. Comments are closed."
+     - **It takes its room once.** It is 44 px whatever it says (`--note-h`), so a free-form page is resized once when a line comes and never while it changes, and an article's words stay where they were on screen.
      - **The sidebar** is the rail the lists have (`components/rail.tsx`), with the same width and hidden state. From 900 px wide it sits left of the bar and the page and pushes them. Narrower, it is a drawer over a scrim, closed until asked for and never remembered.
      - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
      - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. The router's `lazy` has no failure path, so every use of it goes through `orFailed` (`components/or-failed.tsx`). Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
@@ -172,7 +178,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 2. The delete sheet: what will be erased (versions and pages, comments, saved data and backend, share links that stop now), then Delete and "Archive instead".
 3. Deleted items (`/settings/deleted`, admins and owner): rows with "N days left" and Restore; "Delete all now" (recent auth).
 4. A project's Archived filter.
-5. An archived artifact: the banner "Archived by you on Oct 3. Read-only." with Unarchive; commenting is off.
+5. An archived artifact: the line under the bar says so (01·5), and the artifact sheet has the banner "Archived on Oct 3. Read-only." with Unarchive; commenting is off.
 6. A deleted link: "This artifact was deleted" with the date only; no title, no names.
 7. The agent's side: terminal reference (07).
 

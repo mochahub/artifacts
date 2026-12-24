@@ -183,7 +183,7 @@
 .sheet.side-sheet {
   /* The comments panel's width (review.css), so a thread opened from it lands exactly over it. */
   --side-w: 330px;
-  top: calc(env(safe-area-inset-top, 0px) + 44px);
+  top: calc(env(safe-area-inset-top, 0px) + 44px + var(--note-h));
   right: 0;
   bottom: 0;
   left: auto;

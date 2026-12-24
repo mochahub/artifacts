@@ -1,15 +1,19 @@
 import type { Artifact, Thread, VersionDetail, VersionPage } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { createPortal } from "preact/compat";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation, useRoute } from "preact-iso";
 import { ArtifactSheet } from "../components/artifact-sheet.tsx";
 import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded, NotFound } from "../components/loaded.tsx";
 import type { PageMenu } from "../components/more-button.tsx";
+import { noteFor, noteSlot, type PageNote } from "../components/page-note.ts";
 import { LoadFailed, PlaceholderPage } from "../components/placeholder.tsx";
 import { VersionSheet } from "../components/version-sheet.tsx";
 import { useEvents } from "../events.ts";
-import { agentShort } from "../format.ts";
+import { agentShort, shortDate } from "../format.ts";
+import { offline } from "../online.ts";
 import { artifactHref } from "../paths.ts";
 import { type Remote, usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
@@ -83,43 +87,68 @@ export function PageRoute({ remote, artifact }: { remote: Remote<Artifact>; arti
     if (gone) route(gone, true);
   }, [gone]);
 
-  return (
-    <Gate from={[remote, detail]}>
-      <Loaded
-        from={[remote, detail]}
-        // Threads load beside the detail; the last artifact's pins must not land on this one's frames.
-        value={artifact && loaded && version && !threads.loading ? { artifact, loaded, version } : null}
-        placeholder={<PlaceholderPage />}
-        failed={(retry) => (
-          <main class="screen">
-            <LoadFailed retry={retry} />
-          </main>
-        )}
-      >
-        {({ artifact, loaded, version }) =>
-          page ? (
-            <PageView
-              artifact={artifact}
-              page={page}
-              pages={loaded.pages}
-              pinned={pinned}
-              version={version}
-              previous={loaded.previous}
-              threads={threads}
-              onChanged={changed}
-              onLatest={changed}
-            />
-          ) : (missing || newer) && !remote.error.value ? (
-            <PlaceholderPage />
-          ) : (
-            <NotFound />
-          )
+  const note = noteFor(
+    artifact && latest && version
+      ? {
+          version,
+          latest,
+          pinned: !!pinned,
+          // The artifact is read again on every event, so the newest publisher is already here.
+          publisher: agentShort(artifact.agent ?? artifact.publishedBy),
+          archivedOn: artifact.archivedAt && shortDate(artifact.archivedAt),
         }
-      </Loaded>
-      {artifact && latest && version && !pinned && latest > version && (
-        <NewVersion artifact={artifact} latest={latest} onRefresh={follow} />
-      )}
-    </Gate>
+      : null,
+    offline.value,
+  );
+
+  return (
+    <>
+      <Note note={note} page={artifact && page ? `${artifact.id}/${page.key}` : null}>
+        {note?.action === "refresh" && (
+          <button type="button" class="vchip" onClick={follow}>
+            Refresh
+          </button>
+        )}
+        {note?.action === "open" && artifact && (
+          <a class="vchip" href={artifactHref(artifact, params.page)} onClick={follow}>
+            Open v{latest}
+          </a>
+        )}
+      </Note>
+      <Gate from={[remote, detail]}>
+        <Loaded
+          from={[remote, detail]}
+          // Threads load beside the detail; the last artifact's pins must not land on this one's frames.
+          value={artifact && loaded && version && !threads.loading ? { artifact, loaded, version } : null}
+          placeholder={<PlaceholderPage />}
+          failed={(retry) => (
+            <main class="screen">
+              <LoadFailed retry={retry} />
+            </main>
+          )}
+        >
+          {({ artifact, loaded, version }) =>
+            page ? (
+              <PageView
+                artifact={artifact}
+                page={page}
+                pages={loaded.pages}
+                pinned={pinned}
+                version={version}
+                previous={loaded.previous}
+                threads={threads}
+                onChanged={changed}
+                onLatest={changed}
+              />
+            ) : (missing || newer) && !remote.error.value ? (
+              <PlaceholderPage />
+            ) : (
+              <NotFound />
+            )
+          }
+        </Loaded>
+      </Gate>
+    </>
   );
 }
 
@@ -236,26 +265,44 @@ function PageView({
   );
 }
 
-/** In the corner: a newer version is out, and the reader loads it when they're ready. */
-function NewVersion({
-  artifact,
-  latest,
-  onRefresh,
+/**
+ * The line under the bar, from what this page is. It takes its room once, and what is being read stays
+ * where it was on screen: at the top of an article that room comes out of the space above the words.
+ */
+function Note({
+  note,
+  page,
+  children,
 }: {
-  artifact: Artifact;
-  latest: number;
-  onRefresh(): void;
+  note: PageNote | null;
+  page: string | null;
+  children?: ComponentChildren;
 }) {
-  // The artifact is read again on every event, so the newest publisher is already here.
-  const who = agentShort(artifact.agent ?? artifact.publishedBy);
-  return (
-    <div class="new-version" role="status">
+  const was = useRef({ page, shown: !!note });
+  const shown = !!note;
+  useLayoutEffect(() => {
+    const { page: before, shown: did } = was.current;
+    was.current = { page, shown };
+    if (!page || before !== page || did === shown) return;
+    const root = document.documentElement;
+    const height = 44;
+    // Browsers that hold the reader's place by themselves would count it twice.
+    root.style.overflowAnchor = "none";
+    scrollBy(0, shown ? height : -height);
+    const timer = setTimeout(() => {
+      root.style.overflowAnchor = "";
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [page, shown]);
+  if (!note || !noteSlot.value) return null;
+  return createPortal(
+    <>
       <span>
-        {who} published v{latest}. Finish what you're writing, then refresh.
+        {note.text}
+        {note.aside && <span class="aside"> {note.aside}</span>}
       </span>
-      <button type="button" onClick={onRefresh}>
-        Refresh
-      </button>
-    </div>
+      {children}
+    </>,
+    noteSlot.value,
   );
 }

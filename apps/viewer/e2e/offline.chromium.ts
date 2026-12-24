@@ -23,6 +23,8 @@ test("a version you've opened works with no network", async ({ page, context }) 
       .first()
       .evaluate((image: HTMLImageElement) => image.complete),
   ).toBe(true);
+  // The worker answered as the server would have, so only the line says these are kept copies.
+  await expect(page.locator(".viewer-note")).toHaveText("You're offline. This is v1, as last loaded.");
 
   // Signing out must not leave that behind for the next person on this device.
   await context.setOffline(false);
