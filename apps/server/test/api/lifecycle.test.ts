@@ -302,6 +302,17 @@ describe("lifecycle", () => {
       { type: "text", blockKey: "intro/p1", quote: { exact: "Hello", prefix: "", suffix: "" } },
       "plan",
     );
+    // Selected text on a free-form page keeps its spot, but not the words.
+    const dom = await threadOn(
+      {
+        type: "dom",
+        path: "body>p",
+        x: 0.1,
+        y: 0.2,
+        quote: { exact: "Hello", prefix: "pre ", suffix: " post" },
+      },
+      "plan",
+    );
     expect(pin.crop).not.toBeNull();
     await post(`/api/artifacts/${row.id}/versions/2/delete`, { bearer: token });
     expect((await threadsOf(row.id)).find((entry) => entry.id === quote.id)).toMatchObject({
@@ -320,6 +331,12 @@ describe("lifecycle", () => {
     expect(after.find((entry) => entry.id === quote.id)?.anchor).toEqual({
       type: "block",
       blockKey: "intro/p1",
+    });
+    expect(after.find((entry) => entry.id === dom.id)?.anchor).toEqual({
+      type: "dom",
+      path: "body>p",
+      x: 0.1,
+      y: 0.2,
     });
   });
 

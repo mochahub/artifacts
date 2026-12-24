@@ -1,3 +1,4 @@
+import type { Anchor } from "@artifacts/schema";
 import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
@@ -63,6 +64,28 @@ async function deleteVersionRows(tx: Tx, ids: string[]) {
  */
 const notDue = (current: { purgeAfter: Date | null }, actorId: string | null, now: Date) =>
   actorId === null && (current.purgeAfter === null || current.purgeAfter > now);
+
+/** What a thread keeps once the version it quoted is purged: where it was, but no words from it. */
+function scrubAnchor(anchor: Anchor | null): Anchor | null {
+  if (!anchor) return anchor;
+  switch (anchor.type) {
+    case "text":
+      return { type: "block", blockKey: anchor.blockKey };
+    case "dom": {
+      const { quote: _quote, ...rest } = anchor;
+      return rest;
+    }
+    case "block":
+    case "frame":
+    case "object":
+      return anchor;
+    default: {
+      // A new kind of anchor must say here what it keeps.
+      const unknown: never = anchor;
+      return unknown;
+    }
+  }
+}
 
 /** SPEC §5.5: everything goes, except one line saying that it happened. */
 export async function purgeArtifact(deps: Deps, artifact: ArtifactRow, actorId: string | null) {
@@ -187,10 +210,7 @@ export async function purgeVersion(
     for (const { id, anchor } of moved) {
       await tx
         .update(threads)
-        .set({
-          cropKey: null,
-          anchor: anchor?.type === "text" ? { type: "block", blockKey: anchor.blockKey } : anchor,
-        })
+        .set({ cropKey: null, anchor: scrubAnchor(anchor) })
         .where(eq(threads.id, id));
     }
 
