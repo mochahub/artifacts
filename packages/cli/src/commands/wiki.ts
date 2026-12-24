@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import {
   Artifact,
   ArtifactLinks,
@@ -15,7 +15,7 @@ import type { Input } from "../command.ts";
 import { CliError, type Output, UsageError } from "../output.ts";
 import { signedIn } from "../session.ts";
 import { namedArtifact, resolveArtifact } from "../target.ts";
-import { isEmpty, writeFiles } from "./library.ts";
+import { isEmpty, slugPath, writeFiles } from "./library.ts";
 import { addSourceCommand, type SourceFlags } from "./wiki-source.ts";
 
 export function wikiSummary(space: WikiSpace): string[] {
@@ -140,6 +140,7 @@ async function exportWiki(client: Client, wiki: string, dir: string, out: Output
   let boards = 0;
   for (const entry of entries) {
     try {
+      const base = slugPath(root, entry.slug);
       const artifact = Artifact.parse(await client.get(`/api/artifacts/by-slug/${wiki}/${entry.slug}`));
       // Both read the version the first answer named, so a checkpoint in between can't mix two versions.
       const pin = `?version=${artifact.latestVersion}`;
@@ -153,7 +154,7 @@ async function exportWiki(client: Client, wiki: string, dir: string, out: Output
         const board = await exportBoard(
           client,
           artifact,
-          join(root, `${entry.slug}.board`),
+          `${base}.board`,
           String(artifact.latestVersion),
         ).catch((failure) => {
           if (failure instanceof ApiCallError) throw error;
@@ -174,14 +175,14 @@ async function exportWiki(client: Client, wiki: string, dir: string, out: Output
         new Set(bundle.files.map((file) => file.path)),
       );
       const done = await writeFiles(
-        join(root, entry.slug),
+        base,
         bundle.files.filter((file) => used.has(file.path)),
         () => true,
         cache,
       );
       files += done.written;
       left.push(...done.skipped.map((file) => file.path));
-      writeFileSync(join(root, `${entry.slug}.md`), page);
+      writeFileSync(`${base}.md`, page);
       written += 1;
     } catch (error) {
       if (!(error instanceof CliError)) throw error;
