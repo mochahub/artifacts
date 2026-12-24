@@ -71,7 +71,7 @@ export function OrgTokens() {
           name.value = e.currentTarget.value;
         }}
       />
-      <span class="gh">Projects</span>
+      <span class="gh">Spaces</span>
       <div class="group">
         <button
           type="button"
@@ -81,8 +81,8 @@ export function OrgTokens() {
           }}
         >
           <div class="grow">
-            <div class="tt">Every open project</div>
-            <div class="ss">And any it creates. A restricted project has to be chosen below.</div>
+            <div class="tt">Every open space</div>
+            <div class="ss">And any it creates. A restricted space has to be chosen below.</div>
           </div>
           {chosen.value.length === 0 && <Check />}
         </button>

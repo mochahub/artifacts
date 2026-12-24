@@ -53,7 +53,9 @@ export function ArtifactMenu({
           </div>
           <div class="li">
             <div class="grow">
-              <div class="tt">{plural(artifact.counts.open, "open comment")} and every other comment</div>
+              <div class="tt">
+                Every comment{artifact.counts.open > 0 && `, ${artifact.counts.open} still open`}
+              </div>
             </div>
           </div>
           <div class="li">

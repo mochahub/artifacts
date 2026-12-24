@@ -17,11 +17,25 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 **The look:**
 - The canvas is dark (`#1b1d22` with a faint dot grid); pages are light or dark following the system.
 - Titles use the system serif (New York on Apple, `ui-serif`); everything else uses the system UI font.
-- Sheets use translucent material, as in the mocks. The bar above an artifact's pages is solid.
+- Every surface is solid: sheets, the comment box, menus, the bar above an artifact's pages and the tab bar. The mocks' translucent material isn't used, because the page's words showed through it.
 
 **Colour has two jobs:**
 - **Yellow `#ffd84d`** is a person's mark: comment pins, highlighted commented text, open counts, the Resolve and Post buttons.
 - **Blue `#2b8cd6`** is an agent's change: version numbers, "Changed in v5", changed-frame outlines, changed-paragraph dots, agent replies.
+
+**Colours for words.** The two marks are too pale to read as text, so words have their own tokens (`styles/tokens.css`), each at least 4.5:1 on the page, a card and a sheet:
+
+| Token | Light | Dark, and on a canvas | For |
+|---|---|---|---|
+| `--tx2` | `#5e6470` | `#a0a6b1` | Everything secondary: notes, times, placeholders, headings of groups |
+| `--mark-word` | `#8a6a00` | `#ffd84d` | A person's word |
+| `--agent-word` | `#16689f` | `#7cc4ee` | An agent's word, and white numbers on blue |
+| `--ok-word` | `#187545` | `#2fb36b` | Approved, Resolved |
+| `--warn-word` | `#c0392b` | `#ff7a59` | Errors, Delete |
+
+- `--tx3` is for marks that say nothing: slashes, chevrons, a sheet's grabber. Never for words.
+- A canvas is dark and a whiteboard is light whatever the theme, so `.on-canvas` and `.on-board` set all of these.
+- A link with no style of its own takes the colour of the words around it, underlined.
 
 **Forbidden:** the user rejected these patterns, so they must not appear:
 - a coloured bar down the edge of a card, thread or quote
@@ -30,17 +44,20 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 - middle dots joining text ("A · B"; use commas or separate lines)
 - "›" or "→" appended to link text (a version range like "v4 → v5" is fine)
 - gradient washes as decoration
+- frosted glass, or any see-through surface with words on it
+- monospace on small labels (it is for code, commands, addresses and links to copy)
+- anything floating over a page: what a page offers goes in the bar or in More
 
 **Mock details not to copy:** the gradient fade under the guest landing photo (board 05, screen 2); the `.fadeb` gradient under the tab bar in `kit.css`; the middle dots in board captions ("1 · Review"), which are board labels, not product UI. Use a plain edge or a solid surface instead.
 
-**Copy:** sentence case; plain verbs. A button says what happens ("Request changes", "Copy invite link"), and the result uses the same verb.
+**Copy:** a project is called a space on screen; the API, the addresses and these documents say project. Sentence case; plain verbs. A button says what happens ("Request changes", "Copy invite link"), and the result uses the same verb.
 
 ## Routes
 
 | Path | Screen (board · screen) |
 |---|---|
 | `/` | Review home (01·1; desktop 04·3) |
-| `/projects` | Projects (01·2). `?team=<slug>` filters to a team's. |
+| `/projects` | Library: every space (01·2). `?team=<slug>` filters to a team's. |
 | `/activity` | Activity (05·5) |
 | `/search` | Search: artifacts, pages and comments (also ⌘K) |
 | `/:project` | A project: search, sort, filter tabs All / Your turn / Approved / Archived (01·3, 07·4), with its access as a label, and a Share sheet for those who manage it. It's a sheet and not `/:project/access`, which would collide with artifact slugs. |
@@ -65,7 +82,7 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 | `/settings/deleted` | Organization deleted items (07·3) |
 | `/settings/tokens` | Personal CLI tokens |
 | `/settings/org-tokens` | Organization tokens for CI and headless agents |
-| `/settings/org` | Organization name, default artifact visibility, default project access, and share links. Each choice opens a sheet. |
+| `/settings/org` | Organization name, default artifact visibility, who can open new spaces, and share links. Each choice opens a sheet. |
 
 Organization settings are visible to admins and the owner. A direct visit by another signed-in person shows “Only admins can change this.”
 
@@ -80,7 +97,7 @@ In setup mode, every route renders the "Almost ready" page (06·1).
    - **Data:** `GET /api/home`.
    - **Card:** a cover, title, "<agent> published vN, <time>", then coloured word counts, such as "3 frames changed", "4 replies to you" and "5 open". The review queue shows cards at phone and desktop widths.
    - **Below:** recently viewed.
-   - **Tab bar** (Review with a count badge, Projects, Activity, Search) floats above Safari's bar.
+   - **Tab bar** (Home with a count badge, Library, Inbox, Search): solid, with a hairline above it, and it ends at the screen's edge, so no row shows below it.
 2. **Projects.** Search field, then rows with an initials tile (neutral, not per-project colours), artifact count and time, and a yellow count badge for open comments.
 3. **A project.** Search, sort (Recent / Name), filter tabs, and a grid of artifact cards (cover, title, page count or kind, status word: Waiting on you, With Claude, Approved v2, Not reviewed yet). Status is computed (02 "Derived state").
    - **Covers:** a native board checkpoint thumbnail takes precedence. Otherwise the first page with an article image, prototype screenshot, frame thumbnail or gallery image supplies the picture. When a picture is unavailable, show the title and one line of summary in the launcher's colour family for that type.
@@ -90,12 +107,12 @@ In setup mode, every route renders the "Almost ready" page (06·1).
    - **"N pages"** list with blue dots for changed pages and yellow counts.
    - **Primary:** "Review changes" (opens the first changed page at its first change). Secondary: Approve.
 5. **Artifact sheet.** Opened by More in the bar, on any page. A bottom sheet on a phone; on a desktop a menu below the button, right-aligned to it.
-   - **What it holds:** the page's own tools, Comment, View comments, Share, Approve or request changes, Version history, Details, the space, and Archive or delete for managers.
+   - **What it holds:** the page's own tools, Comment, View comments, Share, Approve or request changes, Version history, Details, the space, and Archive or delete for managers. Details leaves out the status, owner and date an item doesn't have.
    - **Pages:** grouped as in the manifest, with changed dots and open counts, when there's more than one and at least one is an article, a canvas or a gallery (`components/page-list.ts`). An artifact made only of free-form pages gets no list: those pages link to each other.
    - **One page opens straight onto it.** An artifact with a single page skips this overview screen (`/:project/:artifact` redirects to the page), like any web page. The artifact sheet carries what the overview offered.
    - **A prototype fills the page area.** A `prototype` page is a free-form web page: the live frame takes everything under the bar and beside the sidebar, at any width. The page owns its navigation: the viewer draws no page switcher over any page, and carries out the links a page has (08, "Links"). A page key the latest version no longer has opens the artifact's first page, so a page folded into another keeps its address.
    - **The bar and the sidebar** (`components/artifact-shell.tsx`) are around every page of an artifact, whatever its kind. Nothing in them is ever over the page.
-     - **The bar:** 44 px plus the safe area, in normal flow above the page and stuck to the top while an article scrolls. Solid `--bg` with a hairline under it, in the viewer's theme even above a dark canvas. From the left: the sidebar button, then Home / the space / the title, and More at the right with the open comment count. When room runs out the title shortens and then goes; Home and the space stay whole. The page renders its own More button into the bar, because it owns what the menu holds.
+     - **The bar:** 44 px plus the safe area, in normal flow above the page and stuck to the top while an article scrolls. Solid `--bg` with a hairline under it, in the viewer's theme even above a dark canvas. From the left: the sidebar button, then Home / the space / the title, and More at the right with the open comment count. When room runs out the title shortens and then goes; Home and the space stay whole. The page renders its own More button into the bar, because it owns what the menu holds, and before it the one thing it asks of its reader, such as Edit. On a phone Ask to edit and Not editable here are icons there.
      - **The sidebar** is the rail the lists have (`components/rail.tsx`), with the same width and hidden state. From 900 px wide it sits left of the bar and the page and pushes them. Narrower, it is a drawer over a scrim, closed until asked for and never remembered.
      - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
      - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
@@ -142,7 +159,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 ### 05 · Share, decide, get notified
 1. **Share:** who has access: Org or Only people added (Project inside a restricted project, since names vary in length and the segment has to fit), then one field that finds people and teams, or takes an address for an outside invite. Each row says where its access came from: a team links to its page, and inherited rows can't be edited here. Levels are always the same words: Can view, Can comment, Can publish, Can manage. A team an agent added can be confirmed in place. The same sheet serves a whole project, and restricting one first says who loses access, how many links and invites stay live, with an option to revoke them, and which organization tokens stop reaching it. In a restricted project, links and outside invites show only for its managers. Below that: link permission (View / View and comment), expiry, "Copy link"; live links, each revoked by its own row (links are stored hashed, so one can't be shown again).
 2. **A guest arrives:** the cover; "Zahin shared this with you"; title, description, a "Your name" field, then "Start reviewing".
-3. **Decide:** Approve or Request changes, a note field, the open comments that will go with it, and "Request changes". Fine print: "Claude sees this the next time it runs `artifacts status`". After Request changes, the sheet stays open with "Copy prompt for your agent".
+3. **Decide:** Approve or Request changes, a note field, how many comments are still open, and "Request changes". Fine print: "Claude sees this the next time it runs `artifacts status`". After Request changes, the sheet stays open with "Copy prompt for your agent".
 4. **Notifications** (Phase 2): an iOS lock-screen example.
 5. **Activity:** All / Agents / People; grouped by day.
 6. **Install** (Phase 2): asked once after the first comment: "Tap ⋯ then Share, then Add to Home Screen". Verify the Safari menu path on a real iPhone; it's an open item.
@@ -214,7 +231,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 Editing wiki pages in the browser (Phase 2 Part B). The contract is [13-editing.md](13-editing.md#viewer), and the design is the hosted canvas `artifacts/phase-2b-editing-design`.
 
 - **Two chunks:**
-  - `entry.tsx` sits in the article chunk. It fetches `DocState`, draws the yellow Edit key at the end of the reader's bar, Ask to edit for people who can only comment, and the draft line for editors. It also draws the blue pencil in the reader.
+  - `entry.tsx` sits in the article chunk. It fetches `DocState`, draws the yellow Edit key at the end of the reader's bar, before More, Ask to edit for people who can only comment, and the draft line for editors. It also draws the blue pencil in the reader.
   - `editor.tsx` is the lazy `editor` chunk, fetched on the first tap on Edit or with `?edit=1`. It holds ProseMirror, y-prosemirror, Yjs, `@artifacts/doc` (the schema and the id plugin, by subpath, never the Markdown converters) and the provider. `bun run size` checks it against its own 120 KB budget, beside the reader's 80 KB.
 - **Sync:** `sync.ts` is the one door to `provider.ts` (`connect(artifactId, epoch, ydoc, awareness)`). Without a connection the editor still edits locally and says "Offline. Your changes will sync."
 - **Plugins** (`plugins.ts`):
@@ -248,10 +265,10 @@ See [08-micro-apps.md](08-micro-apps.md#try-it). Phase 2.
 
 ## Accessibility and Safari specifics
 
-- **Touch and layout:** touch targets of at least 44 pt; safe-area insets; nothing hover-only; inputs at least 16 px so Safari doesn't zoom on focus.
-- **Accessible names:** pins and frames have them ("Comment 3 on Live view"); sheets trap focus and close with Escape; the canvas has a "Frames" list as its keyboard and screen-reader route.
+- **Touch and layout:** touch targets of at least 44 pt, counting the clear space a control owns around what it draws; safe-area insets; nothing hover-only; inputs at least 16 px so Safari doesn't zoom on focus.
+- **Accessible names:** pins and frames have them ("Comment 3 on Live view"); sheets trap focus and close with Escape; the comment box and a gallery's picture give focus back too; the canvas has a "Frames" list as its keyboard and screen-reader route.
 - **Safari's bar:** pages can sit under Safari's bottom bar, so fixed bottom UI uses `env(safe-area-inset-bottom)` and is checked on a real iPhone (user-only acceptance, see 10).
-- **Contrast:** WCAG AA for text in both themes. Yellow text on white isn't used; light theme uses `#8a6a00` for yellow words.
+- **Contrast:** WCAG AA for text in both themes, with the word colours above. Yellow text on white isn't used.
 
 ## Native board integration
 
@@ -283,7 +300,7 @@ its legacy fixture setup.
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
 sync provider included in each cold load. Their limits remain 120 KB and 160 KB. The final November
-2026 build measures 59.81 KB for the entry, 118.42 KB for article Edit and 53.08 KB for board Edit.
+2026 build measures 53.90 KB for the entry, 119.48 KB for article Edit and 53.06 KB for board Edit.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished
 review data after returning to the board; it passes in native Linux acceptance.

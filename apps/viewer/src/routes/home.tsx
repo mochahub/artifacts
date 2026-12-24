@@ -1,7 +1,7 @@
 import type { ActivityPage, ArtifactCard, Home as HomeData, ProjectRow } from "@artifacts/schema";
 import { DAY_MS } from "@artifacts/schema/constants";
 import { useSignal } from "@preact/signals";
-import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-preact";
+import { ArrowLeft, Plus, Search } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { lazy, useLocation } from "preact-iso";
@@ -122,7 +122,7 @@ function MorningNote({
 function MoreLink({ href, children }: { href: string; children: ComponentChildren }) {
   return (
     <a class="home-more" href={href}>
-      {children} <ArrowRight aria-hidden="true" />
+      {children}
     </a>
   );
 }
@@ -496,7 +496,7 @@ function HomeScreen({ remote, spaces }: { remote: Remote<HomeData>; spaces: Proj
       </header>
       {!view && (
         <>
-          <h1 class="home-page-title">Home</h1>
+          <h1 class="sr">Home</h1>
           <MorningNote
             now={now}
             seenAt={seenAt}

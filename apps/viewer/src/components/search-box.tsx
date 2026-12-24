@@ -126,7 +126,7 @@ export function SearchBox({
         <SearchIcon />
         <input
           ref={field}
-          placeholder="Search artifacts, their text and comments"
+          placeholder="Search titles, text and comments"
           aria-label="Search"
           value={q.value}
           onInput={(event) => {

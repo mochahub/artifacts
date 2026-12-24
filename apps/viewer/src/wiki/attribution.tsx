@@ -140,7 +140,7 @@ function Body({
               version ? `v${version}` : "Draft",
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           </div>
         </div>
       </div>
