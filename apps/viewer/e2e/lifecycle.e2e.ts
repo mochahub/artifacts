@@ -80,7 +80,7 @@ test("version history: preview, name, restore and compare", async ({ page }, inf
   await expect(sheet.getByText("First draft")).toBeVisible();
   await sheet.getByRole("link", { name: "Compare" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("v1 and v2");
-  await expect(page.locator(".tt", { hasText: "mocks/live-view" })).toBeVisible();
+  await expect(page.locator(".tt", { hasText: /^Live view$/ })).toBeVisible();
 
   await page.goto(`/camerabuddy/${slug}`);
   await chooseMore(page, "Version history");

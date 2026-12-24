@@ -2,7 +2,8 @@ import type { Artifact, ContentToken, DataScope, VersionPage } from "@artifacts/
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
-import { message, post } from "../api.ts";
+import { ApiFailure, isMissing, post } from "../api.ts";
+import { LoadFailed } from "../components/placeholder.tsx";
 import { ownPress } from "../own-press.ts";
 import { pageHref } from "../paths.ts";
 import { type AnchorMessage, startBridge } from "./bridge.ts";
@@ -37,7 +38,9 @@ type Props = {
 export function LiveFrame({ artifact, version, path, page, pages, pinned, width, height, ...events }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const src = useSignal<string | null>(null);
+  /** Words from the server when asking again can't help, or "" when it can. */
   const error = useSignal<string | null>(null);
+  const attempt = useSignal(0);
   const offer = useSignal<Press | null>(null);
   const { route } = useLocation();
   // Keep the bridge attached while its handlers change.
@@ -125,13 +128,17 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
         (failure) => {
           if (!current) return;
           src.value = null;
-          error.value = message(failure, "Live previews aren't available.");
+          // 409: this server has no address to show pages from.
+          error.value =
+            isMissing(failure) || (failure instanceof ApiFailure && failure.status === 409)
+              ? (failure as ApiFailure).message
+              : "";
         },
       );
     return () => {
       current = false;
     };
-  }, [artifact.id, version, path, src, error, offer, page]);
+  }, [artifact.id, version, path, src, error, offer, page, attempt.value]);
 
   // Before paint: a cached page can run and post while a plain effect is still waiting, and a request
   // nobody heard is never answered.
@@ -147,7 +154,20 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
     });
   }, [src.value, artifact.id, artifact.permissions.comment]);
 
-  if (error.value) return <p class="err">{error.value}</p>;
+  if (error.value !== null)
+    return (
+      <div class="live-failed">
+        {error.value ? (
+          <p class="empty">{error.value}</p>
+        ) : (
+          <LoadFailed
+            retry={() => {
+              attempt.value += 1;
+            }}
+          />
+        )}
+      </div>
+    );
   if (!src.value) return null;
   return (
     <>

@@ -1,13 +1,26 @@
 import type { ComponentType } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
-import { LoadFailed, PlaceholderPage } from "./placeholder.tsx";
+import { CodeFailed } from "./or-failed.tsx";
+import { PlaceholderPage } from "./placeholder.tsx";
+
+const PageFailed = () => (
+  <main class="screen">
+    <CodeFailed />
+  </main>
+);
 
 /**
  * A view in a chunk of its own, with the page's placeholder in its place until that arrives. The router's
  * `lazy` would hold back everything around the view too, the bar with it. And it can't be paired with
  * `Suspense`: a chunk that never comes is thrown again the moment it fails, for ever, and the tab freezes.
  */
-export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>) {
+export function lazyView<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  {
+    Waiting = PlaceholderPage,
+    Failed = PageFailed,
+  }: { Waiting?: ComponentType<P>; Failed?: ComponentType<P> } = {},
+) {
   let View: ComponentType<P> | null = null;
   return function LazyView(props: P) {
     const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -28,12 +41,6 @@ export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>
       };
     }, []);
     if (View) return <View {...props} />;
-    if (state !== "failed") return <PlaceholderPage />;
-    return (
-      <main class="screen">
-        {/* A new version of the viewer names its chunks anew, so only the whole page can ask again. */}
-        <LoadFailed retry={() => location.reload()} />
-      </main>
-    );
+    return state === "failed" ? <Failed {...props} /> : <Waiting {...props} />;
   };
 }

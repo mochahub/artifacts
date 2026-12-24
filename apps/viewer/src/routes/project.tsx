@@ -5,6 +5,7 @@ import { ArtifactTile } from "../components/cards.tsx";
 import { SignedIn } from "../components/guard.tsx";
 import { type Folder, FolderSheet, type SpaceContents, spaceApi } from "../components/library-folders.tsx";
 import { Loaded, NotFound } from "../components/loaded.tsx";
+import { orFailed, RouteFailed } from "../components/or-failed.tsx";
 import { PlaceholderTiles } from "../components/placeholder.tsx";
 import { ProjectShareSheet } from "../components/share.tsx";
 import { Shell } from "../components/shell.tsx";
@@ -13,7 +14,7 @@ import { usePoll } from "../poll.ts";
 import { meta } from "../session.ts";
 import { useTitle } from "../title.ts";
 
-const WikiHome = lazy(() => import("../wiki/home.tsx").then((m) => m.WikiHome));
+const WikiHome = lazy(orFailed(() => import("../wiki/home.tsx").then((m) => m.WikiHome), RouteFailed));
 
 const FILTERS = [
   ["all", "All"],

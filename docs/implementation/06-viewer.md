@@ -98,7 +98,7 @@ In setup mode, every route renders the "Almost ready" page (06·1).
      - **The bar:** 44 px plus the safe area, in normal flow above the page and stuck to the top while an article scrolls. Solid `--bg` with a hairline under it, in the viewer's theme even above a dark canvas. From the left: the sidebar button, then Home / the space / the title, and More at the right with the open comment count. When room runs out the title shortens and then goes; Home and the space stay whole. The page renders its own More button into the bar, because it owns what the menu holds.
      - **The sidebar** is the rail the lists have (`components/rail.tsx`), with the same width and hidden state. From 900 px wide it sits left of the bar and the page and pushes them. Narrower, it is a drawer over a scrim, closed until asked for and never remembered.
      - **Who sees what:** someone not signed in as a person, such as a guest of one artifact, gets the title and More, with no sidebar or links, and the viewer doesn't ask the API for Home or the spaces.
-     - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
+     - **They stay mounted** from page to page and from artifact to artifact: one component serves every artifact address (`routes/artifact.tsx`), and only the page area shows the placeholder. A view in its own chunk loads with `components/lazy-view.tsx`. The router's `lazy` has no failure path, so every use of it goes through `orFailed` (`components/or-failed.tsx`). Don't use `Suspense` with the router's `lazy`: when a chunk fails, or a reload cancels it, the pair retries without a pause and freezes the tab.
      - **Coordinates:** the frame doesn't start at the window's corner. What is placed over a frame sits in a box that covers it exactly and uses the frame's coordinates; what is placed in the window adds the frame's offset and keeps under the bar.
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
@@ -121,7 +121,7 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
    - **Panning:** the canvas pans so the pin stays visible above the sheet.
 4. **Agent reply.** The thread sheet: the pin number, the frame name, "Fixed in v5" in blue; the comments; the crop of the changed area with "Compare v4 and v5"; then Reply and Resolve.
 5. **Frames.** A sheet with All / Open / Changed tabs; rows with a thumbnail, name, blue dot and yellow count.
-6. **Compare** (Phase 2). Side by side / Swipe / Changes. Changes outlines each changed region in blue with a numbered marker, plus the agent's `--note` text.
+6. **Compare** (Phase 2). Side by side / Swipe / Changes, under the same bar as the artifact's pages. Each picture has its version over it, and its frame's size before it arrives. Changes outlines each changed region in blue with a numbered marker, plus the agent's `--note` text. Below, the changed frames by their titles and the changed article text by section (`routes/compare-names.ts`).
 
 ### 03 · Read and annotate
 1. **Reading.** Serif column (about 68 characters); a banner offering "N sections changed since you read vK" with Show; title, meta; content.
@@ -184,7 +184,8 @@ A wiki artifact with one page replaces its overview route with that page. Wiki a
 - **Level of detail, picked per frame from its on-screen size:**
   - under 120 CSS px wide: `thumb`
   - otherwise `1x` × device pixel ratio, rounded up to `1x`, `2x` or `3x`
-  - the new image swaps in only after `decode()`, so frames never flash blank and look the same mid-pan (SPEC §1)
+  - the new image swaps in only after `decode()`, so frames never flash blank and look the same mid-pan (SPEC §1). One that fails is asked for again on the next pan or zoom
+  - a frame with no picture at all says "Couldn't load this. Try again" in its place, at a size that reads at any zoom. One press asks for every missing picture
 - **Virtualization:** frames more than one screen outside the viewport keep only their thumb in DOM; at most 40 full-resolution images are decoded at once. That bounds memory for 26-frame boards on an iPhone.
 - **Gestures:**
   - **Pointer Events,** with `touch-action: none` on the canvas.
@@ -235,6 +236,11 @@ Editing wiki pages in the browser (Phase 2 Part B). The contract is [13-editing.
 
 See [08-micro-apps.md](08-micro-apps.md#try-it). Phase 2.
 
+## When something doesn't load
+
+- **Every failure says so and offers Try again** (`LoadFailed`), with the bar or the tabs still there: a page's data, its text, a free-form page's address, a canvas's pictures, a comparison, and the code of a route, a view or a sheet. A chunk can only be asked for again by reloading, because a deploy renames them all.
+- **"Nothing here" and "no longer works" are only for an answer that says so:** 400, 403, 404 or 410 (`isMissing` in `api.ts`). No signal, a 429 or a 5xx is a bad moment, also for a share link, an invite and a reset link.
+
 ## Polling, realtime and the service worker
 
 - **MVP polling:** poll with ETags: the open artifact's threads and versions every 10 seconds while the tab is visible; home and lists every 60 seconds.
@@ -283,7 +289,7 @@ its legacy fixture setup.
 `bun run size` (also `bun apps/viewer/scripts/board-size.ts`) checks the reader entry's complete static
 import closure plus CSS against 80 KB gzip. Article Edit and board Edit are measured separately,
 including every additional static JS/CSS dependency beyond their respective readers, with the shared
-sync provider included in each cold load. Their limits remain 120 KB and 160 KB. The final November
+sync provider included in each cold load. Their limits remain 120 KB and 160 KB. It also fails when Search or a canvas would fetch the schema library, which only checks what is sent: import a value they need from its own path, such as `@artifacts/schema/search`, and keep Try it in its own chunk. The final November
 2026 build measures 59.81 KB for the entry, 118.42 KB for article Edit and 53.08 KB for board Edit.
 
 The real Delegate regression requires a finished run in board state, including the permitted finished

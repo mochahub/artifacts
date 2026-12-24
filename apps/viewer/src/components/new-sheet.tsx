@@ -3,10 +3,13 @@ import { useSignal } from "@preact/signals";
 import { lazy } from "preact-iso";
 import { message, post } from "../api.ts";
 import { usePoll } from "../poll.ts";
+import { CodeFailed, orFailed } from "./or-failed.tsx";
 import { Sheet } from "./sheet.tsx";
 import { TYPES, TypeIcon, TypeTiles } from "./type-icon.tsx";
 
-const InstallGuide = lazy(() => import("./install-guide.tsx").then((module) => module.InstallGuide));
+const InstallGuide = lazy(
+  orFailed(() => import("./install-guide.tsx").then((module) => module.InstallGuide), CodeFailed),
+);
 
 export function NewSheet({
   initial,

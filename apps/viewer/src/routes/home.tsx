@@ -10,7 +10,9 @@ import { AgentMark, ArtifactRow, Avatar, Byline, Cover } from "../components/car
 import { SignedIn } from "../components/guard.tsx";
 import { OrgLogo } from "../components/identity-image.tsx";
 import { Loaded } from "../components/loaded.tsx";
+import { CodeFailed, orFailed } from "../components/or-failed.tsx";
 import { PlaceholderRows } from "../components/placeholder.tsx";
+import { Sheet } from "../components/sheet.tsx";
 import { Shell } from "../components/shell.tsx";
 import { TYPES } from "../components/type-icon.tsx";
 import { ago, plural } from "../format.ts";
@@ -21,7 +23,16 @@ import { readStored, writeStored } from "../storage.ts";
 import { useTitle } from "../title.ts";
 import "./home.css";
 
-const NewSheet = lazy(() => import("../components/new-sheet.tsx").then((m) => m.NewSheet));
+const NewSheet = lazy(
+  orFailed(
+    () => import("../components/new-sheet.tsx").then((m) => m.NewSheet),
+    ({ onClose }) => (
+      <Sheet title="New item" onClose={onClose}>
+        <CodeFailed />
+      </Sheet>
+    ),
+  ),
+);
 const WAITING = 3;
 const BRIEFS = 4;
 const LOG = 6;

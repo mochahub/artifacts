@@ -16,8 +16,21 @@
   width: 100%;
   border-radius: 8px;
 }
+/* Which version is which, over its own side. */
+.diff .sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--tx);
+  font: 600 14px / 1.35 var(--ui);
+}
+.diff .sides.one {
+  grid-template-columns: 1fr;
+}
 .diff .pair {
   display: grid;
+  align-items: start;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
