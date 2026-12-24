@@ -98,7 +98,7 @@ For an article, the server reads the first bundled image reference from its sani
 
 ## Building articles (CLI)
 
-The pipeline is in `packages/schema/src/article.ts`, which the CLI uses and the server uses for `artifacts_publish_article` (03). Pipeline: unified, then `remark-parse`, `remark-gfm` and `remark-directive`. Custom plugins handle:
+The pipeline is in `packages/schema/src/article.ts`, which the CLI uses and the server uses for `artifacts_publish_article` (03). Pipeline: unified, then `remark-parse`, `remark-gfm` and `remark-directive`. Markdown whose quotes, lists or `:::` directives nest more than 32 deep is refused before it is parsed, so parse time stays about linear in size; editing ops are refused the same way. Custom plugins handle:
 - **callouts:** `> [!NOTE]`
 - **figures:** an image followed by an italic paragraph becomes `figure` with `figcaption`
 - **verdict badges:** `{Verified}`, `{Unverified}`

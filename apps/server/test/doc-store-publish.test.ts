@@ -238,6 +238,21 @@ describe("doc-store publishing", () => {
     expect(version?.origin).toEqual(origin);
   });
 
+  test("an article nested too deeply is refused quickly and stores nothing", async () => {
+    const start = performance.now();
+    const result = await call("artifacts_publish_article", {
+      project: "store",
+      slug: "nested",
+      title: "Nested",
+      summary: "Nested",
+      markdown: `${">".repeat(16_384)} a`,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("nests");
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect((await api("/api/artifacts/by-slug/store/nested")).status).toBe(404);
+  });
+
   test("supports structured origin on articles and packed MCP publishes", async () => {
     await data("artifacts_publish_article", {
       project: "store",
