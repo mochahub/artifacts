@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { once } from "node:events";
+import { connect } from "node:net";
 import { ContentToken } from "@artifacts/schema";
 import { anchorTag } from "../../src/content/anchor-html.ts";
 import { RECHECK_MS } from "../../src/content/app.ts";
+import { PIECE_BYTES } from "../../src/s3.ts";
 import { claim, contentFor, OWNER, signIn, startTestServer, type TestServer } from "../helpers.ts";
 import { file, hash, makeAccount, published } from "../publish-helper.ts";
 
@@ -112,6 +115,60 @@ describe("the content host", () => {
     expect(await tail.text()).toBe(body.slice(-5));
     expect((await range(`${body.length}-`)).status).toBe(416);
   });
+
+  test("a big file is sent as fast as it's read, not loaded whole", async () => {
+    const pieces = 6;
+    const line = "0123456789abcdef";
+    const body = line.repeat((PIECE_BYTES / line.length) * (pieces - 1) + 10);
+    const movie = file("long.bin", body, "application/octet-stream");
+    const big = await published(t, ownerToken, { slug: "long", extra: [movie] });
+    const content = await contentFor(t, big.id, { cookie });
+    const { bucket } = t.server;
+    const open = bucket.open.bind(bucket);
+    const seen = { read: 0, stopped: false };
+    Object.assign(bucket, {
+      get: () => Promise.reject(new Error("read whole")),
+      open: async (key: string) => {
+        const object = await open(key);
+        if (!object) return null;
+        const counted = async function* () {
+          try {
+            for await (const piece of object.pieces) {
+              seen.read += 1;
+              yield piece;
+            }
+          } finally {
+            seen.stopped = true;
+          }
+        };
+        return { ...object, pieces: counted() };
+      },
+    });
+    try {
+      const whole = await content.fetch("long.bin");
+      expect(whole.status).toBe(200);
+      expect(whole.headers.get("content-type")).toBe("application/octet-stream");
+      expect(hash(await whole.text())).toBe(movie.sha256);
+      expect(seen).toEqual({ read: pieces, stopped: true });
+
+      // Someone who stops reading: the server stops too, and gives up when they leave.
+      Object.assign(seen, { read: 0, stopped: false });
+      // A bare socket, because fetch reads ahead of whoever uses it.
+      const socket = connect(t.server.ports.content, "127.0.0.1");
+      const path = `${new URL(content.base).pathname}long.bin`;
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: content.test\r\nSec-Fetch-Dest: empty\r\n\r\n`);
+      await once(socket, "data");
+      socket.pause();
+      await Bun.sleep(1000);
+      expect(seen.read).toBeLessThanOrEqual(2);
+      expect(seen.stopped).toBe(false);
+      socket.destroy();
+      for (let i = 0; i < 100 && !seen.stopped; i++) await Bun.sleep(50);
+      expect(seen.stopped).toBe(true);
+    } finally {
+      for (const method of ["get", "open"]) Reflect.deleteProperty(bucket, method);
+    }
+  }, 60_000);
 
   test("refuses a top-level page, and a request with no Sec-Fetch-Dest", async () => {
     const base = await mint();

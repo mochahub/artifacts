@@ -14,6 +14,8 @@ import type { Env } from "./env.ts";
 
 const GET_EXPIRY_SECONDS = 26 * 3600; // 24 hours plus a margin (05)
 const PUT_EXPIRY_SECONDS = 15 * 60;
+/** How much of a big object is in memory at a time. */
+export const PIECE_BYTES = 8 * 1024 * 1024;
 
 export class PreconditionFailed extends Error {
   override name = "PreconditionFailed";
@@ -120,6 +122,54 @@ export class Bucket {
       if (statusOf(error) === 404) return null;
       throw error;
     }
+  }
+
+  /**
+   * An object of any size, a piece at a time, so a few big ones can't fill the server's memory. The next
+   * piece is read when it's asked for. All are of one upload: it throws if the object changes on the way.
+   */
+  async open(key: string): Promise<{ etag: string; pieces: AsyncGenerator<Uint8Array> } | null> {
+    const read = async (start: number) => {
+      const result = await this.s3.send(
+        new GetObjectCommand({
+          Bucket: this.name,
+          Key: key,
+          Range: `bytes=${start}-${start + PIECE_BYTES - 1}`,
+        }),
+      );
+      return {
+        body: (await result.Body?.transformToByteArray()) ?? new Uint8Array(),
+        etag: cleanEtag(result.ETag),
+        range: result.ContentRange,
+      };
+    };
+    let piece: Awaited<ReturnType<typeof read>>;
+    try {
+      piece = await read(0);
+    } catch (error) {
+      if (statusOf(error) === 404) return null;
+      if (statusOf(error) !== 416) throw error;
+      // An empty object has no first byte to ask for.
+      const empty = await this.head(key);
+      if (!empty) return null;
+      if (empty.size > 0) throw new PreconditionFailed("The object changed.");
+      piece = { body: new Uint8Array(), etag: empty.etag, range: undefined };
+    }
+    const { etag, range } = piece;
+    // A server may answer a small object whole, with no range.
+    const size = range ? Number(range.split("/")[1]) : piece.body.length;
+    async function* pieces() {
+      let at = 0;
+      for (;;) {
+        at += piece.body.length;
+        yield piece.body;
+        if (at >= size) return;
+        piece = await read(at);
+        if (piece.etag !== etag || piece.body.length === 0)
+          throw new PreconditionFailed("The object changed.");
+      }
+    }
+    return { etag, pieces: pieces() };
   }
 
   async head(key: string): Promise<ObjectHead | null> {

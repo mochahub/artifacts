@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { CLI_SCOPES } from "@artifacts/schema";
 import { and, eq } from "drizzle-orm";
 import { artifacts, blobs, editDocs, tokens, versions } from "../src/db/schema.ts";
 import { collectGarbage } from "../src/jobs/index.ts";
 import { blobKey } from "../src/layout.ts";
 import { knownBlobs, putBlob, verifyBlobs } from "../src/publish/blobs.ts";
+import { PIECE_BYTES } from "../src/s3.ts";
 import { claim, json, mcp, OWNER, signIn, startTestServer, type TestServer } from "./helpers.ts";
 import { file, hash, publish } from "./publish-helper.ts";
 
@@ -26,7 +28,7 @@ describe("stored files", () => {
   const recorded = async (name: string) => (await knownBlobs(t.server.deps, orgId, [name])).has(name);
 
   /** The server's own bucket, with something done after one of its calls, once. */
-  const after = (method: "get" | "head" | "delete", when: (key: string) => boolean, then: () => unknown) => {
+  const after = (method: "get" | "open" | "delete", when: (key: string) => boolean, then: () => unknown) => {
     const { bucket } = t.server;
     // As another request would: not inside the transaction that made the call.
     const outside = AsyncLocalStorage.snapshot();
@@ -55,7 +57,7 @@ describe("stored files", () => {
   });
   afterAll(() => t.stop());
   beforeEach(() => {
-    for (const method of ["get", "head", "delete"]) Reflect.deleteProperty(t.server.bucket, method);
+    for (const method of ["get", "open", "delete"]) Reflect.deleteProperty(t.server.bucket, method);
   });
 
   test("the right bytes stay when a commit gives the wrong size", async () => {
@@ -81,7 +83,7 @@ describe("stored files", () => {
 
     await upload(name, "something else");
     after(
-      "get",
+      "open",
       (key) => key === blobKey(name),
       () => upload(name, body),
     );
@@ -97,7 +99,7 @@ describe("stored files", () => {
       const name = hash(body);
       await upload(name, body);
       after(
-        "get",
+        "open",
         (key) => key === blobKey(name),
         () => (next ? upload(name, next) : t.server.bucket.delete(blobKey(name))),
       );
@@ -127,6 +129,32 @@ describe("stored files", () => {
     }
     expect(await stored(hash(body))).toBe(body);
     expect(await recorded(hash(body))).toBe(true);
+  });
+
+  test("a big file is hashed in pieces, never held whole", async () => {
+    const { bucket } = t.server;
+    const body = new Uint8Array(2 * PIECE_BYTES + 5).fill(7);
+    const name = createHash("sha256").update(body).digest("hex");
+    await bucket.put(blobKey(name), body);
+    const open = bucket.open.bind(bucket);
+    const sizes: number[] = [];
+    Object.assign(bucket, {
+      get: () => Promise.reject(new Error("read whole")),
+      open: async (key: string) => {
+        const object = await open(key);
+        if (!object) return null;
+        const pieces = async function* () {
+          for await (const piece of object.pieces) {
+            sizes.push(piece.length);
+            yield piece;
+          }
+        };
+        return { ...object, pieces: pieces() };
+      },
+    });
+    await verifyBlobs(t.server.deps, orgId, new Map([[name, body.length]]));
+    expect(sizes).toEqual([PIECE_BYTES, PIECE_BYTES, 5]);
+    expect((await knownBlobs(t.server.deps, orgId, [name])).get(name)).toBe(body.length);
   });
 
   /** Every file a version names is stored and recorded. */

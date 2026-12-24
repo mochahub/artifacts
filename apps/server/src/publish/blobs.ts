@@ -62,6 +62,25 @@ async function record(deps: Deps, orgId: string, files: Stored[]): Promise<strin
   });
 }
 
+/** What an object holds, read in pieces: a publish may bring six big files at once. */
+async function digest(deps: Deps, hash: string) {
+  const object = await deps.bucket.open(blobKey(hash));
+  if (!object) return null;
+  const sum = createHash("sha256");
+  let size = 0;
+  try {
+    for await (const piece of object.pieces) {
+      sum.update(piece);
+      size += piece.length;
+    }
+  } catch (error) {
+    if (error instanceof PreconditionFailed)
+      throw new ApiError("conflict", `File ${hash} changed during this publish. Publish again.`);
+    throw error;
+  }
+  return { sha256: sum.digest("hex"), size, etag: object.etag };
+}
+
 /**
  * Proves every hash: known ones by their row, the rest by downloading and hashing them (05). The
  * bucket can't be taken at its word, because anyone with a presigned PUT chose what went there.
@@ -79,9 +98,9 @@ export async function verifyBlobs(deps: Deps, orgId: string, wanted: Map<string,
 
   for (const [hash, size] of known) checkSize(hash, size);
   const proved = await mapLimit(unverified, 6, async (hash) => {
-    const object = await deps.bucket.get(blobKey(hash));
+    const object = await digest(deps, hash);
     if (!object) throw new ApiError("invalid", `File ${hash} was never uploaded.`);
-    if (sha256(object.body) !== hash) {
+    if (object.sha256 !== hash) {
       // Only the bytes just read, so the file can be sent again: the right ones may be there by now.
       await deps.bucket.delete(blobKey(hash), { ifMatch: object.etag }).catch((error) => {
         if (!(error instanceof PreconditionFailed)) throw error;
@@ -90,8 +109,8 @@ export async function verifyBlobs(deps: Deps, orgId: string, wanted: Map<string,
     }
     // Bytes that match their hash are never deleted, whatever size this caller gave: another commit may
     // already count on them.
-    checkSize(hash, object.body.length);
-    return { hash, size: object.body.length, etag: object.etag };
+    checkSize(hash, object.size);
+    return { hash, size: object.size, etag: object.etag };
   });
   if ((await record(deps, orgId, proved)).length > 0) throw cleanedUp();
 }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DeleteBucketCommand, S3Client } from "@aws-sdk/client-s3";
-import { Bucket, bucketOrigin, PreconditionFailed } from "../src/s3.ts";
+import { Bucket, bucketOrigin, PIECE_BYTES, PreconditionFailed } from "../src/s3.ts";
 import { testEnv } from "./helpers.ts";
 
 describe("Bucket against SeaweedFS", () => {
@@ -55,6 +55,38 @@ describe("Bucket against SeaweedFS", () => {
     expect(new TextDecoder().decode((await bucket.getRange(k, 2, 5)) as Uint8Array)).toBe("2345");
     expect(new TextDecoder().decode((await bucket.getRange(k, 8, 99)) as Uint8Array)).toBe("89");
     expect(await bucket.getRange(key("none"), 0, 1)).toBeNull();
+  });
+
+  test("open reads an object of any size in pieces, all of one upload", async () => {
+    const read = async (k: string) => {
+      const object = await bucket.open(k);
+      if (!object) return null;
+      const sizes: number[] = [];
+      const hash = new Bun.CryptoHasher("sha256");
+      for await (const piece of object.pieces) {
+        sizes.push(piece.length);
+        hash.update(piece);
+      }
+      return { etag: object.etag, sizes, hash: hash.digest("hex") };
+    };
+    const k = key("open.bin");
+    for (const [length, sizes] of [
+      [0, [0]],
+      [3, [3]],
+      [PIECE_BYTES, [PIECE_BYTES]],
+      [PIECE_BYTES + 3, [PIECE_BYTES, 3]],
+    ] as const) {
+      const body = new Uint8Array(length).map((_, i) => i % 251);
+      const { etag } = await bucket.put(k, body);
+      const hash = new Bun.CryptoHasher("sha256").update(body).digest("hex");
+      expect(await read(k)).toEqual({ etag, sizes: [...sizes], hash });
+    }
+    expect(await read(key("none"))).toBeNull();
+
+    const object = await bucket.open(k);
+    await object?.pieces.next();
+    await bucket.put(k, new Uint8Array(PIECE_BYTES + 3));
+    await expect(object?.pieces.next() as Promise<unknown>).rejects.toBeInstanceOf(PreconditionFailed);
   });
 
   test("list pages through a prefix", async () => {
