@@ -126,16 +126,27 @@ describe("the content host", () => {
     const { bucket } = t.server;
     const open = bucket.open.bind(bucket);
     const seen = { read: 0, stopped: false };
+    // For the reader who stalls, the file goes on past its end: the first piece again, up to this many. A
+    // system's own socket buffers take some of a response before the server feels a stalled reader, from a few
+    // MiB to over a hundred depending on how the machine is set up, and this is more than any of them holds.
+    const most = 40;
+    let endless = false;
     Object.assign(bucket, {
       get: () => Promise.reject(new Error("read whole")),
       open: async (key: string) => {
         const object = await open(key);
         if (!object) return null;
         const counted = async function* () {
+          let first: Uint8Array | undefined;
           try {
             for await (const piece of object.pieces) {
+              first ??= piece;
               seen.read += 1;
               yield piece;
+            }
+            while (endless && first && seen.read < most) {
+              seen.read += 1;
+              yield first;
             }
           } finally {
             seen.stopped = true;
@@ -153,6 +164,7 @@ describe("the content host", () => {
 
       // Someone who stops reading: the server stops too, and gives up when they leave.
       Object.assign(seen, { read: 0, stopped: false });
+      endless = true;
       // A bare socket, because fetch reads ahead of whoever uses it.
       const socket = connect(t.server.ports.content, "127.0.0.1");
       const path = `${new URL(content.base).pathname}long.bin`;
@@ -160,11 +172,13 @@ describe("the content host", () => {
       await once(socket, "data");
       socket.pause();
       await Bun.sleep(1000);
-      expect(seen.read).toBeLessThanOrEqual(2);
+      // It read what the socket would take and no further: a server that read ahead would be at the end by now.
+      expect(seen.read).toBeLessThan(most);
       expect(seen.stopped).toBe(false);
       socket.destroy();
       for (let i = 0; i < 100 && !seen.stopped; i++) await Bun.sleep(50);
       expect(seen.stopped).toBe(true);
+      expect(seen.read).toBeLessThan(most);
     } finally {
       for (const method of ["get", "open"]) Reflect.deleteProperty(bucket, method);
     }
