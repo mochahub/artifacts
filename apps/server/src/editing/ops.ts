@@ -561,7 +561,7 @@ export async function applyOps(
               } as WikiMeta,
             );
           } catch (error) {
-            if (suppliedLock || !(error instanceof ApiError)) throw error;
+            if ((suppliedLock && !accept) || !(error instanceof ApiError)) throw error;
             results.push(refused(index, "invalid", error.message));
             continue;
           }
@@ -790,7 +790,7 @@ export async function applyOps(
     }
     if (meta) {
       const merged = { ...(lock.row?.meta ?? {}), ...meta };
-      await lock.tx
+      const [current] = await lock.tx
         .update(editDocs)
         .set({
           meta: merged,
@@ -799,7 +799,10 @@ export async function applyOps(
           lastActorPersonId: actor.personId,
           lastAgent: actor.agent,
         })
-        .where(eq(editDocs.artifactId, artifact.id));
+        .where(eq(editDocs.artifactId, artifact.id))
+        .returning();
+      // A checkpoint in this lock reads the draft's meta from here.
+      lock.row = current ?? null;
     }
 
     // Suggestions, one per op, through the one writer; past the page's limit, refused.

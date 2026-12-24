@@ -1,5 +1,5 @@
 import { EDIT_DRAFT_MAX_MS, EDIT_LEAVE_MS, EDIT_QUIET_MS, HOUR_MS, PRESENCE_TTL_MS } from "@artifacts/schema";
-import { and, asc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { artifacts, editDocs, editPresence, projects, suggestions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { checkpointLocked } from "../editing/checkpoint.ts";
@@ -22,8 +22,12 @@ export async function sweepDrafts(deps: Deps) {
   const due = await deps.db
     .select({ id: editDocs.artifactId })
     .from(editDocs)
+    // An archived or deleted page can't be saved, and would keep its place in every batch.
+    .innerJoin(artifacts, eq(artifacts.id, editDocs.artifactId))
     .where(
       and(
+        isNull(artifacts.archivedAt),
+        isNull(artifacts.deletedAt),
         sql`length(${editDocs.snapshot}) > 0`,
         or(ne(editDocs.seq, editDocs.checkpointSeq), isNotNull(editDocs.meta)),
         or(
