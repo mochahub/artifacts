@@ -1,13 +1,25 @@
-import { type DeliveryJob, MINUTE_MS, type T3Ref } from "@artifacts/schema";
-import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { type DeliveryJob, JOB_KINDS, MINUTE_MS, type T3Ref } from "@artifacts/schema";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
 import type { Tx } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import { artifacts, deliveries, pages, people, threads, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
+import { agentJobFor, oneLine } from "./job-message.ts";
+import {
+  type After,
+  endJob,
+  isJob,
+  jobStands,
+  notifyJob,
+  placeJob,
+  prepareClaim,
+  sweepSentJobs,
+} from "./jobs.ts";
 import {
   type Delivery,
+  leaseCutoff,
   type Machine,
   noAgent,
   type Person,
@@ -16,18 +28,30 @@ import {
 } from "./service.ts";
 
 export const MAX_ATTEMPTS = 5;
-export const leaseCutoff = (now: Date) => new Date(now.getTime() - 5 * MINUTE_MS);
+/** How many waiting deliveries one poll looks at before it says there's nothing to do. */
+const CLAIM_TRIES = 10;
 const available = (now: Date) =>
   or(isNull(deliveries.claimedAt), lte(deliveries.claimedAt, leaseCutoff(now)));
 
+/** Don't make someone wait for the next tick. It still covers this if another one holds the lock. */
+export async function dispatchNow(deps: Deps, orgId: string) {
+  try {
+    await dispatch(deps, orgId);
+  } catch (error) {
+    deps.log.error("delivery dispatch failed", { error: String(error) });
+  }
+}
+
 export async function dispatch(deps: Deps, orgId?: string) {
   const now = deps.clock.now();
+  const after: After = [];
   // A separate lock keeps the fast tick independent of daily maintenance.
   await deps.db.transaction(async (tx) => {
     const [lock] = await tx.execute<{ locked: boolean }>(
       sql`select pg_try_advisory_xact_lock(7316006) as locked`,
     );
     if (!lock?.locked) return;
+    await sweepSentJobs(deps, tx, after, orgId);
     const rows = await tx
       .select({ id: deliveries.id, artifactId: deliveries.artifactId, status: deliveries.status })
       .from(deliveries)
@@ -41,7 +65,7 @@ export async function dispatch(deps: Deps, orgId?: string) {
           // Once an unlinked review is waiting, check it again when a destination is picked.
           or(
             ne(deliveries.status, "waiting"),
-            eq(deliveries.kind, "start"),
+            inArray(deliveries.kind, ["start", ...JOB_KINDS]),
             isNotNull(artifacts.home),
             isNotNull(artifacts.archivedAt),
             isNotNull(artifacts.deletedAt),
@@ -81,20 +105,29 @@ export async function dispatch(deps: Deps, orgId?: string) {
           .update(deliveries)
           .set({ ...set, updatedAt: now })
           .where(eq(deliveries.id, row.id));
+      if (isJob(row) && !(await jobStands(tx, row, resource))) {
+        await endJob(deps, tx, row, { state: "cancelled" }, after);
+        continue;
+      }
       if (!resource || resource.archivedAt || resource.deletedAt) {
         await update({ status: "cancelled", claimedAt: null });
         continue;
       }
       if (row.attempts >= MAX_ATTEMPTS) {
-        await update({
-          status: "failed",
-          claimedAt: null,
-          result: {
-            outcome: "failed",
-            error: "The machine did not finish after five attempts.",
-            retry: false,
-          },
-        });
+        const result = {
+          outcome: "failed" as const,
+          error: "The machine did not finish after five attempts.",
+          retry: false,
+        };
+        if (isJob(row)) await endJob(deps, tx, row, { state: "failed", result }, after);
+        else await update({ status: "failed", claimedAt: null, result });
+        continue;
+      }
+      if (isJob(row)) {
+        const machine = row.requestedBy && (await placeJob(tx, row.kind, row.requestedBy, resource, now));
+        const status = machine ? "routing" : "waiting";
+        await update({ status, connectorId: machine ? machine.id : null, claimedAt: null });
+        if (status !== row.status) after.push(() => notifyJob(deps, row, machine ? "starting" : "waiting"));
         continue;
       }
       if (row.kind === "start") {
@@ -121,12 +154,11 @@ export async function dispatch(deps: Deps, orgId?: string) {
       });
     }
   });
+  for (const tell of after) tell();
 }
 
-/** A title or a name on one line: the message arrives as the person's own turn, so it can't add lines to it. */
-const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
-
 async function jobFor(deps: Deps, row: Delivery, resource: LoadedArtifact): Promise<DeliveryJob> {
+  if (isJob(row)) return agentJobFor(deps, row, resource);
   const { id, slug, type, latestVersion } = resource.row;
   const title = oneLine(resource.row.title) || slug;
   const project = resource.project.slug;
@@ -178,55 +210,82 @@ async function jobFor(deps: Deps, row: Delivery, resource: LoadedArtifact): Prom
   return { ...base, message };
 }
 
-export async function claimJobs(deps: Deps, machine: Machine, caller: Person): Promise<DeliveryJob[]> {
+/** The machine changed between placing a delivery and taking it: undo everything the claim did. */
+class ClaimLost extends Error {}
+
+/** `jobs`: the connector knows agent jobs (17). One that doesn't is never handed one, or held up by it. */
+export async function claimJobs(
+  deps: Deps,
+  machine: Machine,
+  caller: Person,
+  jobs = false,
+): Promise<DeliveryJob[]> {
   const now = deps.clock.now();
-  const mine = and(
+  const eligible = and(
     eq(deliveries.orgId, machine.orgId),
     eq(deliveries.connectorId, machine.id),
     eq(deliveries.status, "routing"),
+    jobs ? undefined : notInArray(deliveries.kind, [...JOB_KINDS]),
     lte(deliveries.readyAt, now),
     available(now),
+    sql`${deliveries.attempts} < ${MAX_ATTEMPTS}`,
   );
-  const eligible = and(mine, sql`${deliveries.attempts} < ${MAX_ATTEMPTS}`);
-  const [next] = await deps.db
+  const waiting = await deps.db
     .select({ id: deliveries.id, artifactId: deliveries.artifactId })
     .from(deliveries)
     .where(eligible)
     .orderBy(deliveries.readyAt, deliveries.id)
-    .limit(1);
-  if (!next) return [];
-  const claim = await deps.db.transaction(async (tx) => {
-    await lockArtifact(tx, next.artifactId, "threads");
-    const match = and(eligible, eq(deliveries.id, next.id));
-    const [row] = await tx.select().from(deliveries).where(match);
-    if (!row) return;
-    const resource = await findArtifact({ db: tx }, row.orgId, row.artifactId);
-    if (!resource || resource.archivedAt || !can(caller, "artifact.read", resource)) return;
-    // A long poll can reach a routing row before the dispatcher refreshes its assignment.
-    if (row.kind === "comments") {
-      const { home } = resource.row;
-      if (
-        !home ||
-        row.target?.environmentId !== home.environmentId ||
-        row.target.threadId !== home.threadId ||
-        machine.environmentId !== home.environmentId ||
-        machine.personId !== (home.personId ?? resource.publisherId)
-      )
-        return;
-    }
-    const [claimed] = await tx
-      .update(deliveries)
-      .set({ claimedAt: now, attempts: sql`${deliveries.attempts} + 1`, updatedAt: now })
-      .where(
-        and(
-          match,
-          sql`exists (select 1 from connectors c where c.id = ${machine.id} and c.revoked_at is null and c.token_id = ${machine.tokenId})`,
-        ),
-      )
-      .returning();
-    if (claimed) return { claimed, resource };
-  });
-  return claim ? [await jobFor(deps, claim.claimed, claim.resource)] : [];
+    .limit(CLAIM_TRIES);
+  for (const next of waiting) {
+    const after: After = [];
+    const claim = await deps.db
+      .transaction(async (tx) => {
+        await lockArtifact(tx, next.artifactId, "threads");
+        const match = and(eligible, eq(deliveries.id, next.id));
+        const [row] = await tx.select().from(deliveries).where(match).for("update");
+        if (!row) return;
+        const resource = await findArtifact({ db: tx }, row.orgId, row.artifactId);
+        let prepared: Partial<Delivery> = {};
+        if (isJob(row)) {
+          const ready = await prepareClaim(deps, tx, row, resource, machine, after);
+          if (!ready) return;
+          prepared = ready;
+        }
+        if (!resource || resource.archivedAt || !can(caller, "artifact.read", resource)) return;
+        // A long poll can reach a routing row before the dispatcher refreshes its assignment.
+        if (row.kind === "comments") {
+          const { home } = resource.row;
+          if (
+            !home ||
+            row.target?.environmentId !== home.environmentId ||
+            row.target.threadId !== home.threadId ||
+            machine.environmentId !== home.environmentId ||
+            machine.personId !== (home.personId ?? resource.publisherId)
+          )
+            return;
+        }
+        const [claimed] = await tx
+          .update(deliveries)
+          .set({ ...prepared, claimedAt: now, attempts: sql`${deliveries.attempts} + 1`, updatedAt: now })
+          .where(
+            and(
+              match,
+              sql`exists (select 1 from connectors c where c.id = ${machine.id} and c.revoked_at is null and c.token_id = ${machine.tokenId})`,
+            ),
+          )
+          .returning();
+        if (!claimed) throw new ClaimLost();
+        after.push(() => notifyJob(deps, claimed, "starting"));
+        return { claimed, resource };
+      })
+      .catch((error) => {
+        if (!(error instanceof ClaimLost)) throw error;
+        after.length = 0;
+      });
+    for (const tell of after) tell();
+    if (claim) return [await jobFor(deps, claim.claimed, claim.resource)];
+  }
+  return [];
 }
 
 export async function retryDelivery(tx: Tx, row: Delivery, now: Date) {

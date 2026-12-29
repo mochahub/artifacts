@@ -19,6 +19,7 @@ export const POLICY_TEXT = {
   writing: "Someone is writing this page. Agents stay out until they switch to Pair or Delegate.",
   pair: "Someone is pairing on this page, so agent edits arrive as suggestions.",
   runDirect: "This Delegate run's edits apply directly.",
+  runEnded: "That Delegate run has ended: someone took the page back, or it ran out of time. Stop here.",
   runSuggestion: "This Delegate run's edits wait as one change set for a person to accept.",
   only_reader: "Only you can read this page, so agent edits apply directly.",
   maintained: "An owner marked this page agent-maintained, so agent edits apply directly.",
@@ -110,7 +111,8 @@ export async function freshPresence(deps: Deps, artifactId: string) {
 
 /**
  * How an agent's operation lands on this page now (13, "Policy: direct or suggestion"), in order: no edit
- * right, someone writing, someone pairing, the named Delegate run, then the audience. `suggest` turns any
+ * right, a named Delegate run that isn't the caller's active one (17), someone writing, someone pairing, the
+ * named run, then the audience. `suggest` turns any
  * direct into a suggestion. `held` says whether a person's caret or unsent changes are in a block, which
  * turns a direct replace or delete of it into a suggestion. The policy reads the caller's person for step
  * 5, so `DocState.agents` for a person is what their own agents would get.
@@ -141,14 +143,9 @@ export async function agentPolicy(
   if (!can(caller, "artifact.edit", artifact)) {
     return { edits: "refused", reason: "no_edit", text: POLICY_TEXT.no_edit, held };
   }
-  if (present.some((row) => row.mode === "write")) {
-    return { edits: "refused", reason: "writing", text: POLICY_TEXT.writing, held };
-  }
-  if (present.some((row) => row.mode === "pair")) {
-    return decide({ edits: "suggestion", reason: "pair", text: POLICY_TEXT.pair });
-  }
+  let run: { edits: "direct" | "suggestion"; startedBy: string; tokenId: string | null } | undefined;
   if (options.run) {
-    const [run] = await deps.db
+    [run] = await deps.db
       .select({ edits: editRuns.edits, startedBy: editRuns.startedBy, tokenId: editRuns.tokenId })
       .from(editRuns)
       .where(
@@ -160,13 +157,22 @@ export async function agentPolicy(
         ),
       )
       .limit(1);
-    if (run && ownsRun(caller, run)) {
-      return decide({
-        edits: run.edits,
-        reason: "run",
-        text: run.edits === "direct" ? POLICY_TEXT.runDirect : POLICY_TEXT.runSuggestion,
-      });
-    }
+    // Stop means stop: without this the edit would land by the page's own policy.
+    if (!run || !ownsRun(caller, run))
+      return { edits: "refused", reason: "no_edit", text: POLICY_TEXT.runEnded, held };
+  }
+  if (present.some((row) => row.mode === "write")) {
+    return { edits: "refused", reason: "writing", text: POLICY_TEXT.writing, held };
+  }
+  if (present.some((row) => row.mode === "pair")) {
+    return decide({ edits: "suggestion", reason: "pair", text: POLICY_TEXT.pair });
+  }
+  if (run) {
+    return decide({
+      edits: run.edits,
+      reason: "run",
+      text: run.edits === "direct" ? POLICY_TEXT.runDirect : POLICY_TEXT.runSuggestion,
+    });
   }
   return decide(await basePolicy(deps, caller, artifact));
 }
