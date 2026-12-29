@@ -384,7 +384,7 @@ test("if the Artifacts project was removed from T3, the connector re-adds it and
   const failed = await handle(makeJob({ id: "j-still-missing" }), [], new Set());
   expect(failed).toMatchObject({ outcome: "failed", retry: false });
 
-  // An explicit user project id that is missing is never auto-added.
+  // A delegate/source job with an explicit user project id is refused before any T3 call.
   const callsBeforeExplicit = calls().length;
   const explicitMissing = await handle(
     makeJob({
@@ -399,11 +399,7 @@ test("if the Artifacts project was removed from T3, the connector re-adds it and
     new Set(),
   );
   expect(explicitMissing).toMatchObject({ outcome: "failed", retry: false });
-  expect(
-    calls()
-      .slice(callsBeforeExplicit)
-      .map((c) => c.args.slice(0, 2)),
-  ).toEqual([["thread", "start"]]);
+  expect(calls().slice(callsBeforeExplicit)).toEqual([]);
 });
 
 test("joined source sessions send with home receipt, fall back to start when gone, and retry on transient errors", async () => {
@@ -500,7 +496,11 @@ test("joined source sessions send with home receipt, fall back to start when gon
       id: "src-wrong-env",
       kind: "source",
       target: { environmentId: "other-machine", threadId: "mcp:alive" },
-      start: { t3ProjectId: null, title: "Source" },
+      start: {
+        t3ProjectId: null,
+        title: "Source",
+        agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { ...AGENT_JOB.options } },
+      },
     }),
     [],
     new Set(),
@@ -529,9 +529,9 @@ test("missing model fails permanently with the contract sentence", async () => {
   });
 });
 
-test("server-supplied provider, model, option names and values are strictly validated before running t3", async () => {
+test("delegate and source enforce fixed AGENT_JOB and own Artifacts folder before any T3 call, including fallback", async () => {
   const behaviorPath = join(dir, "behavior.json");
-  writeFileSync(behaviorPath, JSON.stringify({}));
+  writeFileSync(behaviorPath, JSON.stringify({ sendErrors: { "mcp:gone": "missing" } }));
   writeFakeT3(behaviorPath);
 
   const state: ConnectorState = {
@@ -539,36 +539,163 @@ test("server-supplied provider, model, option names and values are strictly vali
     label: "Test Box",
     environmentId: "machine-id",
     projects: [codeDir],
-    jobProject: join(xdg, "artifacts", "jobs"),
   };
   const handle = deliveryHandler(t3Runner(binary), state, () => {});
 
-  const badAgents: JobAgent[] = [
-    { provider: "--provider", model: "claude-opus-5-6", options: {} },
-    { provider: "claude agent", model: "claude-opus-5-6", options: {} },
-    { provider: "claudeAgent", model: "-bad-model", options: {} },
-    { provider: "claudeAgent", model: "claude\n--evil", options: {} },
-    { provider: "claudeAgent", model: "claude-opus-5-6", options: { "--exec": "low" } },
-    { provider: "claudeAgent", model: "claude-opus-5-6", options: { "a=b": "low" } },
-    { provider: "claudeAgent", model: "claude-opus-5-6", options: { effort: "--evil" } },
-    { provider: "claudeAgent", model: "claude-opus-5-6", options: { effort: "low\n--evil" } },
+  const validAgent: JobAgent = {
+    provider: AGENT_JOB.provider,
+    model: AGENT_JOB.model,
+    options: { ...AGENT_JOB.options },
+  };
+  const badStarts: (DeliveryJob["start"] | undefined)[] = [
+    undefined,
+    // Non-null t3ProjectId (code folder or flag-like)
+    { t3ProjectId: codeDir, title: "Pricing", agent: validAgent },
+    { t3ProjectId: "user-project-id", title: "Pricing", agent: validAgent },
+    { t3ProjectId: "--bad", title: "Pricing", agent: validAgent },
+    // Absent agent
+    { t3ProjectId: null, title: "Pricing" },
+    // Wrong provider or model (benign or flag-like)
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: "codex", model: AGENT_JOB.model, options: { effort: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: "--provider", model: AGENT_JOB.model, options: { effort: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: "claude agent", model: AGENT_JOB.model, options: { effort: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: "claude-sonnet-4-6", options: { effort: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: "-bad-model", options: { effort: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: "claude\n--evil", options: { effort: "low" } },
+    },
+    // Missing, wrong, extra or flag-like options
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: {} },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { effort: "high" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { effort: "low", extra: "1" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { mode: "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { "--exec": "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { "a=b": "low" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { effort: "--evil" } },
+    },
+    {
+      t3ProjectId: null,
+      title: "Pricing",
+      agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { effort: "low\n--evil" } },
+    },
   ];
-  for (const agent of badAgents) {
+
+  for (const kind of ["delegate", "source"] as const) {
+    for (const start of badStarts) {
+      const result = await handle(makeJob({ kind, target: null, start }), [], new Set());
+      expect(result).toMatchObject({ outcome: "failed", retry: false });
+    }
+  }
+
+  // Joined source with a gone target and a malformed fallback start also fails before any T3 call.
+  for (const start of badStarts.filter(
+    (entry): entry is NonNullable<DeliveryJob["start"]> => entry !== undefined,
+  )) {
     const result = await handle(
-      makeJob({ start: { t3ProjectId: null, title: "Pricing", agent } }),
+      makeJob({
+        kind: "source",
+        target: { environmentId: "machine-id", threadId: "mcp:gone" },
+        start,
+      }),
       [],
       new Set(),
     );
     expect(result).toMatchObject({ outcome: "failed", retry: false });
   }
-  const badProject = await handle(
-    makeJob({ start: { t3ProjectId: "--bad", title: "Pricing" } }),
+
+  expect(state.jobProject).toBeUndefined();
+  expect(calls()).toEqual([]);
+
+  // Ordinary Start in T3 (user project, no agent) and comments still work unchanged.
+  const ordinaryStart = await handle(
+    makeJob({
+      id: "ordinary-start",
+      kind: "start",
+      target: null,
+      start: { t3ProjectId: "user-project-id", title: "My draft" },
+      message: "Build a draft.",
+    }),
     [],
     new Set(),
   );
-  expect(badProject).toMatchObject({ outcome: "failed", retry: false });
-
-  expect(calls()).toEqual([]);
+  expect(ordinaryStart).toMatchObject({
+    outcome: "sent",
+    delivery: "started",
+    routedBy: "start",
+    title: "My draft",
+  });
+  const ordinaryComment = await handle(
+    makeJob({
+      id: "ordinary-comment",
+      kind: "comments",
+      target: { environmentId: "machine-id", threadId: "mcp:alive" },
+      start: undefined,
+      message: "New comment.",
+    }),
+    [],
+    new Set(),
+  );
+  expect(ordinaryComment).toMatchObject({
+    outcome: "sent",
+    delivery: "queued",
+    routedBy: "home",
+    target: { environmentId: "machine-id", threadId: "mcp:alive" },
+  });
+  expect(calls().map((c) => c.args)).toEqual([
+    ["thread", "start", "user-project-id", "-", "--title", "My draft", "--json"],
+    ["thread", "send", "mcp:alive", "-", "--json"],
+    ["thread", "show", "mcp:alive", "--json", "--messages", "0"],
+  ]);
+  expect(state.jobProject).toBeUndefined();
 });
 
 test("heartbeat normalizes active background work to running, puts job threads first, and keeps the job project out of the picker", async () => {
