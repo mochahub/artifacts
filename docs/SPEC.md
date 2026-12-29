@@ -288,7 +288,7 @@ On Railway, those are three things in one project from the template: the app ser
   - **HTML, CSS and JS for live frames and prototypes** go through the content host, so the sandbox rules apply.
 - **Rendering happens in the CLI.** Playwright WebKit renders every frame at @1x, @2x and @3x, plus thumbnails and OG images. The server never runs a browser. It does cut comment crops from the stored @2x renders with an image library (§6).
 - **The backend sandbox (Phase 2)** runs artifact backends (§7.9) in child processes of the app, with no environment and no credentials; they reach their data only through the app.
-- **Images** are resized and converted to WebP or AVIF by the CLI at publish time, within size budgets.
+- **Images** are resized and converted to WebP by the CLI at publish time, once, within size budgets. A pulled one is already WebP under its old name, so publishing it again leaves it alone.
 - **No email.** The server never sends mail, so a deploy needs no email provider. Invite, reset and share links are copied from the UI or printed by the CLI, and you send them yourself (Messages, Slack). Sending email can be added later without changing anything else.
 - **Realtime (Phase 2)** is server-sent events from the app. The MVP polls with ETags.
 - **Latency.** Railway serves from the region you deploy in, with no CDN. Immutable cache headers mean a phone downloads each image once. A team spread across continents can put a CDN in front of a custom domain later.
