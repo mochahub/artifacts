@@ -1,4 +1,4 @@
-import { articleBlocks, assertNesting } from "@artifacts/schema/article";
+import { articleBlocks, assertNesting, remarkBlockDirectives } from "@artifacts/schema/article";
 import type { AtomKind } from "@artifacts/schema/editing";
 import type {
   Blockquote,
@@ -12,7 +12,8 @@ import type {
   TableCell,
   TableRow,
 } from "mdast";
-import remarkDirective from "remark-directive";
+// Only for the directive nodes it adds to the types above.
+import type {} from "remark-directive";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkStringify, { type Options as StringifyOptions } from "remark-stringify";
@@ -36,7 +37,7 @@ const COMPONENTS = new Set<string>(COMPONENT_NAMES);
 
 class Unmappable extends Error {}
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkDirective);
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkBlockDirectives);
 
 export const parseMarkdown = (source: string) => {
   assertNesting(source);
@@ -436,7 +437,7 @@ const stringifyOptions: StringifyOptions = {
 const stringify = (root: Root, options: StringifyOptions) =>
   unified()
     .use(remarkGfm)
-    .use(remarkDirective)
+    .use(remarkBlockDirectives)
     .use(remarkStringify, { ...stringifyOptions, ...options })
     .stringify(root);
 
