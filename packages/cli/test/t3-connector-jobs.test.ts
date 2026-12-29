@@ -840,6 +840,36 @@ test("heartbeat normalizes active background work to running, puts job threads f
   }
 });
 
+test("months of finished jobs leave room for the person's own threads, and a running job still goes first", async () => {
+  const jobDir = join(xdg, "artifacts", "jobs");
+  const behaviorPath = join(dir, "behavior.json");
+  const listing = (prefix: string, projectId: string, count: number, hour: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      threadId: `${prefix}-${i}`,
+      projectId,
+      title: `${prefix} ${i}`,
+      settled: false,
+      status: "completed",
+      updatedAt: new Date(Date.UTC(2026, 11, 29, hour, 0, i)).toISOString(),
+      parentThreadId: null,
+    }));
+  const jobs = listing("job", "jobs-proj", 150, 15).map((thread, i) =>
+    i === 0 ? { ...thread, status: "running" } : thread,
+  );
+  const threadsByProject = { [codeDir]: listing("own", "code-proj", 55, 9), [jobDir]: jobs };
+  writeFileSync(behaviorPath, JSON.stringify({ threadsByProject }));
+  writeFakeT3(behaviorPath);
+
+  const { threads } = await inventory(t3Runner(binary), [codeDir], () => {}, jobDir);
+  const ids = threads.map((thread) => thread.threadId);
+  // The oldest job is the one still running.
+  expect(ids.slice(0, 3)).toEqual(["job-0", "job-149", "job-148"]);
+  expect(ids.slice(0, 40).every((id) => id.startsWith("job-"))).toBe(true);
+  expect(ids.slice(40, 95)).toEqual(Array.from({ length: 55 }, (_, i) => `own-${54 - i}`));
+  expect(ids.slice(95, 97)).toEqual(["job-110", "job-109"]);
+  expect(new Set(ids).size).toBe(205);
+});
+
 test("subsequent heartbeats report threads from a job project created during the loop", async () => {
   const jobDir = join(xdg, "artifacts", "jobs");
   const behaviorPath = join(dir, "behavior.json");
