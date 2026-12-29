@@ -63,7 +63,7 @@ import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { isUuid } from "../http/params.ts";
 import type { ApiContext, RouteRequest, Routes } from "../http/routes.ts";
-import { purgeSubmittedSources } from "../librarian/retention.ts";
+import { purgeSubmittedSources } from "../jobs/retired-librarian.ts";
 import { VERSION } from "../version.ts";
 import { releaseCheck } from "./updates.ts";
 

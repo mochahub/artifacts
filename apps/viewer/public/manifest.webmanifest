@@ -16,21 +16,5 @@
       "sizes": "512x512",
       "type": "image/png"
     }
-  ],
-  "share_target": {
-    "action": "/inbox/share",
-    "method": "POST",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url",
-      "files": [
-        {
-          "name": "files",
-          "accept": ["text/plain", "text/markdown", "text/html", "application/pdf"]
-        }
-      ]
-    },
-    "enctype": "multipart/form-data"
-  }
+  ]
 }

@@ -25,8 +25,6 @@ const Domains = page(() => import("./domains.tsx").then((m) => m.Domains));
 const Brand = page(() => import("./brand.tsx").then((m) => m.BrandSettings));
 const Google = page(() => import("./google.tsx").then((m) => m.GoogleSetup));
 const DeletedItems = page(() => import("./deleted.tsx").then((m) => m.DeletedItems));
-const Librarian = page(() => import("../../librarian/settings.tsx").then((m) => m.LibrarianSettings));
-const RunLogs = page(() => import("../../librarian/runs.tsx").then((m) => m.RunLogs));
 
 const PAGES = {
   "sign-in": SignIn,
@@ -40,7 +38,6 @@ const PAGES = {
   brand: Brand,
   google: Google,
   "org-tokens": OrgTokens,
-  librarian: Librarian,
   deleted: DeletedItems,
 };
 
@@ -62,8 +59,6 @@ export function Settings() {
         </Frame>
       ) : params.slug ? (
         <TeamDetail slug={params.slug} />
-      ) : path.startsWith("/settings/librarian/runs") ? (
-        <RunLogs />
       ) : (
         <Page />
       )}

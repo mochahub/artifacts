@@ -81,8 +81,6 @@ export type AcceptActor = {
   newBlockId?: string | null;
 };
 
-import { preparedId } from "./transaction.ts";
-
 const AUTHOR = "author";
 const tooManyBlocks = `A page holds at most ${EDIT_BLOCKS_MAX} blocks. Split it into more pages.`;
 /** About 20 KB of Markdown per `artifacts_page_read` answer. */
@@ -369,7 +367,7 @@ function parseBlocks(
   let parsed: { doc: unknown; ids: string[] };
   try {
     parsed = markdownToDoc(markdown, {
-      mint: () => preparedId(mintBlockId),
+      mint: mintBlockId,
       atom(kind) {
         atom ??= kind;
         return "0".repeat(64);
@@ -436,7 +434,6 @@ export async function applyOps(
   request: EditRequest,
   accept?: AcceptActor,
   suppliedLock?: DocLock,
-  librarianRun?: string,
 ): Promise<EditResult> {
   const bytes = request.ops.reduce(
     (sum, op) => sum + ("markdown" in op ? Buffer.byteLength(op.markdown) : 0),
@@ -616,7 +613,7 @@ export async function applyOps(
             index,
             op: "insert",
             blockId: op.after,
-            newBlockId: preparedId(mintBlockId),
+            newBlockId: mintBlockId(),
             base: null,
             markdown: op.markdown,
             meta: null,
@@ -863,12 +860,7 @@ export async function applyOps(
           actorPersonId: actor.personId,
           agent: actor.agent,
           kind,
-          payload: {
-            ...payload,
-            ...(librarianRun
-              ? { librarianRun, suggestions: results.flatMap((r) => (r.suggestion ? [r.suggestion] : [])) }
-              : {}),
-          },
+          payload,
           createdAt: now,
         });
       if (applied.length) {
@@ -940,15 +932,7 @@ function runInsertAfter(open: { id: string; blockId: string | null }[], id: stri
  * read-only snapshot of the row, its updates and its atoms, so a compaction between them can't drop any.
  * Only a page with no draft yet is seeded, under the lock as seeding always is.
  */
-async function readDraft(deps: Deps, artifact: LoadedArtifact, suppliedLock?: DocLock) {
-  if (suppliedLock) {
-    const { ydoc, row } = await loadDoc(deps, artifact.id, suppliedLock);
-    try {
-      return { doc: yToDoc(ydoc) as Json, row, atoms: await atomSources(suppliedLock, artifact.id) };
-    } finally {
-      ydoc.destroy();
-    }
-  }
+async function readDraft(deps: Deps, artifact: LoadedArtifact) {
   for (let attempt = 0; ; attempt++) {
     await ensureDoc(deps, artifact);
     const read = await deps.db.transaction(
@@ -998,7 +982,6 @@ export async function pageRead(
   caller: Caller,
   artifact: LoadedArtifact,
   input: { draft?: boolean; cursor?: string },
-  suppliedLock?: DocLock,
 ): Promise<PageRead> {
   const canEdit = can(caller, "artifact.edit", artifact);
   if (input.draft && !canEdit)
@@ -1021,7 +1004,7 @@ export async function pageRead(
   let seq = 0;
   let meta: { title?: string; summary?: string; tags?: string[]; sources?: string[] } | null = null;
   if (draft) {
-    const loaded = await readDraft(deps, artifact, suppliedLock);
+    const loaded = await readDraft(deps, artifact);
     nodes = loaded.doc.content ?? [];
     atoms = loaded.atoms;
     seq = loaded.row.seq;

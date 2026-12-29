@@ -20,10 +20,19 @@ export type Person = Extract<Caller, { kind: "person" | "cliToken" }>;
 export const connectorCutoff = (now: Date) => new Date(now.getTime() - CONNECTOR_STALE_MS);
 export const online = (machine: Machine, now: Date) =>
   !machine.revokedAt && machine.lastSeenAt > connectorCutoff(now);
+/** A claim older than this is over: its machine went quiet before it said what happened. */
+export const leaseCutoff = (now: Date) => new Date(now.getTime() - 5 * MINUTE_MS);
 export const threadLink = (ref: T3Ref) =>
   `https://app.t3.codes/threads/${encodeURIComponent(ref.environmentId)}/${encodeURIComponent(ref.threadId)}`;
 
-export function connectorView(machine: Machine, now: Date): Connector {
+/** The machine jobs try first: the one its person asked for last. */
+export const firstMachine = (machines: Machine[]) =>
+  machines
+    .filter((machine) => machine.firstAt)
+    .sort((a, b) => Number(b.firstAt) - Number(a.firstAt) || Number(a.createdAt) - Number(b.createdAt))[0]
+    ?.id ?? null;
+
+export function connectorView(machine: Machine, now: Date, first?: string | null): Connector {
   const { id, environmentId, label, platform, version, serverOrigin, projects, lastSeenAt } = machine;
   return {
     id,
@@ -35,6 +44,8 @@ export function connectorView(machine: Machine, now: Date): Connector {
     projects,
     online: online(machine, now),
     lastSeenAt: lastSeenAt.toISOString(),
+    runsJobs: machine.runsJobs,
+    ...(first === undefined ? {} : { first: machine.id === first }),
   };
 }
 

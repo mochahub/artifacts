@@ -186,4 +186,4 @@ Connector routes require the person's CLI token. A signed-in browser session can
 - **Comment text never enters a thread message.** Page keys come from the latest version. Held comments wake an agent only after a member releases them.
 - **The connector's surface:** it can only start or message threads on its own machine, with fixed arguments. It never runs a shell string built from server data. Messages go over stdin.
 - **Deliveries are tied to people:** a comment delivery is only handed to the connector of the person who owns the destination for that environment.
-- **Encryption and anchors:** the link token encryption uses the same key handling as `librarian_keys`. The anchor script is static and the same for every artifact.
+- **Encryption and anchors:** the link token is stored under envelope encryption (`src/auth/envelope.ts`), with a key derived from `SESSION_SECRET`. The anchor script is static and the same for every artifact.

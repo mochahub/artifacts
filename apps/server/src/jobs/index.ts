@@ -30,15 +30,13 @@ import {
 import { dispatch } from "../deliveries/dispatcher.ts";
 import type { Deps } from "../deps.ts";
 import { BLOBS, CROPS, DATA, hashOf, PLANS } from "../layout.ts";
-import { createLibrarianJob } from "../librarian/integration.ts";
-import { reapExpiredRuns } from "../librarian/leases.ts";
-import { retainLibrarian } from "../librarian/retention.ts";
 import { backfillArticleCovers } from "../library/covers.ts";
 import { mapLimit } from "../map-limit.ts";
 import { sendDigest } from "../push/notify.ts";
 import type { ObjectInfo } from "../s3.ts";
 import { startEditingSweep } from "./editing.ts";
 import { purgeExpired } from "./purge.ts";
+import { retainLibrarian } from "./retired-librarian.ts";
 
 const GC_MIN_AGE_MS = DAY_MS;
 const FIRST_RUN_MS = 60_000;
@@ -257,10 +255,6 @@ export async function recountRecent(deps: Deps) {
 }
 
 export const jobsFor = (deps: Deps): Record<string, () => Promise<unknown>> => ({
-  librarian: async () => {
-    await reapExpiredRuns(deps);
-    return createLibrarianJob(deps).librarian();
-  },
   deliveries: () => dispatch(deps),
   purge: () => purgeExpired(deps),
   gc: () => collectGarbage(deps),
@@ -272,7 +266,7 @@ export const jobsFor = (deps: Deps): Record<string, () => Promise<unknown>> => (
 /** Once a day, on one replica at a time (05). */
 export function startJobs(deps: Deps) {
   // Sent after the lock's transaction: it waits on push services, and holds nothing shared.
-  const { digest, librarian, deliveries, ...jobs } = jobsFor(deps);
+  const { digest, deliveries, ...jobs } = jobsFor(deps);
   const run = async () => {
     // The one transaction whose work uses the pool as well: it runs once at a time, so it can't fill the pool.
     const reserved = await deps.db.transaction(async (tx) => {
@@ -293,9 +287,6 @@ export function startJobs(deps: Deps) {
   // Soon after boot too: a server redeployed daily would otherwise never reach its first run.
   const first = setTimeout(tick, FIRST_RUN_MS);
   const timer = setInterval(tick, DAY_MS);
-  const librarianTimer = setInterval(() => {
-    librarian?.().catch(() => deps.log.error("librarian recovery failed"));
-  }, 60_000);
   const deliveryTimer = setInterval(() => {
     deliveries?.().catch((error) => deps.log.error("delivery dispatch failed", { error: String(error) }));
   }, 10_000);
@@ -315,7 +306,6 @@ export function startJobs(deps: Deps) {
   const coverTimer = setInterval(cover, 30_000);
   const stopSweep = startEditingSweep(deps);
   return () => {
-    clearInterval(librarianTimer);
     clearInterval(deliveryTimer);
     clearTimeout(first);
     clearTimeout(firstCover);

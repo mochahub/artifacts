@@ -1,5 +1,5 @@
-import { type DeliveryState, T3Ref } from "@artifacts/schema";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { type DeliveryState, JOB_KINDS, T3Ref } from "@artifacts/schema";
+import { and, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import type { LoadedArtifact } from "../auth/access.ts";
 import type { Caller } from "../auth/caller.ts";
@@ -13,7 +13,8 @@ import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import type { Routes } from "../http/routes.ts";
 import { connectorRoutes, notFound } from "./connectors.ts";
-import { dispatch } from "./dispatcher.ts";
+import { dispatchNow } from "./dispatcher.ts";
+import { jobRoutes } from "./job-routes.ts";
 import {
   type Delivery,
   latestOrigin,
@@ -51,17 +52,9 @@ function deliveryMember(caller: Caller, artifact: LoadedArtifact): Person {
 export function deliveryRoutes(routes: Routes, deps: Deps) {
   connectorRoutes(routes, deps);
   startRoutes(routes, deps);
+  jobRoutes(routes, deps);
   const { db, clock } = deps;
   const read = { action: "artifact.read", resource: artifactParam(deps) } as const;
-  // Sending now should not wait for the 10-second dispatcher tick: hand the batch to the
-  // connector's long poll straight away. The tick still covers it if this one misses the lock.
-  async function dispatchNow(orgId: string) {
-    try {
-      await dispatch(deps, orgId);
-    } catch (error) {
-      deps.log.error("delivery dispatch failed", { error: String(error) });
-    }
-  }
   const write = { ...read, action: "artifact.comment", writes: true } as const;
 
   async function state(resource: LoadedArtifact, caller: Person): Promise<DeliveryState> {
@@ -76,6 +69,8 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         .where(
           and(
             eq(deliveries.artifactId, row.id),
+            // This panel is about comments: a job has its own state (17).
+            notInArray(deliveries.kind, [...JOB_KINDS]),
             inArray(deliveries.status, ["pending", "held", "waiting", "routing", "asking"]),
           ),
         )
@@ -84,7 +79,11 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
         .select()
         .from(deliveries)
         .where(
-          and(eq(deliveries.artifactId, row.id), inArray(deliveries.status, ["sent", "failed", "cancelled"])),
+          and(
+            eq(deliveries.artifactId, row.id),
+            notInArray(deliveries.kind, [...JOB_KINDS]),
+            inArray(deliveries.status, ["sent", "failed", "cancelled"]),
+          ),
         )
         .orderBy(desc(deliveries.updatedAt))
         .limit(1),
@@ -333,7 +332,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
           inArray(deliveries.status, ["pending", "waiting"]),
         ),
       );
-    await dispatchNow(c.var.resource.row.orgId);
+    await dispatchNow(deps, c.var.resource.row.orgId);
     return c.json({ ok: true });
   });
 
@@ -391,7 +390,7 @@ export function deliveryRoutes(routes: Routes, deps: Deps) {
           .where(eq(deliveries.id, held.id));
       }
     });
-    await dispatchNow(c.var.resource.row.orgId);
+    await dispatchNow(deps, c.var.resource.row.orgId);
     return c.json({ ok: true });
   });
 
