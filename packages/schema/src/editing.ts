@@ -8,6 +8,7 @@ import {
   EDIT_MODES,
   EDIT_OP_MARKDOWN_MAX,
   EDIT_OPS_MAX,
+  JOB_STATES,
   NOT_EDITABLE_REASONS,
   RUN_GOAL_MAX,
   RUN_STATUSES,
@@ -329,6 +330,7 @@ export const SyncControl = z.discriminatedUnion("t", [
   z.object({ t: z.literal("checkpoint"), version: z.number().int(), kind: CheckpointKind }),
   z.object({ t: z.literal("suggestion"), id: Id, status: SuggestionStatus }),
   z.object({ t: z.literal("run"), id: Id, status: RunStatus }),
+  z.object({ t: z.literal("job"), id: Id, state: z.enum([...JOB_STATES, "cancelled"]) }),
   /** The draft was started again from a new version: offline changes can't merge into it. */
   z.object({ t: z.literal("reset"), epoch: z.number().int(), version: z.number().int() }),
   z.object({

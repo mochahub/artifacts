@@ -128,7 +128,7 @@ export type Connector = {
 /** The agent a job's session runs, as T3's `--provider`, `--model` and `--option` take it. */
 export type JobAgent = { provider: string; model: string; options: Record<string, string> };
 
-/** What the connector is asked to do. The server writes `message`; the connector passes it on as is. */
+/** What the connector is asked to do. The server writes `message`; the connector adds a server selection hint when needed. */
 export type DeliveryJob = {
   id: string;
   kind: (typeof DELIVERY_KINDS)[number];
