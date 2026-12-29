@@ -1483,3 +1483,9 @@ export const ArtifactLinks = z.object({
   sources: z.array(WikiLink),
 });
 export type ArtifactLinks = z.infer<typeof ArtifactLinks>;
+
+/** What the retired librarian's inbox stored (02). Only its table reads this, and both go in a later release. */
+export type SourceInput =
+  | { kind: "text"; text: string; title: string }
+  | { kind: "url"; url: string; title?: string }
+  | { kind: "file"; uploadId: string; title?: string };

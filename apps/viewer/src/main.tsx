@@ -30,9 +30,7 @@ const ProfileSettings = route(() => import("./routes/settings/profile.tsx").then
 const SearchPage = route(() => import("./routes/search.tsx").then((m) => m.SearchPage));
 const ProjectPage = route(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
 const Projects = route(() => import("./routes/projects.tsx").then((m) => m.Projects));
-const Inbox = route(() => import("./librarian/inbox.tsx").then((m) => m.Inbox));
 const Settings = route(() => import("./routes/settings/index.tsx").then((m) => m.Settings));
-const Proposal = route(() => import("./librarian/proposal.tsx").then((m) => m.Proposal));
 const SearchBox = lazy(
   orFailed<{ onPick(): void }>(
     () => import("./components/search-box.tsx").then((m) => m.SearchBox),
@@ -133,11 +131,6 @@ function App() {
             <Route path="/settings/profile" component={ProfileSettings} />
             <Route path="/settings/:section" component={Settings} />
             <Route path="/settings/teams/:slug" component={Settings} />
-            <Route path="/inbox/share" component={Inbox} />
-            <Route path="/wikis/:wiki/inbox" component={Inbox} />
-            <Route path="/wikis/:wiki/proposals/:id" component={Proposal} />
-            <Route path="/settings/librarian/runs" component={Settings} />
-            <Route path="/settings/librarian/runs/:id" component={Settings} />
             <Route path="/:project" component={ProjectPage} />
             <Route path="/:project/:artifact" component={ArtifactRoute} />
             <Route path="/:project/:artifact/compare" component={ComparePage} />

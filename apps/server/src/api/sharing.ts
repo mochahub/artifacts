@@ -18,6 +18,7 @@ import {
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getCookie } from "hono/cookie";
 import { can, effective } from "../auth/can.ts";
+import { type Envelope, openEnvelope, sealEnvelope } from "../auth/envelope.ts";
 import { createInvite, findPersonByEmail } from "../auth/invites.ts";
 import { findLiveLink, isLiveLink } from "../auth/links.ts";
 import { lockLiveCaller } from "../auth/live.ts";
@@ -47,7 +48,6 @@ import { isUuid } from "../http/params.ts";
 import { artifactParam } from "../http/resources.ts";
 import { type ApiContext, type Routes, requireCan } from "../http/routes.ts";
 import { blobKey } from "../layout.ts";
-import { decryptProviderKey, encryptProviderKey, type KeyEnvelope } from "../librarian/keys.ts";
 
 const GUEST_DAYS = 90;
 const EXPIRES = { "1d": DAY_MS, "7d": 7 * DAY_MS, "30d": 30 * DAY_MS };
@@ -389,10 +389,10 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
     if (!row.tokenEnc || (row.permission !== "view" && row.permission !== "comment")) {
       throw new Error("Invalid primary share link");
     }
-    const envelope = JSON.parse(row.tokenEnc) as KeyEnvelope;
+    const envelope = JSON.parse(row.tokenEnc) as Envelope;
     let token: Buffer | null = null;
     try {
-      token = decryptProviderKey(envelope, linkContext(row), 1, ring);
+      token = openEnvelope(envelope, linkContext(row), 1, ring);
     } catch {
       // Stored under an earlier SESSION_SECRET. The link still opens, but only a reset can show one again.
     }
@@ -454,9 +454,7 @@ export function sharingRoutes(routes: Routes, deps: Deps) {
       if (row) await tx.update(shareLinks).set({ revokedAt: now }).where(eq(shareLinks.id, row.id));
       const secret = randomSecret();
       const id = Bun.randomUUIDv7();
-      const tokenEnc = JSON.stringify(
-        encryptProviderKey(Buffer.from(secret), linkContext({ orgId, id }), 1, ring),
-      );
+      const tokenEnc = JSON.stringify(sealEnvelope(Buffer.from(secret), linkContext({ orgId, id }), 1, ring));
       const [inserted] = await tx
         .insert(shareLinks)
         .values({

@@ -13,8 +13,6 @@ const READERS = ["person", "cliToken", "orgToken", "guest", "content"] as const;
  * else before anything else, and a route's handler sees its caller narrowed to these.
  */
 const CALLER_KINDS = {
-  "librarian.manage": SESSION,
-  "librarian.logs": SESSION,
   "account.read": PEOPLE,
   "account.manage": SESSION,
   "profile.manage": ["person", "guest"],
@@ -517,9 +515,6 @@ function canOnOrg(caller: Caller, action: Action): boolean {
       return admin && hasScope(caller, "read");
     case "people.invite":
       return admin && hasScope(caller, "manage");
-    case "librarian.manage":
-    case "librarian.logs":
-      return caller.kind === "person" && caller.recentAuth && admin;
     case "org.manage":
     case "people.manage":
     case "tokens.manage":

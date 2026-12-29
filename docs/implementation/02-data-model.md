@@ -541,9 +541,11 @@ One bucket, private (Railway buckets have no public mode). Every object is reach
 
 Keys and file names: 1–200 characters of `A-Za-z0-9._/-`, no leading `/`, no `..`.
 
-## Librarian foundation (Phase 4)
+## The retired librarian's tables
 
-Money columns use nonnegative bigint USD microdollars. Config caps default to zero, enabled to false. Month rows have composite `(org_id, month)` primary keys and UTC `YYYY-MM` months. Wiki selections have composite `(org_id, project_id)` primary keys. The unique partial run index allows one running row per organization. Attempt request ids are unique; attempts belong to runs. All writes take the dedicated per-org librarian lock before ledger/run changes. Encrypted envelopes contain ciphertext/nonce/tag, wrappedKey/wrapNonce/wrapTag and kekId; org id, purpose and generation are authenticated. No plaintext provider key is stored. Inbox submitter ids refer to either a person or token identity; ingestion must validate that identity and current wiki access. Receipt/proposal uniqueness is per run and tool/proposal key. Receipts are bounded to 64 KiB JSON. Ingestion and runner services own writes through the fence API.
+The librarian, a server-side agent for wiki sources, is gone. Its tables stay for one release, because the server being replaced and any rollback still use them. Nothing writes new rows. A later release drops them, once they're known to be empty.
+
+Until then, `jobs/retired-librarian.ts` clears what they hold: a submission's text, note and files after seven days, once it was imported, or when the person who made it is removed, and a finished run's attempts, receipts and events after 90 days. Purging an artifact clears the references to it. Cancelling or clearing a submission takes the librarian's own lock for its organization; the rest doesn't.
 
 **`librarian_attempts`**
 
@@ -694,5 +696,3 @@ Money columns use nonnegative bigint USD microdollars. Config caps default to ze
 | `run_id` | uuid | Required, FK librarian_runs |
 | `code` | text | Required, host terminal/claim code only |
 | `created_at` | timestamp with time zone | Required |
-
-Terminal event codes and claim events share the ledger transaction. Retention removes attempts, receipts and events after 90 days; minimal terminal run rows remain as inbox/daily dedup tombstones and proposal references. Monthly totals retain the current UTC month and previous twelve months. Raw inbox content and quarantine expire after seven days or source promotion; failures retain the reference for retry.
