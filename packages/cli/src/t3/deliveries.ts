@@ -31,6 +31,7 @@ const RouterAnswer = z.strictObject({
 });
 
 const Started = z.object({ threadId: T3Ref.shape.threadId, link: z.string().url().max(500).nullish() });
+const JobThreads = z.array(Started.pick({ threadId: true }));
 const Sent = Started.extend({ delivery: z.enum(["started", "queued"]) });
 
 const ROUTER_TITLE = "Artifacts router (read-only)";
@@ -248,8 +249,23 @@ export function deliveryHandler(
     return dir;
   };
 
-  const startFixedJob = async (spec: DeliveryJob["start"], message: string): Promise<DeliveryResult> => {
-    const valid = validateJobStart(spec);
+  const inJobProject = async (threadId: string) => {
+    if (!state.jobProject) return false;
+    try {
+      const listing = JobThreads.parse(
+        await run(["thread", "list", "--project", t3Position(state.jobProject), "--json"]),
+      );
+      return listing.some((thread) => thread.threadId === threadId);
+    } catch (error) {
+      if (error instanceof T3Error && error.kind === "missing_project") return false;
+      throw error;
+    }
+  };
+
+  const startFixedJob = async (
+    valid: NonNullable<DeliveryJob["start"]>,
+    message: string,
+  ): Promise<DeliveryResult> => {
     const existed = Boolean(state.jobProject);
     const dir = await ensureJobProject(false);
     try {
@@ -275,22 +291,22 @@ export function deliveryHandler(
         return DeliveryResult.parse(await start(job.start.t3ProjectId, job.start.title, message, "start"));
       }
       if (job.kind === "delegate" || job.kind === "source") {
+        const spec = validateJobStart(job.start);
         if (job.target) {
-          if (job.start !== undefined) validateJobStart(job.start);
+          if (job.kind !== "source") throw new T3Error("A Delegate job needs its own session.", false);
           if (job.target.threadId === state.routerThreadId)
             throw new T3Error("The T3 routing thread cannot receive work deliveries.", false);
           if (job.target.environmentId !== state.environmentId)
             throw new T3Error("The target belongs to a different T3 environment.", false);
-          try {
-            return DeliveryResult.parse(await send(job.target.threadId, message, "home"));
-          } catch (error) {
-            if (job.start && error instanceof T3Error && error.kind === "missing_thread") {
-              return await startFixedJob(job.start, message);
+          if (await inJobProject(job.target.threadId)) {
+            try {
+              return DeliveryResult.parse(await send(job.target.threadId, message, "home"));
+            } catch (error) {
+              if (!(error instanceof T3Error && error.kind === "missing_thread")) throw error;
             }
-            throw error;
           }
         }
-        return await startFixedJob(job.start, message);
+        return await startFixedJob(spec, message);
       }
       if (job.target) {
         if (job.target.threadId === state.routerThreadId)

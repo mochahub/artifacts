@@ -69,6 +69,10 @@ if (group === "project" && command === "add") {
 
 if (group === "thread" && command === "list") {
   const project = args[args.indexOf("--project") + 1];
+  if (behavior.listOffline) {
+    console.error("Temporarily offline");
+    process.exit(1);
+  }
   const byProject = behavior.threadsByProject ?? {};
   console.log(JSON.stringify(byProject[project] ?? []));
   process.exit(0);
@@ -403,10 +407,15 @@ test("if the Artifacts project was removed from T3, the connector re-adds it and
 });
 
 test("joined source sessions send with home receipt, fall back to start when gone, and retry on transient errors", async () => {
+  const jobDir = join(xdg, "artifacts", "jobs");
   const behaviorPath = join(dir, "behavior.json");
   writeFileSync(
     behaviorPath,
     JSON.stringify({
+      threadsByProject: {
+        [jobDir]: ["mcp:alive", "mcp:gone", "mcp:offline"].map((threadId) => ({ threadId })),
+        [codeDir]: [{ threadId: "mcp:code" }],
+      },
       sendErrors: {
         "mcp:gone": "missing",
         "mcp:offline": "offline",
@@ -420,6 +429,7 @@ test("joined source sessions send with home receipt, fall back to start when gon
     label: "Test Box",
     environmentId: "machine-id",
     projects: [codeDir],
+    jobProject: jobDir,
   };
   const handle = deliveryHandler(t3Runner(binary), state, () => {});
 
@@ -445,7 +455,8 @@ test("joined source sessions send with home receipt, fall back to start when gon
     title: "Session mcp:alive",
     routedBy: "home",
   });
-  expect(state.jobProject).toBeUndefined();
+  expect(state.jobProject).toBe(jobDir);
+  expect(calls()[0]?.args).toEqual(["thread", "list", "--project", jobDir, "--json"]);
 
   // 2. Joined session is gone ("The thread was not found") -> falls back to start, routedBy: "start"
   const replaced = await handle(
@@ -507,6 +518,22 @@ test("joined source sessions send with home receipt, fall back to start when gon
   );
   expect(wrongEnv).toMatchObject({ outcome: "failed", retry: false });
   expect(calls().filter((c) => c.args[1] === "start")).toHaveLength(startsBefore);
+
+  const codeTarget = { environmentId: "machine-id", threadId: "mcp:code" };
+  const fresh = await handle(makeJob({ kind: "source", target: codeTarget }), [], new Set(["mcp:code"]));
+  expect(fresh).toMatchObject({ outcome: "sent", routedBy: "start", target: { threadId: "mcp:session:2" } });
+  expect(
+    calls()
+      .filter((c) => c.args[1] === "send")
+      .map((c) => c.args[2]),
+  ).toEqual(["mcp:alive", "mcp:gone", "mcp:offline"]);
+  const delegate = await handle(makeJob({ kind: "delegate", target: codeTarget }), [], new Set());
+  expect(delegate).toMatchObject({ outcome: "failed", retry: false });
+
+  writeFileSync(behaviorPath, JSON.stringify({ listOffline: true }));
+  const pending = await handle(makeJob({ kind: "source", target: codeTarget }), [], new Set());
+  expect(pending).toMatchObject({ outcome: "failed", retry: true });
+  expect(calls().at(-1)?.args[1]).toBe("list");
 });
 
 test("missing model fails permanently with the contract sentence", async () => {
@@ -637,9 +664,7 @@ test("delegate and source enforce fixed AGENT_JOB and own Artifacts folder befor
   }
 
   // Joined source with a gone target and a malformed fallback start also fails before any T3 call.
-  for (const start of badStarts.filter(
-    (entry): entry is NonNullable<DeliveryJob["start"]> => entry !== undefined,
-  )) {
+  for (const start of badStarts) {
     const result = await handle(
       makeJob({
         kind: "source",
