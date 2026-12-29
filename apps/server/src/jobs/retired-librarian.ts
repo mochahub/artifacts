@@ -23,23 +23,15 @@ async function clearSubmission(
   deps: Deps,
   item: { id: string; orgId: string },
   still: (row: typeof librarianInbox.$inferSelect) => boolean,
-  cancel = false,
 ) {
   await deps.bucket.deletePrefix(filesOf(item.orgId, item.id));
   await deps.db.transaction(async (tx) => {
     await lockLibrarian(tx, item.orgId);
     const [row] = await tx.select().from(librarianInbox).where(eq(librarianInbox.id, item.id));
     if (!row || !still(row)) return;
-    // An older server checks this before every step, so cancelling here also stops a run it still has.
-    const open = ["queued", "extracting", "ready", "running"].includes(row.status);
     await tx
       .update(librarianInbox)
-      .set({
-        input: null,
-        note: null,
-        quarantineKey: null,
-        ...(cancel && open ? { status: "cancelled", updatedAt: deps.clock.now() } : {}),
-      })
+      .set({ input: null, note: null, quarantineKey: null })
       .where(eq(librarianInbox.id, item.id));
   });
 }
@@ -93,7 +85,10 @@ export async function retainLibrarian(deps: Deps): Promise<void> {
     );
 }
 
-/** After someone is removed: what they or their tokens submitted is cleared, and never starts. */
+/**
+ * After someone is removed: what they or their tokens submitted never starts, and is cleared. Cancelled and
+ * made due first, in one step, so if a delete then fails, the daily pass only has the clearing left to do.
+ */
 export async function purgeSubmittedSources(deps: Deps, orgId: string, personId: string): Promise<void> {
   const owned = await deps.db
     .select({ id: tokens.id })
@@ -103,10 +98,20 @@ export async function purgeSubmittedSources(deps: Deps, orgId: string, personId:
     eq(librarianInbox.orgId, orgId),
     inArray(librarianInbox.submittedBy, [personId, ...owned.map((token) => token.id)]),
   );
-  const rows = await deps.db
-    .update(librarianInbox)
-    .set({ rawExpiresAt: deps.clock.now() })
-    .where(mine)
-    .returning({ id: librarianInbox.id, orgId: librarianInbox.orgId });
-  for (const row of rows) await clearSubmission(deps, row, () => true, true);
+  const now = deps.clock.now();
+  const rows = await deps.db.transaction(async (tx) => {
+    await lockLibrarian(tx, orgId);
+    // An older server checks the status before every step, so this also stops a run it still has. The run
+    // and what it reserved are left for that server to settle.
+    await tx
+      .update(librarianInbox)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(and(mine, inArray(librarianInbox.status, ["queued", "extracting", "ready", "running"])));
+    return tx
+      .update(librarianInbox)
+      .set({ rawExpiresAt: now })
+      .where(mine)
+      .returning({ id: librarianInbox.id, orgId: librarianInbox.orgId });
+  });
+  for (const row of rows) await clearSubmission(deps, row, () => true);
 }

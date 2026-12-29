@@ -545,7 +545,7 @@ Keys and file names: 1–200 characters of `A-Za-z0-9._/-`, no leading `/`, no `
 
 The librarian, a server-side agent for wiki sources, is gone. Its tables stay for one release, because the server being replaced and any rollback still use them. Nothing writes new rows. A later release drops them, once they're known to be empty.
 
-Until then, `jobs/retired-librarian.ts` clears what they hold: a submission's text, note and files after seven days, once it was imported, or when the person who made it is removed, and a finished run's attempts, receipts and events after 90 days. Purging an artifact clears the references to it. All of it takes the librarian's own lock per organization.
+Until then, `jobs/retired-librarian.ts` clears what they hold: a submission's text, note and files after seven days, once it was imported, or when the person who made it is removed, and a finished run's attempts, receipts and events after 90 days. Purging an artifact clears the references to it. Cancelling or clearing a submission takes the librarian's own lock for its organization; the rest doesn't.
 
 **`librarian_attempts`**
 
