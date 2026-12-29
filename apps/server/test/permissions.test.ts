@@ -505,8 +505,6 @@ function expected(
     case "org.read":
     case "people.read":
       return ADMINS.includes(name) || tokenAdmins.includes(name);
-    case "librarian.manage":
-    case "librarian.logs":
     case "org.manage":
     case "people.manage":
     case "tokens.manage":

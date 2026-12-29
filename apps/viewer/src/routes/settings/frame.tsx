@@ -30,7 +30,6 @@ export const ORGANIZATION = [
   ["google", "Google sign-in"],
   ["deleted", "Deleted items"],
   ["org-tokens", "Organization tokens"],
-  ["librarian", "Librarian"],
 ] as const;
 
 function SettingsGroup({

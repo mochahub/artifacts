@@ -9,7 +9,6 @@
     "db:generate": "bun scripts/generate.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.19.0",
     "@artifacts/doc": "workspace:*",
     "@artifacts/kit": "workspace:*",
     "@artifacts/sandbox": "workspace:*",
