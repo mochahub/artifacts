@@ -71,7 +71,7 @@ start?: { t3ProjectId: string | null; title: string; agent?: { provider: string;
 One migration. It must not use a new enum value in the same transaction that adds it (all pending migrations share one).
 
 - `delivery_kind`: add `delegate`, `source`.
-- `deliveries.job jsonb null`: for `delegate`, `{ goal, run? }`. `payload` stays a `start`'s own.
+- `deliveries.job jsonb null`: for `delegate`, `{ goal, run? }`. For `source`, `{ sourceTitle }` with the explicit title or null. `payload` stays a `start`'s own.
 - `deliveries.finished_at timestamptz null`, `deliveries.outcome text null` (`done` or `stopped`): when a job's session ended, and how.
 - `connectors.runs_jobs boolean not null default false`: the connector polls with `?jobs=1`, so it knows these kinds.
 - `connectors.first_at timestamptz null`: the person asked for this machine first.
@@ -165,13 +165,13 @@ export const AddSource = z.strictObject({
 | `.pdf`, `.html` up to 10 MiB (`SOURCE_FILE_MAX`) | The file's name and size, and the note. The server never parses it | none | as `outside` | yes |
 
 - **The exact original** of text and files is kept in the version as `source/<name>`. It survives later edits, `artifacts pull` fetches it, and `ArtifactLinks.original` (`{ name, size, url }`) lets the viewer offer it as a download below the page. `url` is `/api/artifacts/:id/r/:hash`, which only ever downloads.
-- Bound the multipart read even without a declared length. Choose a single filename that `artifacts pull` can write under `source/`, with an allowed extension, and store the original as `application/octet-stream` regardless of the upload's media type. Keep the same bytes across checkpoints and reject a republish that would replace or drop the original. The usual page policy applies to the article itself.
+- Bound the multipart read even without a declared length. Choose a single filename that `artifacts pull` can write under `source/`, with an allowed extension, and store the original as `application/octet-stream` regardless of the upload's media type. Keep the same bytes across checkpoints and reject a republish that would add, replace or drop an original. Use the same filename rules for downloads, with `source.bin` for older files of other types. The usual page policy applies to the article itself.
 - Text that doesn't build as an article (a picture that isn't there, an embed) is shown as plain paragraphs instead. Keep raw HTML visible as text. Overly deep Markdown also uses the plain fallback.
 - Then a `source` job is queued, even with no machine: it waits for one. `POST /api/artifacts/:id/jobs` `{ kind: "source" }` queues one again for any source the person can edit in a wiki they can publish to: a retry, or a source an agent added.
 - **One session per wiki at a time.** If the asker's last source job in this wiki went to a session on the same machine under 45 minutes ago, that session isn't known to have stopped, and it has had fewer than 8 sources, the job's `target` is that session and the connector sends to it: T3 gives a busy session the message as its next turn. Otherwise a new session starts. A job with a `target` carries `start` too: if that session is gone, the connector starts a new one instead of failing.
 - At most 20 open source jobs per person.
 
-The message never carries the source's text, note or address. Use only an explicit title, on one line, up to 120 characters. When deriving the page title from the source, use a generated slug (`source-` and the job UUID without dashes) and use “Source” as the title for T3, including on retries. The wiki name also goes on one line.
+The message never carries the source's text, note or address. Use only the explicit title saved when adding the source, on one line, up to 120 characters. A new filing job copies that saved value even if the page has since been renamed. With no recorded title, use “Source”. When deriving the page title from the source, use a generated slug (`source-` and the job UUID without dashes) and use “Source” as the title for T3, including on retries. The wiki name also goes on one line.
 
 > File a source into the wiki "Company brain" (brain): "Q3 board notes", brain/q3-board-notes. \<url>
 >
@@ -213,7 +213,7 @@ An open editor hears about a change as `{ t: "job", id, state }` on the page's c
 ## The connector
 
 - It polls `GET /api/connectors/:id/deliveries?wait=25&jobs=1`. A poll without `jobs=1` never gets these kinds, and `runs_jobs` follows the latest poll.
-- **`target` set:** `t3 thread send`, as for comments. **Otherwise:** `t3 thread start <project> - --title <title> --provider <p> --model <m> --option <k>=<v>… --json`, with the message on stdin.
+- **Source with a target.** Validate the start settings on every job. Join with `t3 thread send` only if `t3 thread list --project` shows the assigned thread in the connector’s jobs folder. Start a fresh session if the thread or project is gone. Retry a transient listing failure. **Otherwise:** `t3 thread start <project> - --title <title> --provider <p> --model <m> --option <k>=<v>… --json`, with the message on stdin.
 - **Receipts.** A job that starts a thread reports `routedBy: "start"`. A source sent to a previous session reports `"home"` with exactly the assigned thread. If that session is gone, its replacement reports `"start"` with the new thread. Both stay on the assigned machine. Neither changes the page’s home.
 - **Its own project and fixed agent.** The connector enforces both guarantees on its side too: a `delegate` or `source` job must have `t3ProjectId: null` and the exact fixed `AGENT_JOB` agent (`claudeAgent`, `claude-opus-5-6`, `effort=low`). With `t3ProjectId: null` it uses a T3 project of its own, titled **Artifacts**, in an empty `jobs` folder in the CLI's config directory. A job never runs in one of the person's code folders. It makes the folder and runs `t3 project add` the first time a job needs it, remembers the folder as `jobProject` in `connector.json`, and reports its threads in the heartbeat. Keep the folder out of the project picker. Its threads go first in the list, newest first, which holds 100, so a busy machine never leaves a job out. If the project is gone from T3 later, it adds it again and retries once.
 - **What T3 really answers** (0.1.18, checked 2026-12-29):
