@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentJob, Connector, Run } from "@artifacts/schema";
-import { SOURCE_FILE_MAX } from "@artifacts/schema/constants";
+import { SOURCE_FILE_MAX, SOURCE_TEXT_MAX } from "@artifacts/schema/constants";
 import { fileSize } from "../format.ts";
 import { bannerOf, placeFor, standingOf } from "./copy.ts";
 import { EMPTY, problemWith, sharedDraft, sourceForm } from "./source.ts";
@@ -88,6 +88,12 @@ describe("where a Delegate job runs", () => {
     });
     expect(placeFor([machine("MacBook"), machine("Desk", { first: true, online: false })]).text).toBe(starts);
   });
+  test("with none asked for, the oldest online, however the list arrives", () => {
+    const old = machine("MacBook", { id: "01a" });
+    const newer = machine("Desk", { id: "01b" });
+    expect(placeFor([newer, old]).text).toBe(starts);
+    expect(placeFor([old, newer]).text).toBe(starts);
+  });
   test("offline", () =>
     expect(placeFor([machine("MacBook", { online: false })])).toEqual({
       start: true,
@@ -133,6 +139,16 @@ describe("adding a source", () => {
     expect(file("A.PDF", 10)).toBeNull();
     expect(file("a.docx", 10)).toContain(".pdf");
     expect(file("a.pdf", SOURCE_FILE_MAX + 1)).toContain("10 MB");
+    expect(file("a.pdf", SOURCE_TEXT_MAX + 1)).toBeNull();
+    // The limit goes by the extension, however it's typed.
+    for (const name of ["a.md", "a.txt", "Notes.MD", "Notes.Txt"]) {
+      expect(file(name, SOURCE_TEXT_MAX)).toBeNull();
+      expect(file(name, SOURCE_TEXT_MAX + 1)).toBe("Text files can be up to 1 MB.");
+    }
+    for (const name of ["a.html", "Survey.Pdf"]) {
+      expect(file(name, SOURCE_FILE_MAX)).toBeNull();
+      expect(file(name, SOURCE_FILE_MAX + 1)).toBe("Files can be up to 10 MB.");
+    }
     expect(problemWith({ ...EMPTY, kind: "text", text: " " })).toContain("text");
   });
   test("what another app shares", () => {
@@ -154,12 +170,6 @@ describe("adding a source", () => {
     expect(share({ files: new File(["a"], "a.txt") })).toMatchObject({ kind: "file", outside: true });
   });
   test("sizes", () => {
-    expect([1, 840, 12_400, 999_600, 3_400_000].map(fileSize)).toEqual([
-      "1 byte",
-      "840 bytes",
-      "12 KB",
-      "1 MB",
-      "3.4 MB",
-    ]);
+    expect([840, 1024, 12_000, 3_400_000].map(fileSize)).toEqual(["840 B", "1 KB", "11.7 KB", "3.2 MB"]);
   });
 });

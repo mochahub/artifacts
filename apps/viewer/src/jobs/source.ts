@@ -45,6 +45,8 @@ export function problemWith(draft: Draft): string | null {
   if (!draft.file?.size) return "Choose a file that isn't empty.";
   const name = draft.file.name.toLowerCase();
   if (!FILE_TYPES.some((type) => name.endsWith(type))) return "Choose a .txt, .md, .pdf or .html file.";
+  // Text is read into the page itself, so it has the same limit as pasted text.
+  if (/\.(txt|md)$/.test(name) && draft.file.size > SOURCE_TEXT_MAX) return "Text files can be up to 1 MB.";
   return draft.file.size > SOURCE_FILE_MAX ? "Files can be up to 10 MB." : null;
 }
 

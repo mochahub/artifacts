@@ -1,8 +1,10 @@
-import type { AgentJob, Connector, DocState, WikiPage, WikiSpace } from "@artifacts/schema";
+import { readFileSync } from "node:fs";
+import type { AgentJob, Connector, DocState, SourceAdded, WikiPage, WikiSpace } from "@artifacts/schema";
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
 import { BoardFixture, checkout, firePointer, seedBoard } from "./boards-real.ts";
 import { auth, box, overflowsSideways, watchErrors } from "./helpers.ts";
 import { agentJob, connector, screens } from "./jobs-fixtures.ts";
+import { BASE_URL } from "./stack.ts";
 
 /** Agent jobs in the viewer (17). The pages, boards and runs are the server's; job states are put in its answers. */
 test.use({ serviceWorkers: "block" });
@@ -15,28 +17,19 @@ async function seedWiki(page: Page, wiki: string, name = "Company brain") {
   const made = await page.request.post("/api/wikis", { headers: auth(), data: { slug: wiki, name } });
   expect(made.ok(), await made.text()).toBe(true);
 }
-async function publish(page: Page, wiki: string, slug: string, title: string, meta = {}) {
-  const response = await page.request.post("/api/mcp", {
-    headers: { ...auth(), Accept: "application/json, text/event-stream" },
-    data: {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "artifacts_publish_article",
-        arguments: {
-          project: wiki,
-          slug,
-          title,
-          summary: `${title}, in a line.`,
-          markdown: `# ${title}\n\nTeam is $12 a seat each month.`,
-          ...meta,
-        },
-      },
-    },
-  });
-  const result = await response.json();
-  expect(result.result?.isError ?? !!result.error, JSON.stringify(result)).toBeFalsy();
+/**
+ * A page with nothing asked of an agent: a source added in the browser, its job cancelled. Publishing it
+ * through the MCP would spend the 30 articles a minute that every spec's one token shares.
+ */
+async function addPage(page: Page, wiki: string, title: string) {
+  const text = `# ${title}\n\nTeam is $12 a seat each month.`;
+  const headers = { Origin: BASE_URL, "X-Artifacts-Request": "1" };
+  const source = JSON.stringify({ id: crypto.randomUUID(), kind: "text", title, text });
+  const made = await page.request.post(`/api/wikis/${wiki}/sources`, { headers, multipart: { source } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { job, slug } = (await made.json()) as SourceAdded;
+  const cancelled = await page.request.post(`/api/jobs/${job.id}/cancel`, { headers, data: {} });
+  expect(cancelled.ok(), await cancelled.text()).toBe(true);
   return (await (await page.request.get(`/api/artifacts/by-slug/${wiki}/${slug}`)).json()).id as string;
 }
 
@@ -92,7 +85,7 @@ test("a page's banner says where its job stands, and each action does what it sa
 }, info) => {
   const wiki = slugFor(info, "jobs-page");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "pricing", "Pricing");
+  const id = await addPage(page, wiki, "Pricing");
   let job: AgentJob | null = null;
   await withJob(page, id, () => job);
   const posted: { path: string; body: unknown }[] = [];
@@ -152,7 +145,7 @@ test("typing takes the pen back from a real run, and arriving changes don't", as
   const errors = watchErrors(page);
   const wiki = slugFor(info, "jobs-type");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "pricing", "Pricing");
+  const id = await addPage(page, wiki, "Pricing");
   await openEditor(page, wiki);
   await startRun(page, id);
   await expect(banner(page)).toContainText("Claude has the pen. Typing takes it back.");
@@ -194,7 +187,7 @@ test("drawing takes the pen back from a real run", async ({ page }) => {
 test("the Delegate sheet names the machine, and says what's missing", async ({ page }, info) => {
   const wiki = slugFor(info, "jobs-ask");
   await seedWiki(page, wiki);
-  await publish(page, wiki, "pricing", "Pricing");
+  await addPage(page, wiki, "Pricing");
   let machines: Connector[] = [];
   await withMachines(page, () => machines);
   const sheet = page.getByRole("dialog");
@@ -267,15 +260,16 @@ test("each source says where it stands, and can be filed or tried again", async 
         "Try again",
       ],
       ["cited", "Team notes", { citedBy: 3 }, "Cited by 3 pages", null],
-      ["uncited", "Hiring plan", { citedBy: 0 }, "No page cites it yet", "File it"],
+      ["hiring-plan", "Hiring plan", { citedBy: 0 }, "No page cites it yet", "File it"],
     ];
-  const ids = new Map<string, string>();
-  for (const [slug, title] of rows) ids.set(slug, await publish(page, wiki, slug, title, { role: "source" }));
+  const id = await addPage(page, wiki, "Hiring plan");
   const patches = new Map(rows.map(([slug, , patch]) => [slug, patch]));
   await page.route(`**/api/wikis/${wiki}`, async (route) => {
     const response = await route.fetch();
     const space = (await response.json()) as WikiSpace;
-    const sources = space.sources.map((row) => ({ ...row, job: null, ...patches.get(row.slug) }));
+    // The one real source, once in each state.
+    const [real] = space.sources;
+    const sources = rows.map(([slug, title]) => ({ ...real, slug, title, job: null, ...patches.get(slug) }));
     await route.fulfill({ response, json: { ...space, sources } });
   });
   await page.goto(`/${wiki}`);
@@ -297,14 +291,14 @@ test("each source says where it stands, and can be filed or tried again", async 
 
   const asked: unknown[] = [];
   let refuse = true;
-  await page.route(`**/api/artifacts/${ids.get("uncited")}/jobs`, (route) => {
+  await page.route(`**/api/artifacts/${id}/jobs`, (route) => {
     asked.push(route.request().postDataJSON());
     if (refuse)
       return route.fulfill({
         status: 409,
         json: { error: { code: "conflict", message: "You have 20 sources waiting already." } },
       });
-    patches.set("uncited", { job: source("starting"), citedBy: 0 });
+    patches.set("hiring-plan", { job: source("starting"), citedBy: 0 });
     return route.fulfill({ status: 201, json: source("starting") });
   });
   const row = page.locator(".source").filter({ hasText: "Hiring plan" });
@@ -388,6 +382,16 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
   await open.click();
   await sheet.getByRole("button", { name: "File", exact: true }).click();
   const picker = sheet.locator("input[type=file]");
+  await expect(sheet).toContainText("PDF or HTML up to 10 MB, text or Markdown up to 1 MB.");
+  await screens(page, info, "add-file-empty");
+  await picker.setInputFiles({
+    name: "NOTES.MD",
+    mimeType: "text/markdown",
+    buffer: Buffer.alloc(1024 * 1024 + 1, "a"),
+  });
+  await add.click();
+  await expect(sheet.getByRole("alert")).toHaveText("Text files can be up to 1 MB.");
+  await screens(page, info, "add-file-too-big");
   await picker.setInputFiles({
     name: "deck.pptx",
     mimeType: "application/octet-stream",
@@ -400,7 +404,7 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
     mimeType: "application/pdf",
     buffer: Buffer.alloc(12_000, "a"),
   });
-  await expect(sheet).toContainText("survey.pdf, 12 KB");
+  await expect(sheet).toContainText("survey.pdf, 11.7 KB");
   await screens(page, info, "add-file");
   await add.click();
   await expect(sheet).toHaveCount(0);
@@ -408,22 +412,69 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
   expect(await overflowsSideways(page)).toBe(false);
 });
 
-test("the original of a source is a download under its page", async ({ page }, info) => {
-  const wiki = slugFor(info, "jobs-original");
+test("sources on the real server: added, waiting for a machine, and their originals come back", async ({
+  page,
+}, info) => {
+  const errors = watchErrors(page);
+  const wiki = slugFor(info, "jobs-real");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "survey", "Pricing survey", { role: "source" });
-  const url = `/api/artifacts/${id}/r/${"a".repeat(64)}`;
-  await page.route(`**/api/artifacts/${id}/links`, async (route) => {
-    const response = await route.fetch();
-    const original = { name: "survey.pdf", size: 3_400_000, url };
-    await route.fulfill({ response, json: { ...(await response.json()), original } });
-  });
-  await page.goto(`/${wiki}/survey/doc`);
-  const link = page.getByRole("link", { name: /Download the original/ });
-  await expect(link).toContainText("survey.pdf, 3.4 MB");
-  await expect(link).toHaveAttribute("href", url);
-  await expect(link).toHaveAttribute("download", "survey.pdf");
+  await addPage(page, wiki, "Hiring plan");
+  await page.goto(`/${wiki}`);
+  const row = (title: string) =>
+    page.locator(".source").filter({ has: page.getByText(title, { exact: true }) });
+  // One an agent published, with no job yet: File it queues the real one.
+  await expect(row("Hiring plan")).toContainText("No page cites it yet");
+  await row("Hiring plan").getByRole("button", { name: "File it: Hiring plan" }).click();
+  await expect(row("Hiring plan")).toContainText("Waiting for a machine");
+
+  const sheet = page.getByRole("dialog", { name: "Add a source" });
+  const open = async (kind: string) => {
+    await page.getByRole("button", { name: "Add a source" }).click();
+    await sheet.getByRole("button", { name: kind, exact: true }).click();
+  };
+  const add = async () => {
+    const answer = page.waitForResponse(`**/api/wikis/${wiki}/sources`);
+    await sheet.getByRole("button", { name: "Add source" }).click();
+    const response = await answer;
+    expect(response.status(), await response.text()).toBe(201);
+    await expect(sheet).toHaveCount(0);
+    return (await response.json()) as SourceAdded;
+  };
+  await open("Link");
+  await sheet.getByLabel("Address").fill("https://example.com/report#part");
+  const link = await add();
+  expect(link.job).toMatchObject({ kind: "source", state: "waiting", machine: null, mine: true });
+  await expect(row("example.com/report")).toContainText("Waiting for a machine");
+  await expect(row("example.com/report")).toContainText("Untrusted");
+
+  await open("Text");
+  await sheet.getByLabel("Text", { exact: true }).fill("We agreed to raise Team to $14.");
+  await sheet.getByLabel("Title (optional)").fill("Q3 board notes");
+  await add();
+  await expect(row("Q3 board notes")).toContainText("Waiting for a machine");
+  await expect(row("Q3 board notes")).not.toContainText("Untrusted");
+
+  await open("File");
+  const bytes = Buffer.alloc(12_000, "%PDF-1.7 ");
+  await sheet
+    .locator("input[type=file]")
+    .setInputFiles({ name: "survey.pdf", mimeType: "application/pdf", buffer: bytes });
+  await sheet.getByLabel("From outside your team").check();
+  const file = await add();
+  await expect(row("survey.pdf")).toContainText("Untrusted");
+  await screens(page, info, "sources-real");
+  await page.goto(`/${wiki}/${file.slug}/doc`);
+  await expect(page.locator(".article")).toContainText("survey.pdf (11.7 KB)");
+  const original = page.getByRole("link", { name: /Download the original/ });
+  await expect(original).toContainText("survey.pdf, 11.7 KB");
   await screens(page, info, "source-original");
+  const download = page.waitForEvent("download");
+  await original.click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("survey.pdf");
+  expect(readFileSync(await saved.path()).equals(bytes)).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`/${file.slug}/doc$`));
+  expect(errors).toEqual([]);
 });
 
 test("a share from another app: pick the wiki, and old inbox links lead to the wiki", async ({

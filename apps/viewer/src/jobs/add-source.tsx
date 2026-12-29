@@ -120,7 +120,9 @@ function SourceForm({
             {file ? "Change" : "Choose a file"}
           </button>
           <div class="grow ss">
-            {file ? `${file.name}, ${fileSize(file.size)}` : "Text, Markdown, PDF or HTML, up to 10 MB."}
+            {file
+              ? `${file.name}, ${fileSize(file.size)}`
+              : "PDF or HTML up to 10 MB, text or Markdown up to 1 MB."}
           </div>
           <input
             ref={picker}
