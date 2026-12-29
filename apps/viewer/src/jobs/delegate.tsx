@@ -4,6 +4,7 @@ import { RUN_GOAL_MAX } from "@artifacts/schema/constants";
 import { useSignal } from "@preact/signals";
 import { Pencil } from "lucide-preact";
 import { ApiFailure, message, post } from "../api.ts";
+import { useKeyboardInset } from "../components/keyboard.ts";
 import { Sheet } from "../components/sheet.tsx";
 import { usePoll } from "../poll.ts";
 import { AGENT, bannerOf, placeFor } from "./copy.ts";
@@ -31,6 +32,7 @@ const startDelegate = (artifactId: string, goal: string) =>
 
 export function DelegateSheet({ artifactId, placeholder, onClose, onStarted }: DelegateProps) {
   const machines = usePoll<Connector[]>("/api/connectors", 15_000, { fresh: true });
+  useKeyboardInset();
   const goal = useSignal("");
   const busy = useSignal(false);
   const error = useSignal<string | null>(null);

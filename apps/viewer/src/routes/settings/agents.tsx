@@ -54,60 +54,49 @@ export function Agents() {
           <ul class="agent-branches">
             {machines.data.value.map((machine) => (
               <li class="agent-branch" key={machine.id}>
-                <details class="agent-node">
-                  <summary>
-                    <span class="tt">{machine.label}</span>
-                    <span class="ss">
-                      {machine.online ? "Online" : "Offline"},{" "}
-                      {platforms[machine.platform] ?? machine.platform}
-                      {", "}
-                      {plural(machine.projects.length, "project")}
-                    </span>
-                    {several && machine.first && <span class="ss">Used first for agent jobs</span>}
-                    {machine.runsJobs === false && (
-                      <span class="ss agent-old">
-                        Can't run agent jobs yet. Run <code>artifacts upgrade</code> there and restart the
-                        connector.
+                <div class="agent-node">
+                  <details>
+                    <summary>
+                      <span class="tt">{machine.label}</span>
+                      <span class="ss">
+                        {machine.online ? "Online" : "Offline"},{" "}
+                        {platforms[machine.platform] ?? machine.platform}
+                        {", "}
+                        {plural(machine.projects.length, "project")}
                       </span>
-                    )}
-                  </summary>
-                  <dl class="agent-facts">
-                    <dt>Last heartbeat</dt>
-                    <dd>
-                      <time
-                        dateTime={machine.lastSeenAt}
-                        title={new Date(machine.lastSeenAt).toLocaleString()}
-                      >
-                        {ago(machine.lastSeenAt)}
-                      </time>
-                    </dd>
-                    <dt>Server endpoint</dt>
-                    <dd>{machine.serverOrigin ?? "Awaiting endpoint report"}</dd>
-                    <dt>Connector version</dt>
-                    <dd>{machine.version}</dd>
-                    <dt>T3 environment</dt>
-                    <dd>
-                      <code>{machine.environmentId}</code>
-                    </dd>
-                    {machine.projects.length > 0 && (
-                      <>
-                        <dt>Projects</dt>
-                        <dd>{machine.projects.map(({ name }) => name).join(", ")}</dd>
-                      </>
-                    )}
-                  </dl>
-                  <div class="agent-acts">
-                    {several && machine.runsJobs && !machine.first && (
-                      <button
-                        type="button"
-                        class="btn soft fit"
-                        disabled={choosing.value !== null}
-                        onClick={() => useFirst(machine.id)}
-                        aria-label={`Use ${machine.label} first`}
-                      >
-                        Use first
-                      </button>
-                    )}
+                      {several && machine.first && <span class="ss">Used first for agent jobs</span>}
+                      {machine.runsJobs === false && (
+                        <span class="ss agent-old">
+                          Can't run agent jobs yet. Run <code>artifacts upgrade</code> there and restart the
+                          connector.
+                        </span>
+                      )}
+                    </summary>
+                    <dl class="agent-facts">
+                      <dt>Last heartbeat</dt>
+                      <dd>
+                        <time
+                          dateTime={machine.lastSeenAt}
+                          title={new Date(machine.lastSeenAt).toLocaleString()}
+                        >
+                          {ago(machine.lastSeenAt)}
+                        </time>
+                      </dd>
+                      <dt>Server endpoint</dt>
+                      <dd>{machine.serverOrigin ?? "Awaiting endpoint report"}</dd>
+                      <dt>Connector version</dt>
+                      <dd>{machine.version}</dd>
+                      <dt>T3 environment</dt>
+                      <dd>
+                        <code>{machine.environmentId}</code>
+                      </dd>
+                      {machine.projects.length > 0 && (
+                        <>
+                          <dt>Projects</dt>
+                          <dd>{machine.projects.map(({ name }) => name).join(", ")}</dd>
+                        </>
+                      )}
+                    </dl>
                     <button
                       type="button"
                       class="btn soft fit"
@@ -117,8 +106,19 @@ export function Agents() {
                     >
                       {revoking.value === machine.id ? "Revoking…" : "Revoke"}
                     </button>
-                  </div>
-                </details>
+                  </details>
+                  {several && machine.runsJobs && !machine.first && (
+                    <button
+                      type="button"
+                      class="btn soft fit"
+                      disabled={choosing.value !== null}
+                      onClick={() => useFirst(machine.id)}
+                      aria-label={`Use ${machine.label} first`}
+                    >
+                      Use first
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

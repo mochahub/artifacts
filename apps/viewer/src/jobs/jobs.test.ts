@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentJob, Connector, Run } from "@artifacts/schema";
-import { SOURCE_FILE_MAX } from "@artifacts/schema/constants";
+import { SOURCE_FILE_MAX, SOURCE_TEXT_MAX } from "@artifacts/schema/constants";
 import { fileSize } from "../format.ts";
 import { bannerOf, placeFor, standingOf } from "./copy.ts";
 import { EMPTY, problemWith, sharedDraft, sourceForm } from "./source.ts";
@@ -82,11 +82,16 @@ describe("a source's row", () => {
 describe("where a Delegate job runs", () => {
   const starts = "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes.";
   test("the machine used first, if it's online", () => {
-    expect(placeFor([machine("Desk"), machine("MacBook", { first: true })])).toEqual({
+    // The list is already in the server's order. More than one, and which can edit the page is its to say.
+    const other = " If agents there can't edit this page, it goes to another of your machines that can.";
+    expect(placeFor([machine("MacBook", { first: true }), machine("Desk")])).toEqual({
       start: true,
-      text: starts,
+      text: `${starts}${other}`,
     });
-    expect(placeFor([machine("MacBook"), machine("Desk", { first: true, online: false })]).text).toBe(starts);
+    expect(placeFor([machine("Old", { runsJobs: false }), machine("MacBook")]).text).toBe(starts);
+    expect(placeFor([machine("Desk", { first: true, online: false }), machine("MacBook")]).text).toBe(
+      `${starts}${other}`,
+    );
   });
   test("offline", () =>
     expect(placeFor([machine("MacBook", { online: false })])).toEqual({
@@ -133,6 +138,16 @@ describe("adding a source", () => {
     expect(file("A.PDF", 10)).toBeNull();
     expect(file("a.docx", 10)).toContain(".pdf");
     expect(file("a.pdf", SOURCE_FILE_MAX + 1)).toContain("10 MB");
+    expect(file("a.pdf", SOURCE_TEXT_MAX + 1)).toBeNull();
+    // The limit goes by the extension, however it's typed.
+    for (const name of ["a.md", "a.txt", "Notes.MD", "Notes.Txt"]) {
+      expect(file(name, SOURCE_TEXT_MAX)).toBeNull();
+      expect(file(name, SOURCE_TEXT_MAX + 1)).toBe("Text files can be up to 1 MB.");
+    }
+    for (const name of ["a.html", "Survey.Pdf"]) {
+      expect(file(name, SOURCE_FILE_MAX)).toBeNull();
+      expect(file(name, SOURCE_FILE_MAX + 1)).toBe("Files can be up to 10 MB.");
+    }
     expect(problemWith({ ...EMPTY, kind: "text", text: " " })).toContain("text");
   });
   test("what another app shares", () => {
@@ -150,16 +165,19 @@ describe("adding a source", () => {
     expect(share({ text: "Worth reading", url: "https://example.com" })).toMatchObject({
       note: "Worth reading",
     });
+    // Exactly as it came, line breaks and indentation included.
+    const code = "\n    indented\r\n\ttabbed\n\n";
+    expect(share({ text: code })).toMatchObject({ kind: "text", text: code });
+    expect(JSON.parse(String(sourceForm(share({ text: code }), "id-4").get("source"))).text).toBe(code);
+    expect(share({ text: "  https://example.com/a\n" })).toMatchObject({
+      kind: "link",
+      url: "https://example.com/a",
+      note: "",
+    });
     expect(share({ text: "Two words" })).toMatchObject({ kind: "text", text: "Two words", outside: true });
     expect(share({ files: new File(["a"], "a.txt") })).toMatchObject({ kind: "file", outside: true });
   });
   test("sizes", () => {
-    expect([1, 840, 12_400, 999_600, 3_400_000].map(fileSize)).toEqual([
-      "1 byte",
-      "840 bytes",
-      "12 KB",
-      "1 MB",
-      "3.4 MB",
-    ]);
+    expect([840, 1024, 12_000, 3_400_000].map(fileSize)).toEqual(["840 B", "1 KB", "11.7 KB", "3.2 MB"]);
   });
 });

@@ -4,6 +4,18 @@
   gap: 12px;
   min-width: 0;
 }
+/* Work for an agent has the kit's plain corners, not its round ends. Sizes to press are unchanged. */
+.job-form :is(.btn, .seg, .field),
+.job-acts .btn {
+  border-radius: 12px;
+}
+.job-form .seg button {
+  border-radius: 9px;
+}
+/* Resting fields are seen without focus: 3 to 1 against the sheet and the field, light and dark. */
+.job-form .field:not(:focus) {
+  border: 1px solid color-mix(in srgb, var(--tx2) 80%, var(--card));
+}
 .job-form p {
   margin: 0;
 }

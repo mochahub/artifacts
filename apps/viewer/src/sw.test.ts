@@ -282,6 +282,21 @@ describe("what Android shares", () => {
     expect(worker.fetched).toEqual([]);
   });
 
+  test("keeps its text byte for byte", async () => {
+    const worker = load();
+    const text = "\n    indented\n\ttabbed\n\n";
+    const request = new Request(`${ORIGIN}/inbox/share`, {
+      method: "POST",
+      headers: { "Content-Type": "multipart/form-data; boundary=b" },
+      body: `--b\r\nContent-Disposition: form-data; name="text"\r\n\r\n${text}\r\n--b--\r\n`,
+    });
+    const to = new URL((await worker.request(request))?.headers.get("Location") ?? "");
+    const given = await worker.request(
+      new Request(`${ORIGIN}/_shared-source/${to.searchParams.get("share")}`),
+    );
+    expect((await given?.formData())?.get("text")).toBe(text);
+  });
+
   test("is let go when it's too much to hold", async () => {
     const worker = load();
     const form = new FormData();

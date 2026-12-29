@@ -5,6 +5,7 @@ import { Check, Copy, X } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { message, post } from "../api.ts";
 import { AgentMark, Avatar } from "../components/cards.tsx";
+import { useKeyboardInset } from "../components/keyboard.ts";
 import { Sheet } from "../components/sheet.tsx";
 import { agentShort, ago, capitalize, plural } from "../format.ts";
 import { askInstall, shouldAsk } from "../notify.ts";
@@ -27,26 +28,6 @@ export function useStillWriting(artifact: Artifact, text: string) {
     const timer = setInterval(ping, WRITING_PING_MS);
     return () => clearInterval(timer);
   }, [writing, artifact.id]);
-}
-
-/** Keeps a sheet on top of the on-screen keyboard (06). */
-function useKeyboardInset() {
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const place = () => {
-      const covered = window.innerHeight - viewport.height - viewport.offsetTop;
-      document.documentElement.style.setProperty("--keyboard", `${Math.max(10, covered + 10)}px`);
-    };
-    place();
-    viewport.addEventListener("resize", place);
-    viewport.addEventListener("scroll", place);
-    return () => {
-      viewport.removeEventListener("resize", place);
-      viewport.removeEventListener("scroll", place);
-      document.documentElement.style.removeProperty("--keyboard");
-    };
-  }, []);
 }
 
 export type Draft = { pageKey: string; anchor: Anchor | null; where: string; quote?: string };

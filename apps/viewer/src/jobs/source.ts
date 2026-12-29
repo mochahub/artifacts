@@ -45,6 +45,8 @@ export function problemWith(draft: Draft): string | null {
   if (!draft.file?.size) return "Choose a file that isn't empty.";
   const name = draft.file.name.toLowerCase();
   if (!FILE_TYPES.some((type) => name.endsWith(type))) return "Choose a .txt, .md, .pdf or .html file.";
+  // Text is read into the page itself, so it has the same limit as pasted text.
+  if (/\.(txt|md)$/.test(name) && draft.file.size > SOURCE_TEXT_MAX) return "Text files can be up to 1 MB.";
   return draft.file.size > SOURCE_FILE_MAX ? "Files can be up to 10 MB." : null;
 }
 
@@ -73,10 +75,11 @@ export const addSource = (wiki: string, draft: Draft, id: string) =>
 
 /** What another app shared. Android puts a page's address in `text` as often as in `url`. */
 export function sharedDraft(form: FormData): Draft {
-  const read = (name: string) => {
+  const exact = (name: string) => {
     const value = form.get(name);
-    return typeof value === "string" ? value.trim() : "";
+    return typeof value === "string" ? value : "";
   };
+  const read = (name: string) => exact(name).trim();
   const file = form.get("files");
   const text = read("text");
   const title = read("title").slice(0, 120);
@@ -86,5 +89,6 @@ export function sharedDraft(form: FormData): Draft {
   if (file instanceof File && file.size)
     return { ...draft, kind: "file", file, note: text.slice(0, SOURCE_NOTE_MAX) };
   if (url) return { ...draft, kind: "link", url, note: text === url ? "" : text.slice(0, SOURCE_NOTE_MAX) };
-  return { ...draft, kind: "text", text };
+  // The text is evidence: its indentation and last line breaks stay as they came.
+  return { ...draft, kind: "text", text: exact("text") };
 }

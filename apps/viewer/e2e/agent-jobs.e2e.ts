@@ -1,8 +1,10 @@
-import type { AgentJob, Connector, DocState, WikiPage, WikiSpace } from "@artifacts/schema";
+import { readFileSync } from "node:fs";
+import type { AgentJob, Connector, DocState, SourceAdded, WikiPage, WikiSpace } from "@artifacts/schema";
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
 import { BoardFixture, checkout, firePointer, seedBoard } from "./boards-real.ts";
 import { auth, box, overflowsSideways, watchErrors } from "./helpers.ts";
 import { agentJob, connector, screens } from "./jobs-fixtures.ts";
+import { BASE_URL } from "./stack.ts";
 
 /** Agent jobs in the viewer (17). The pages, boards and runs are the server's; job states are put in its answers. */
 test.use({ serviceWorkers: "block" });
@@ -15,28 +17,19 @@ async function seedWiki(page: Page, wiki: string, name = "Company brain") {
   const made = await page.request.post("/api/wikis", { headers: auth(), data: { slug: wiki, name } });
   expect(made.ok(), await made.text()).toBe(true);
 }
-async function publish(page: Page, wiki: string, slug: string, title: string, meta = {}) {
-  const response = await page.request.post("/api/mcp", {
-    headers: { ...auth(), Accept: "application/json, text/event-stream" },
-    data: {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "artifacts_publish_article",
-        arguments: {
-          project: wiki,
-          slug,
-          title,
-          summary: `${title}, in a line.`,
-          markdown: `# ${title}\n\nTeam is $12 a seat each month.`,
-          ...meta,
-        },
-      },
-    },
-  });
-  const result = await response.json();
-  expect(result.result?.isError ?? !!result.error, JSON.stringify(result)).toBeFalsy();
+/**
+ * A page with nothing asked of an agent: a source added in the browser, its job cancelled. Publishing it
+ * through the MCP would spend the 30 articles a minute that every spec's one token shares.
+ */
+async function addPage(page: Page, wiki: string, title: string) {
+  const text = `# ${title}\n\nTeam is $12 a seat each month.`;
+  const headers = { Origin: BASE_URL, "X-Artifacts-Request": "1" };
+  const source = JSON.stringify({ id: crypto.randomUUID(), kind: "text", title, text });
+  const made = await page.request.post(`/api/wikis/${wiki}/sources`, { headers, multipart: { source } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { job, slug } = (await made.json()) as SourceAdded;
+  const cancelled = await page.request.post(`/api/jobs/${job.id}/cancel`, { headers, data: {} });
+  expect(cancelled.ok(), await cancelled.text()).toBe(true);
   return (await (await page.request.get(`/api/artifacts/by-slug/${wiki}/${slug}`)).json()).id as string;
 }
 
@@ -92,7 +85,7 @@ test("a page's banner says where its job stands, and each action does what it sa
 }, info) => {
   const wiki = slugFor(info, "jobs-page");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "pricing", "Pricing");
+  const id = await addPage(page, wiki, "Pricing");
   let job: AgentJob | null = null;
   await withJob(page, id, () => job);
   const posted: { path: string; body: unknown }[] = [];
@@ -146,13 +139,23 @@ test("a board's banner says the same, from the page's state", async ({ page }, i
     await thumbs(page);
     await screens(page, info, `board-${state}`);
   }
+  job = null;
+  await withMachines(page, () => [connector("MacBook")]);
+  await page.goto(relay.url);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Delegate", exact: true }).first().click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("What should the agent do").fill("Turn this sketch into phone mocks");
+  await expect(sheet).toContainText("Starts a T3 session on MacBook, with Opus 5.6 at low effort.");
+  await expect(sheet.getByRole("button", { name: "Start" })).toBeEnabled();
+  await screens(page, info, "board-delegate");
 });
 
 test("typing takes the pen back from a real run, and arriving changes don't", async ({ page }, info) => {
   const errors = watchErrors(page);
   const wiki = slugFor(info, "jobs-type");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "pricing", "Pricing");
+  const id = await addPage(page, wiki, "Pricing");
   await openEditor(page, wiki);
   await startRun(page, id);
   await expect(banner(page)).toContainText("Claude has the pen. Typing takes it back.");
@@ -172,7 +175,17 @@ test("typing takes the pen back from a real run, and arriving changes don't", as
   expect(errors).toEqual([]);
 });
 
-test("drawing takes the pen back from a real run", async ({ page }) => {
+async function draw(page: Page, info: TestInfo) {
+  await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: /Pen/ }).first().click();
+  const area = await box(page, ".bed .cv.board");
+  const [x, y] = [area.x + area.w / 2, area.y + area.h / 2];
+  const type = info.project.use.hasTouch ? "touch" : "mouse";
+  await firePointer(page, "pointerdown", x, y, type, 1);
+  for (let i = 1; i < 6; i++) await firePointer(page, "pointermove", x + i * 8, y + i * 3, type, 1);
+  await firePointer(page, "pointerup", x + 48, y + 18, type, 1);
+}
+
+test("drawing takes the pen back from a real run", async ({ page }, info) => {
   const relay = new BoardFixture(checkout());
   await seedBoard(page, { relay });
   await page.goto(relay.url);
@@ -180,21 +193,91 @@ test("drawing takes the pen back from a real run", async ({ page }) => {
   await expect(page.locator(".bed .cv.board[data-ready='1']")).toBeVisible({ timeout: 15_000 });
   await startRun(page, relay.id);
   await expect(banner(page)).toContainText("Claude has the pen. Drawing takes it back.");
-  await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: /Pen/ }).first().click();
-  const area = await box(page, ".bed .cv.board");
-  const [x, y] = [area.x + area.w / 2, area.y + area.h / 2];
-  const type = test.info().project.use.hasTouch ? "touch" : "mouse";
-  await firePointer(page, "pointerdown", x, y, type, 1);
-  for (let i = 1; i < 6; i++) await firePointer(page, "pointermove", x + i * 8, y + i * 3, type, 1);
-  await firePointer(page, "pointerup", x + 48, y + 18, type, 1);
+  await draw(page, info);
   await expect.poll(() => activeRuns(page, relay.id)).toBe(0);
   await expect(banner(page)).toHaveCount(0);
+});
+
+test("a board never says an agent has the pen before the page's state does", async ({ page }, info) => {
+  const relay = new BoardFixture(checkout());
+  await seedBoard(page, { relay });
+  // The board already lists the run a machine opened when it took the job. The page's state is late.
+  await startRun(page, relay.id);
+  let answer: "wait" | "fail" | "starting" = "wait";
+  const waiting: (() => void)[] = [];
+  await page.route(`**/api/artifacts/${relay.id}/doc`, async (route) => {
+    if (answer === "wait") await new Promise<void>((resolve) => waiting.push(resolve));
+    if (answer !== "starting") return route.fulfill({ status: 503, json: {} });
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), job: agentJob("starting") } });
+  });
+  const edit = async () => {
+    const board = page.waitForResponse(`**/api/artifacts/${relay.id}/board`);
+    await page.goto(relay.url);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.locator(".bed .cv.board[data-ready='1']")).toBeVisible({ timeout: 15_000 });
+    expect((await (await board).json()).runs[0].status).toBe("active");
+  };
+  await edit();
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+  answer = "starting";
+  for (const go of waiting) go();
+  await expect(banner(page)).toContainText("Starting on MacBook. Drawing cancels it.");
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+
+  answer = "fail";
+  const failed = page.waitForResponse(`**/api/artifacts/${relay.id}/doc`);
+  await edit();
+  await failed;
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+  // Drawing still ends the run: that never waits for the banner.
+  expect(await activeRuns(page, relay.id)).toBe(1);
+  await draw(page, info);
+  await expect.poll(() => activeRuns(page, relay.id)).toBe(0);
+});
+
+/** The on-screen keyboard as an iPhone reports it: visualViewport loses 336 pt (review.e2e.ts). */
+const KEYBOARD = 336;
+const raiseKeyboard = (page: Page) =>
+  page.evaluate((keyboard) => {
+    const viewport = window.visualViewport as VisualViewport;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => innerHeight - keyboard });
+    viewport.dispatchEvent(new Event("resize"));
+  }, KEYBOARD);
+
+test("with the keyboard up, both sheets sit on it and their button is in reach", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone", "phone only");
+  const wiki = slugFor(info, "jobs-keys");
+  await seedWiki(page, wiki);
+  await addPage(page, wiki, "Pricing");
+  await withMachines(page, () => [connector("MacBook")]);
+  const above = (page.viewportSize()?.height ?? 0) - KEYBOARD;
+  const reach = async (name: string) => {
+    const button = page.getByRole("dialog").getByRole("button", { name });
+    await button.scrollIntoViewIfNeeded();
+    const size = await button.boundingBox();
+    expect(size?.height).toBeGreaterThanOrEqual(44);
+    expect((size?.y ?? 0) + (size?.height ?? 0)).toBeLessThanOrEqual(above);
+  };
+  await openEditor(page, wiki);
+  await page.getByRole("button", { name: "Delegate", exact: true }).first().click();
+  await page.getByLabel("What should the agent do").fill("Cite the Q3 notes.");
+  await raiseKeyboard(page);
+  await reach("Start");
+  await screens(page, info, "delegate-keyboard");
+  await page.goto(`/${wiki}`);
+  await page.getByRole("button", { name: "Add a source" }).click();
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await raiseKeyboard(page);
+  await reach("Add source");
+  await screens(page, info, "add-keyboard");
 });
 
 test("the Delegate sheet names the machine, and says what's missing", async ({ page }, info) => {
   const wiki = slugFor(info, "jobs-ask");
   await seedWiki(page, wiki);
-  await publish(page, wiki, "pricing", "Pricing");
+  await addPage(page, wiki, "Pricing");
   let machines: Connector[] = [];
   await withMachines(page, () => machines);
   const sheet = page.getByRole("dialog");
@@ -206,10 +289,10 @@ test("the Delegate sheet names the machine, and says what's missing", async ({ p
   const settings = sheet.getByRole("link", { name: "Open Settings › Agents" });
   const start = sheet.getByRole("button", { name: "Start" });
 
-  machines = [connector("Desk"), connector("MacBook", { first: true })];
+  machines = [connector("MacBook", { first: true }), connector("Desk")];
   await ask();
   await expect(sheet).toContainText(
-    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes.",
+    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes. If agents there can't edit this page, it goes to another of your machines that can.",
   );
   await expect(start).toBeEnabled();
   await screens(page, info, "delegate-ready");
@@ -267,15 +350,16 @@ test("each source says where it stands, and can be filed or tried again", async 
         "Try again",
       ],
       ["cited", "Team notes", { citedBy: 3 }, "Cited by 3 pages", null],
-      ["uncited", "Hiring plan", { citedBy: 0 }, "No page cites it yet", "File it"],
+      ["hiring-plan", "Hiring plan", { citedBy: 0 }, "No page cites it yet", "File it"],
     ];
-  const ids = new Map<string, string>();
-  for (const [slug, title] of rows) ids.set(slug, await publish(page, wiki, slug, title, { role: "source" }));
+  const id = await addPage(page, wiki, "Hiring plan");
   const patches = new Map(rows.map(([slug, , patch]) => [slug, patch]));
   await page.route(`**/api/wikis/${wiki}`, async (route) => {
     const response = await route.fetch();
     const space = (await response.json()) as WikiSpace;
-    const sources = space.sources.map((row) => ({ ...row, job: null, ...patches.get(row.slug) }));
+    // The one real source, once in each state.
+    const [real] = space.sources;
+    const sources = rows.map(([slug, title]) => ({ ...real, slug, title, job: null, ...patches.get(slug) }));
     await route.fulfill({ response, json: { ...space, sources } });
   });
   await page.goto(`/${wiki}`);
@@ -292,19 +376,22 @@ test("each source says where it stands, and can be filed or tried again", async 
   });
   expect(await overflowsSideways(page)).toBe(false);
   await screens(page, info, "sources-top");
+  const done = page.locator(".source").filter({ hasText: "Pricing survey" });
+  await done.evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await screens(page, info, "sources-done");
   await page.getByRole("heading", { name: "Needs attention" }).scrollIntoViewIfNeeded();
   await screens(page, info, "sources-end");
 
   const asked: unknown[] = [];
   let refuse = true;
-  await page.route(`**/api/artifacts/${ids.get("uncited")}/jobs`, (route) => {
+  await page.route(`**/api/artifacts/${id}/jobs`, (route) => {
     asked.push(route.request().postDataJSON());
     if (refuse)
       return route.fulfill({
         status: 409,
         json: { error: { code: "conflict", message: "You have 20 sources waiting already." } },
       });
-    patches.set("uncited", { job: source("starting"), citedBy: 0 });
+    patches.set("hiring-plan", { job: source("starting"), citedBy: 0 });
     return route.fulfill({ status: 201, json: source("starting") });
   });
   const row = page.locator(".source").filter({ hasText: "Hiring plan" });
@@ -388,6 +475,16 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
   await open.click();
   await sheet.getByRole("button", { name: "File", exact: true }).click();
   const picker = sheet.locator("input[type=file]");
+  await expect(sheet).toContainText("PDF or HTML up to 10 MB, text or Markdown up to 1 MB.");
+  await screens(page, info, "add-file-empty");
+  await picker.setInputFiles({
+    name: "NOTES.MD",
+    mimeType: "text/markdown",
+    buffer: Buffer.alloc(1024 * 1024 + 1, "a"),
+  });
+  await add.click();
+  await expect(sheet.getByRole("alert")).toHaveText("Text files can be up to 1 MB.");
+  await screens(page, info, "add-file-too-big");
   await picker.setInputFiles({
     name: "deck.pptx",
     mimeType: "application/octet-stream",
@@ -400,7 +497,7 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
     mimeType: "application/pdf",
     buffer: Buffer.alloc(12_000, "a"),
   });
-  await expect(sheet).toContainText("survey.pdf, 12 KB");
+  await expect(sheet).toContainText("survey.pdf, 11.7 KB");
   await screens(page, info, "add-file");
   await add.click();
   await expect(sheet).toHaveCount(0);
@@ -408,22 +505,69 @@ test("Add a source: a link, text and a file, and a retry that adds nothing twice
   expect(await overflowsSideways(page)).toBe(false);
 });
 
-test("the original of a source is a download under its page", async ({ page }, info) => {
-  const wiki = slugFor(info, "jobs-original");
+test("sources on the real server: added, waiting for a machine, and their originals come back", async ({
+  page,
+}, info) => {
+  const errors = watchErrors(page);
+  const wiki = slugFor(info, "jobs-real");
   await seedWiki(page, wiki);
-  const id = await publish(page, wiki, "survey", "Pricing survey", { role: "source" });
-  const url = `/api/artifacts/${id}/r/${"a".repeat(64)}`;
-  await page.route(`**/api/artifacts/${id}/links`, async (route) => {
-    const response = await route.fetch();
-    const original = { name: "survey.pdf", size: 3_400_000, url };
-    await route.fulfill({ response, json: { ...(await response.json()), original } });
-  });
-  await page.goto(`/${wiki}/survey/doc`);
-  const link = page.getByRole("link", { name: /Download the original/ });
-  await expect(link).toContainText("survey.pdf, 3.4 MB");
-  await expect(link).toHaveAttribute("href", url);
-  await expect(link).toHaveAttribute("download", "survey.pdf");
+  await addPage(page, wiki, "Hiring plan");
+  await page.goto(`/${wiki}`);
+  const row = (title: string) =>
+    page.locator(".source").filter({ has: page.getByText(title, { exact: true }) });
+  // One an agent published, with no job yet: File it queues the real one.
+  await expect(row("Hiring plan")).toContainText("No page cites it yet");
+  await row("Hiring plan").getByRole("button", { name: "File it: Hiring plan" }).click();
+  await expect(row("Hiring plan")).toContainText("Waiting for a machine");
+
+  const sheet = page.getByRole("dialog", { name: "Add a source" });
+  const open = async (kind: string) => {
+    await page.getByRole("button", { name: "Add a source" }).click();
+    await sheet.getByRole("button", { name: kind, exact: true }).click();
+  };
+  const add = async () => {
+    const answer = page.waitForResponse(`**/api/wikis/${wiki}/sources`);
+    await sheet.getByRole("button", { name: "Add source" }).click();
+    const response = await answer;
+    expect(response.status(), await response.text()).toBe(201);
+    await expect(sheet).toHaveCount(0);
+    return (await response.json()) as SourceAdded;
+  };
+  await open("Link");
+  await sheet.getByLabel("Address").fill("https://example.com/report#part");
+  const link = await add();
+  expect(link.job).toMatchObject({ kind: "source", state: "waiting", machine: null, mine: true });
+  await expect(row("example.com/report")).toContainText("Waiting for a machine");
+  await expect(row("example.com/report")).toContainText("Untrusted");
+
+  await open("Text");
+  await sheet.getByLabel("Text", { exact: true }).fill("We agreed to raise Team to $14.");
+  await sheet.getByLabel("Title (optional)").fill("Q3 board notes");
+  await add();
+  await expect(row("Q3 board notes")).toContainText("Waiting for a machine");
+  await expect(row("Q3 board notes")).not.toContainText("Untrusted");
+
+  await open("File");
+  const bytes = Buffer.alloc(12_000, "%PDF-1.7 ");
+  await sheet
+    .locator("input[type=file]")
+    .setInputFiles({ name: "survey.pdf", mimeType: "application/pdf", buffer: bytes });
+  await sheet.getByLabel("From outside your team").check();
+  const file = await add();
+  await expect(row("survey.pdf")).toContainText("Untrusted");
+  await screens(page, info, "sources-real");
+  await page.goto(`/${wiki}/${file.slug}/doc`);
+  await expect(page.locator(".article")).toContainText("survey.pdf (11.7 KB)");
+  const original = page.getByRole("link", { name: /Download the original/ });
+  await expect(original).toContainText("survey.pdf, 11.7 KB");
   await screens(page, info, "source-original");
+  const download = page.waitForEvent("download");
+  await original.click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("survey.pdf");
+  expect(readFileSync(await saved.path()).equals(bytes)).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`/${file.slug}/doc$`));
+  expect(errors).toEqual([]);
 });
 
 test("a share from another app: pick the wiki, and old inbox links lead to the wiki", async ({
@@ -491,9 +635,13 @@ test("Settings › Agents: which machine is used first, and which must be update
   const machine = (name: string) => page.locator(".agent-branch").filter({ hasText: name });
   await expect(machine("MacBook")).toContainText("Used first for agent jobs");
   await expect(machine("Old laptop")).toContainText("Can't run agent jobs yet. Run artifacts upgrade there");
-  for (const name of ["MacBook", "Desk", "Old laptop"]) await machine(name).locator("summary").click();
+  // The choice is there without opening a machine's details, and only where there is one to make.
   await expect(page.getByRole("button", { name: /^Use .* first$/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Use Desk first" })).toBeVisible();
   await screens(page, info, "agents");
+  await machine("Desk").locator("summary").click();
+  await expect(page.getByRole("button", { name: "Revoke Desk" })).toBeVisible();
+  await screens(page, info, "agents-open");
   await page.getByRole("button", { name: "Use Desk first" }).click();
   await expect(machine("Desk")).toContainText("Used first for agent jobs");
   await expect(machine("MacBook")).not.toContainText("Used first");

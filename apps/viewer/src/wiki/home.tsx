@@ -229,7 +229,7 @@ export function WikiHome({ slug }: { slug: string }) {
                   {wiki.project.canPublish && (
                     <button
                       type="button"
-                      class="btn soft fit"
+                      class="btn soft fit source-add"
                       onClick={() => {
                         adding.value = true;
                       }}

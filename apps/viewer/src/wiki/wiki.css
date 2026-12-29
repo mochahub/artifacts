@@ -45,6 +45,10 @@
   gap: 8px;
   margin-inline-start: auto;
 }
+.source-acts .btn,
+.source-add {
+  border-radius: 12px;
+}
 .source-err {
   margin: 0;
   padding: 0 16px 12px;
