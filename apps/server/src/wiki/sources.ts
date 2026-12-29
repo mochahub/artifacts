@@ -455,7 +455,9 @@ async function prepareSource(
   if (rawBytes.byteLength > limit) {
     throw new ApiError("too_large", "That file is too big.", { limit });
   }
-  const title = explicitTitle ?? singleLine(name) ?? "Source";
+  // The download path is portable ASCII. Keep the uploaded filename on the page.
+  const displayName = singleLine(file.name.split(/[/\\]/).at(-1) ?? "") || name;
+  const title = explicitTitle ?? displayName;
 
   if (isText) {
     let text: string;
@@ -486,7 +488,7 @@ async function prepareSource(
   }
 
   // .pdf or .html: never parsed by the server; agent writes the summary on the page.
-  const summaryLine = `**${escapeMarkdown(name)}** (${formatBytes(rawBytes.byteLength)})`;
+  const summaryLine = `**${escapeMarkdown(displayName)}** (${formatBytes(rawBytes.byteLength)})`;
   const markdown = [summaryLine, noteBlock].filter(Boolean).join("\n\n");
   const { markdown: finalMd, built } = buildSourceArticle(markdown, markdown, projectSlug);
   return {

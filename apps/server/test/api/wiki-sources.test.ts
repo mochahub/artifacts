@@ -612,10 +612,11 @@ describe("wiki sources", () => {
       const mdRes = await postSource(
         "brain",
         { id: Bun.randomUUIDv7(), kind: "file", outside: false },
-        { upload: { name: "notes.md", bytes: mdBytes, type: "text/markdown" } },
+        { upload: { name: "Résumé – Zoë.md", bytes: mdBytes, type: "text/markdown" } },
       );
       expect(mdRes.status).toBe(201);
       const mdAdded = (await mdRes.json()) as SourceAdded;
+      expect(mdAdded.title).toBe("Résumé – Zoë.md");
       const [mdRow] = await t.server.db.select().from(artifacts).where(eq(artifacts.id, mdAdded.id));
       expect(mdRow?.agentMaintained).toBe(false);
       expect(await articleHtml(mdAdded.id)).toContain("<h1");
@@ -625,14 +626,15 @@ describe("wiki sources", () => {
       const htmlRes = await postSource(
         "brain",
         { id: Bun.randomUUIDv7(), kind: "file", note: "Uploaded HTML", outside: true },
-        { upload: { name: "page.html", bytes: evilHtml, type: "text/html" } },
+        { upload: { name: "folder/会議メモ.html", bytes: evilHtml, type: "text/html" } },
       );
       expect(htmlRes.status).toBe(201);
       const htmlAdded = (await htmlRes.json()) as SourceAdded;
       const [htmlRow] = await t.server.db.select().from(artifacts).where(eq(artifacts.id, htmlAdded.id));
       expect(htmlRow?.agentMaintained).toBe(true);
       const rendered = await articleHtml(htmlAdded.id);
-      expect(rendered).toContain("page.html");
+      expect(htmlAdded.title).toBe("会議メモ.html");
+      expect(rendered).toContain("会議メモ.html");
       expect(rendered).toContain("Uploaded HTML");
       expect(rendered).not.toContain("Secret");
       expect(rendered).not.toContain("<script>");
@@ -640,7 +642,7 @@ describe("wiki sources", () => {
         .select()
         .from(versions)
         .where(and(eq(versions.artifactId, htmlAdded.id), eq(versions.n, 1)));
-      expect(htmlVer?.files["source/page.html"]?.type).toBe("application/octet-stream");
+      expect(htmlVer?.files["source/source.html"]?.type).toBe("application/octet-stream");
     });
 
     test("safe download forces application/octet-stream attachment even when identical bytes exist as SVG/HTML", async () => {
