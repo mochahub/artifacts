@@ -29,7 +29,7 @@ import {
   VERSION_NAME_MAX,
   WIKI_ROLES,
 } from "./constants.ts";
-import { ArtifactTypeSchema, Origin, Properties } from "./doc-store.ts";
+import { AgentJob, ArtifactTypeSchema, Origin, Properties } from "./doc-store.ts";
 import { ArticleTheme, Brand, Key, Slug, Summary, Tags, Visibility, WikiMeta } from "./manifest.ts";
 
 export const ProjectKind = z.enum(PROJECT_KINDS);
@@ -1421,6 +1421,9 @@ export const WikiPage = z.object({
   agent: z.string().nullable(),
   backlinks: z.number().int(),
   open: z.number().int(),
+  /** For a source: how many of the wiki's pages cite it, and its filing job (17). Absent from older servers. */
+  citedBy: z.number().int().optional(),
+  job: AgentJob.nullable().optional(),
 });
 export type WikiPage = z.infer<typeof WikiPage>;
 export const WikiLogEntry = z.object({
@@ -1481,5 +1484,7 @@ export const ArtifactLinks = z.object({
   outgoing: z.array(WikiLink),
   backlinks: z.array(WikiLink),
   sources: z.array(WikiLink),
+  /** The exact file or text a source was made from (17). `url` only ever downloads. */
+  original: z.object({ name: z.string(), size: z.number().int(), url: z.string() }).nullable().optional(),
 });
 export type ArtifactLinks = z.infer<typeof ArtifactLinks>;

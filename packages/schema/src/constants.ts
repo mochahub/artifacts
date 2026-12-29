@@ -32,7 +32,7 @@ export const DELIVERY_STATUSES = [
   "cancelled",
 ] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
-export const DELIVERY_KINDS = ["comments", "start"] as const;
+export const DELIVERY_KINDS = ["comments", "start", "delegate", "source"] as const;
 export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
 /** Quiet time after the last person's comment before its delivery goes (16), unless they chose another. */
 export const DELIVERY_QUIET_MS = 2 * 60 * 1000;
@@ -252,6 +252,30 @@ export const PRESENCE_TTL_MS = 30_000;
 /** An agent shows in presence this long after its last operation. */
 export const AGENT_PRESENCE_MS = MINUTE_MS;
 export const RUN_MAX_MS = HOUR_MS;
+
+// Agent jobs (17): work the server starts in T3, on the machine of the person who asked.
+export const JOB_KINDS = ["delegate", "source"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+export const JOB_STATES = ["waiting", "starting", "working", "done", "stopped", "failed"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+/** The agent every job starts, whatever its machine's own default is. */
+export const AGENT_JOB = {
+  provider: "claudeAgent",
+  model: "claude-opus-5-6",
+  options: { effort: "low" },
+  /** How the viewer names it. */
+  label: "Opus 5.6 at low effort",
+} as const;
+/** A session this long without word is treated as stopped. */
+export const JOB_MAX_MS = 6 * HOUR_MS;
+/** A person's source jobs that aren't over. */
+export const SOURCE_JOBS_MAX = 20;
+/** A new source joins the wiki's last session only this long after that session's last one, and up to this many. */
+export const SOURCE_SESSION_MS = 45 * MINUTE_MS;
+export const SOURCE_SESSION_MAX = 8;
+export const SOURCE_FILE_MAX = 10 * 1024 * 1024;
+export const SOURCE_TEXT_MAX = 1024 * 1024;
+export const SOURCE_NOTE_MAX = 500;
 export const SUGGESTION_DAYS = 14;
 
 // Boards (14): independent editor budget; the read bundle stays at 80 KB gzip.

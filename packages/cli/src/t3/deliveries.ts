@@ -117,7 +117,7 @@ export function deliveryHandler(run: T3Runner, state: ConnectorState, persist: (
   ): Promise<DeliveryResult> => {
     try {
       if (job.kind === "start") {
-        if (!job.start) throw new T3Error("Start delivery has no T3 project or title.", false);
+        if (!job.start?.t3ProjectId) throw new T3Error("Start delivery has no T3 project or title.", false);
         return DeliveryResult.parse(
           await start(job.start.t3ProjectId, job.start.title, job.message, "start"),
         );

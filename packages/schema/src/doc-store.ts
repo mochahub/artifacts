@@ -9,7 +9,11 @@ import {
   type ArtifactType,
   type DELIVERY_KINDS,
   type DELIVERY_STATUSES,
+  JOB_KINDS,
+  JOB_STATES,
   type PAGE_KINDS,
+  RUN_GOAL_MAX,
+  SOURCE_NOTE_MAX,
 } from "./constants.ts";
 
 export const ArtifactTypeSchema = z.enum(ARTIFACT_TYPES);
@@ -115,7 +119,14 @@ export type Connector = {
   projects: ConnectorProject[];
   online: boolean;
   lastSeenAt: string;
+  /** It can run jobs (17): its `artifacts` is new enough. Absent from older servers. */
+  runsJobs?: boolean;
+  /** Jobs go here before the person's other machines. */
+  first?: boolean;
 };
+
+/** The agent a job's session runs, as T3's `--provider`, `--model` and `--option` take it. */
+export type JobAgent = { provider: string; model: string; options: Record<string, string> };
 
 /** What the connector is asked to do. The server writes `message`; the connector passes it on as is. */
 export type DeliveryJob = {
@@ -133,8 +144,11 @@ export type DeliveryJob = {
   target: T3Ref | null;
   message: string;
   claim?: string;
-  /** For `start`: where to start the new thread. */
-  start?: { t3ProjectId: string; title: string };
+  /**
+   * Where to start a new thread: a `start`, or a job (17). `t3ProjectId: null` is the connector's own
+   * project. A job that joins a session has a `target` too, and starts only if that session is gone.
+   */
+  start?: { t3ProjectId: string | null; title: string; agent?: JobAgent };
   /** For the router: what it may weigh. Never comment text. */
   route?: { repo: string | null; summary: string | null; candidates: ConnectorThread[] };
 };
@@ -193,6 +207,61 @@ export type DeliveryState = {
     machine: string | null;
     delivery: "started" | "queued" | null;
   } | null;
+};
+
+// Agent jobs (17)
+
+/** A job as the viewer shows it. The server works out `state`; nobody stores it. */
+export const AgentJob = z.object({
+  id: z.string(),
+  kind: z.enum(JOB_KINDS),
+  state: z.enum(JOB_STATES),
+  /** Where it runs, or the first machine it waits for. Only for the person who asked, as `link` and `error`. */
+  machine: z.string().nullable(),
+  /** The T3 session, once it started. */
+  link: z.string().nullable(),
+  /** What was asked. `delegate` only. */
+  goal: z.string().nullable(),
+  /** The Delegate run, once a machine took the job. */
+  run: z.string().nullable(),
+  by: z.string(),
+  mine: z.boolean(),
+  at: z.string(),
+  /** One plain sentence, for `failed`. */
+  error: z.string().nullable(),
+});
+export type AgentJob = z.infer<typeof AgentJob>;
+
+/** `POST /api/artifacts/:id/jobs`. */
+export const StartJob = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("delegate"), goal: z.string().trim().min(1).max(RUN_GOAL_MAX) }),
+  z.strictObject({ kind: z.literal("source") }),
+]);
+export type StartJob = z.infer<typeof StartJob>;
+
+/** The `source` field of `POST /api/wikis/:slug/sources`. A file's bytes come beside it, as `file`. */
+export const AddSource = z.strictObject({
+  /** Made by the client. It becomes the job's id, so a retry adds nothing. */
+  id: z.uuid(),
+  kind: z.enum(["link", "text", "file"]),
+  /** For a link: http or https, no credentials. */
+  url: z.string().trim().max(2000).optional(),
+  text: z.string().optional(),
+  title: z.string().trim().max(120).optional(),
+  note: z.string().trim().max(SOURCE_NOTE_MAX).optional(),
+  /** Text or a file that came from outside. A link always counts as outside. */
+  outside: z.boolean().optional(),
+});
+export type AddSource = z.infer<typeof AddSource>;
+
+/** `POST /api/wikis/:slug/sources`: the page made for it, and its job. */
+export type SourceAdded = {
+  id: string;
+  project: string;
+  slug: string;
+  title: string;
+  url: string;
+  job: AgentJob;
 };
 
 /** `POST /api/start`: a tile's "Start in T3". */

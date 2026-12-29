@@ -36,7 +36,7 @@
 | `suggestion_op` | `replace`, `insert`, `delete`, `meta` |
 | `run_status` | `active`, `finished`, `accepted`, `rejected`, `cancelled`, `expired` |
 | `artifact_type` | `docs`, `slides`, `sheets`, `design`, `data`, `whiteboard` (16) |
-| `delivery_kind` | `comments`, `start` |
+| `delivery_kind` | `comments`, `start`, `delegate`, `source` |
 | `delivery_status` | `held`, `pending`, `routing`, `asking`, `sent`, `waiting`, `failed`, `cancelled` |
 
 ## Tables
@@ -234,9 +234,9 @@ Indexes: unique `(project_id, slug)`; `(org_id, updated_at desc) where deleted_a
 
 **`folders`**: folders within a project (16). `id`, `org_id`, `project_id`, `parent_id` uuid null FK folders, `name`, `position` int, `created_by`, `created_at`, `updated_at`, `deleted_at` null.
 
-**`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `server_origin` (recognized Artifacts endpoint at last heartbeat, nullable), `projects` jsonb, `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
+**`connectors`**: a person's T3 machine (16). `id`, `org_id`, `person_id`, `token_id` (the token it signs in with), `environment_id` (unique per org), `label`, `platform`, `version`, `server_origin` (recognized Artifacts endpoint at last heartbeat, nullable), `projects` jsonb, `runs_jobs` bool (its last poll asked for jobs, 17), `first_at` null (when its person asked for jobs to go here first), `threads` jsonb (recent thread titles only), `last_seen_at`, `created_at`, `revoked_at` null.
 
-**`deliveries`**: comments or a start waiting to go to T3 (16). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `payload` jsonb, `requested_by` null, `ready_at`, `hold` bool (waits for Send now), `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
+**`deliveries`**: comments, a start or a job waiting to go to T3 (16, 17). `id`, `org_id`, `artifact_id`, `kind` `delivery_kind`, `status` `delivery_status`, `target` jsonb null, `connector_id` null, `thread_ns` int[], `comment_count`, `job` jsonb null (a Delegate job's goal and run), `finished_at` null and `outcome` null (`done` or `stopped`: when a job's session ended, and how), `payload` jsonb, `requested_by` null, `ready_at`, `hold` bool (waits for Send now), `claimed_at` null, `sent_at` null, `result` jsonb null, `attempts`, `created_at`, `updated_at`. At most one open `comments` delivery per artifact and status (`pending` or `held`).
 
 ### Versions and content
 

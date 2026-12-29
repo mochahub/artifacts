@@ -18,6 +18,7 @@ import {
   VERSION_NAME_MAX,
   WIKI_SOURCES_MAX,
 } from "./constants.ts";
+import { AgentJob } from "./doc-store.ts";
 import { Summary, Tags } from "./manifest.ts";
 
 /**
@@ -85,6 +86,8 @@ export const DocState = z.object({
   present: z.array(Presence),
   openSuggestions: z.number().int(),
   runs: z.array(z.lazy(() => Run)),
+  /** The page's Delegate job (17): open, or one that stopped or failed lately. Absent from older servers. */
+  job: AgentJob.nullable().optional(),
 });
 export type DocState = z.infer<typeof DocState>;
 

@@ -1,6 +1,6 @@
 {
-  "id": "5de3c820-ed4b-442a-a025-17e97281cd28",
-  "prevId": "19400e83-a406-4c71-ba4b-2f3958af067f",
+  "id": "b1b5a928-8dfb-446f-b9f7-a8819c2e02a4",
+  "prevId": "5de3c820-ed4b-442a-a025-17e97281cd28",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2421,6 +2421,19 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "runs_jobs": {
+          "name": "runs_jobs",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "threads": {
           "name": "threads",
           "type": "jsonb",
@@ -2687,6 +2700,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "job": {
+          "name": "job",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "payload": {
           "name": "payload",
@@ -9563,7 +9594,9 @@
       "schema": "public",
       "values": [
         "comments",
-        "start"
+        "start",
+        "delegate",
+        "source"
       ]
     },
     "public.delivery_status": {
