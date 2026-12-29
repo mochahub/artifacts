@@ -80,16 +80,16 @@ At most one open job of a kind per artifact (`pending`, `waiting`, `routing`, or
 
 `job`, `citedBy` and `original` are optional in the zod schemas: a new CLI reads older servers.
 
-### What assumes two kinds today
+### Four delivery kinds
 
-Each of these breaks a job if it isn't changed:
+`delegate` and `source` share the `deliveries` table with `comments` and `start`, and stay cleanly separated from comment routing:
 
-- `dispatch`'s query re-checks a `waiting` row only for a `start` or an artifact with a `home`, so a waiting job would never wake.
-- The receipt route expects `routedBy: "router"` from any row that isn't a `start` and has no `target`. A job's `routedBy: "start"` would get a 400, which ends the connector's loop, and the job would start again after each lease.
-- `recordSentHome` would make the job's session the artifact's `home`.
-- `jobFor` builds a message for comments or a start, and nothing else.
-- `claimJobs` picks one row before it knows whether the poll can take it. The kinds a poll takes belong in the SQL, or one unclaimable job blocks the comments behind it.
-- `DeliveryState` picks `last` and `asking` from any kind.
+- `dispatch` re-checks `waiting` rows for `delegate` and `source` jobs as well as `start` and homed artifacts, so a waiting job wakes when a machine comes online.
+- The receipt route accepts `routedBy: "start"` for a new or replacement job session and `routedBy: "home"` only for the assigned thread of a joined source session, and rejects `outcome: "ask"` on jobs.
+- `recordSentHome` skips jobs so a job session never becomes the artifact's comment `home`.
+- `jobFor` delegates `delegate` and `source` rows to `agentJobFor` in `apps/server/src/deliveries/job-message.ts`.
+- `claimJobs` filters the claimed kinds in SQL by whether the poll passed `?jobs=1`, so an unclaimable job never blocks comment deliveries behind it.
+- `DeliveryState` excludes `delegate` and `source` from `starting`, `pending` and `last`.
 
 ## Placement
 
@@ -106,8 +106,11 @@ At claim time check the artifact, the asker's current rights, and the machine an
 
 | `reason` | When |
 |---|---|
+| `not_editable` | The page isn't editable here (`details.editable` gives the reason) |
+| `not_source` | `kind: "source"` on a page whose latest version isn't role `source` |
 | `run_active` | An agent is already working on this page |
-| `job_open` | A Delegate job is already on its way |
+| `job_open` | A job of that kind is already on its way for this page |
+| `jobs_full` | The person already has `SOURCE_JOBS_MAX` (20) open source jobs |
 | `no_machine` | The person has no connected machine: "Connect T3 on one of your machines first." |
 | `old_connector` | None of their machines runs jobs yet: "Update Artifacts on MacBook first: run artifacts upgrade there and restart the connector." |
 | `edit_scope` | Their machines' sign-ins can't edit: "Sign in again on MacBook with artifacts login, so agents there can edit pages." If the token has the scope but lacks access to this page, say "The agent on MacBook needs edit access to this page." |
@@ -116,7 +119,7 @@ At claim time check the artifact, the asker's current rights, and the machine an
 - `POST /api/artifacts/:id/doc/runs` stays for agents that start their own run. A browser session gets `forbidden` there.
 - **How it ends:** the agent finishes the run (`done`); a person cancels it, or takes the page back; the run expires; or the session ends first. **Whatever ends the job ends its run, in the same transaction:** a session that stopped, a permanent failure, the fifth attempt, an archived page, an asker who lost access. A page is never held by a job that is over. This includes retiring a draft, archiving or deleting a page, and accepting or rejecting a still-active run. When taking several locks, take content before threads, then the run lock, then the source count lock. Send notifications after commit.
 - **Stop means stop.** Check a named run before applying Write or Pair presence rules. An edit that names a run which isn't the caller's active run on this page is refused, on pages and boards, with `agents.reason: "no_edit"` (older CLIs can read it) and the text "That Delegate run has ended: someone took the page back, or it ran out of time. Stop here." Until now such an edit fell through to the page's own policy, which in an only-me wiki is `direct`. T3 has no command to interrupt a session, so this refusal is the brake.
-- **`POST /api/jobs/:id/cancel`**, in a browser, for the asker or anyone with `artifact.accept`: before a machine takes it, the job is cancelled. After, its run is. A source job already sent is `conflict`, reason `job_sent`: "T3 already has it. Stop it there."
+- **`POST /api/jobs/:id/cancel`**, in a browser, for the asker or anyone with `artifact.accept`: before a machine takes it, the job is cancelled. After, its run is. A job already finished or failed is `conflict`, reason `job_over`. A source job already sent or actively claimed is `conflict`, reason `job_sent`: "T3 already has it. Stop it there."
 
 Cancel looks up the job within the current organization. **`PUT /api/connectors/:id/first`** also needs a signed-in browser and applies only to the person’s own unrevoked connector. A job or machine outside that scope answers `not_found`.
 
@@ -142,7 +145,7 @@ export const AddSource = z.strictObject({
   id: z.uuid(),
   kind: z.enum(["link", "text", "file"]),
   /** link: http or https, no credentials, up to 2000 characters. A fragment is dropped. */
-  url: z.string().optional(),
+  url: z.string().trim().max(2000).optional(),
   /** text: up to 1 MiB. */
   text: z.string().optional(),
   title: z.string().trim().max(120).optional(),
@@ -158,8 +161,8 @@ export const AddSource = z.strictObject({
 | Kind | The page | `origin` | `untrusted` | `agent_maintained` |
 |---|---|---|---|---|
 | Link | The link and the note. The server never fetches it | the link | yes | yes: the agent writes what it says |
-| Text, `.txt`, `.md` | The text, read as Markdown with its line breaks kept, and the note | none | as `outside` | no: it's evidence, and stays as given |
-| `.pdf`, `.html` up to 10 MB | The file's name and size, and the note. The server never parses it | none | as `outside` | yes |
+| Text, `.txt`, `.md` up to 1 MiB (`SOURCE_TEXT_MAX`) | The text, read as Markdown with its line breaks kept, and the note | none | as `outside` | no: it's evidence, and stays as given |
+| `.pdf`, `.html` up to 10 MiB (`SOURCE_FILE_MAX`) | The file's name and size, and the note. The server never parses it | none | as `outside` | yes |
 
 - **The exact original** of text and files is kept in the version as `source/<name>`. It survives later edits, `artifacts pull` fetches it, and `ArtifactLinks.original` (`{ name, size, url }`) lets the viewer offer it as a download below the page. `url` is `/api/artifacts/:id/r/:hash`, which only ever downloads.
 - Bound the multipart read even without a declared length. Choose a single filename that `artifacts pull` can write under `source/`, with an allowed extension, and store the original as `application/octet-stream` regardless of the upload's media type. Keep the same bytes across checkpoints and reject a republish that would replace or drop the original. The usual page policy applies to the article itself.
@@ -212,7 +215,7 @@ An open editor hears about a change as `{ t: "job", id, state }` on the page's c
 - It polls `GET /api/connectors/:id/deliveries?wait=25&jobs=1`. A poll without `jobs=1` never gets these kinds, and `runs_jobs` follows the latest poll.
 - **`target` set:** `t3 thread send`, as for comments. **Otherwise:** `t3 thread start <project> - --title <title> --provider <p> --model <m> --option <k>=<v>… --json`, with the message on stdin.
 - **Receipts.** A job that starts a thread reports `routedBy: "start"`. A source sent to a previous session reports `"home"` with exactly the assigned thread. If that session is gone, its replacement reports `"start"` with the new thread. Both stay on the assigned machine. Neither changes the page’s home.
-- **Its own project.** With `t3ProjectId: null` it uses a T3 project of its own, titled **Artifacts**, in an empty folder in the CLI's config directory. A job never runs in one of the person's code folders. It makes the folder and runs `t3 project add` the first time a job needs it, remembers the folder in `connector.json`, and reports its threads in the heartbeat. Keep the folder out of the project picker. Its threads go first in the list, newest first, which holds 100, so a busy machine never leaves a job out. If the project is gone from T3 later, it adds it again and retries once.
+- **Its own project and fixed agent.** The connector enforces both guarantees on its side too: a `delegate` or `source` job must have `t3ProjectId: null` and the exact fixed `AGENT_JOB` agent (`claudeAgent`, `claude-opus-5-6`, `effort=low`). With `t3ProjectId: null` it uses a T3 project of its own, titled **Artifacts**, in an empty `jobs` folder in the CLI's config directory. A job never runs in one of the person's code folders. It makes the folder and runs `t3 project add` the first time a job needs it, remembers the folder as `jobProject` in `connector.json`, and reports its threads in the heartbeat. Keep the folder out of the project picker. Its threads go first in the list, newest first, which holds 100, so a busy machine never leaves a job out. If the project is gone from T3 later, it adds it again and retries once.
 - **What T3 really answers** (0.1.18, checked 2026-12-29):
   - `t3 project add` prints a sentence, never JSON: judge it by its exit code. For a folder that is already a project it exits 1 with `ProjectAlreadyExistsError`, which is fine here.
   - `t3 thread start` and `t3 thread list --project` take the folder's path. A start answers `{ threadId, projectId, runId }` with no link, and ids can hold a colon (`mcp:…`).
@@ -224,19 +227,19 @@ An open editor hears about a change as `{ t: "job", id, state }` on the page's c
 
 - **The Delegate sheet** (page and board): what to do, then where it runs: "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes." With no machine, the sheet says so and links to Settings › Agents instead of **Start**. If the machine is offline: "MacBook is offline. It starts when it's back."
 - **The page's banner** follows `job` first, then `runs`: waiting for or starting on a machine, with **Cancel**; "Claude has the pen", with a link to the T3 session for the asker; "Claude stopped before finishing", with **Try again**; or why it couldn't start. It says "has the pen" only once the job is `working`, or for a run an agent started itself. Typing or drawing cancels the run, as the banner says, on pages as on boards.
-- The article editor is 118.72 KB of its 120 KB budget: the sheet and the banner are one lazy module, shared with boards.
+- The Delegate sheet and banner live in one lazy module (`apps/viewer/src/jobs/`), shared with boards, keeping the article editor within its 120 KB budget.
 - **Add a source** is a button beside **Sources** on the wiki's home. It opens a sheet: Link, Text or File, an optional title and note, and "From outside your team" for text and files. It works one-handed on a phone.
-- **Each source's row** says where it stands: its job's state, else "Cited by 3 pages", else "No page cites it yet" with **File it**.
+- **Each source's row** says where it stands: its job's state (`Waiting for …`, `Starting on …`, `Claude is filing it`, `Done. Cited by N pages` / `Done. No page cites it yet`, or `Claude stopped before finishing` / error with **Try again**), else "Cited by 3 pages", else "No page cites it yet" with **File it**. While any source has an open job, the wiki home refreshes every 10 seconds while visible.
 - The Android share target keeps `/inbox/share`: the same form with a wiki picker. `/wikis/:wiki/inbox` goes to the wiki.
-- **Settings › Agents:** with two or more machines, each has **Use first**, and the one used first says so. A machine that can't run jobs yet says to update it. `PUT /api/connectors/:id/first`.
+- **Settings › Agents:** with two or more machines, each job-capable machine not already first has **Use first**, and the one used first says "Used first for agent jobs". A machine that can't run jobs yet says to update it. `PUT /api/connectors/:id/first`.
 
 ## Retired: the librarian
 
 Removed whole, because it never ran on a hosted server and this does its job:
 
-- `apps/server/src/librarian/**`, its routes, jobs, env (`LIBRARIAN_*`), actions, MCP tool (`artifacts_source_add`), settings pages, proposals, `artifacts wiki add`, `packages/schema/src/librarian.ts`, `deploy/extractor`, `@anthropic-ai/sdk`, and [15](15-librarian.md) with its research notes.
-- **Keep** the envelope encryption: one-link sharing uses it. It moves to `apps/server/src/auth/envelope.ts` with its associated data unchanged, the literal `librarian-provider` included, or every stored share link stops being readable. A test opens a link sealed before the move.
-- **Keep for one release** the nine `librarian_*` tables, their definitions in `db/schema.ts`, the purges that clear rows in them, and the `__librarian_source.json` guards. The server being replaced, and any rollback, still use them. A later release drops them, once they're known to be empty.
+- `apps/server/src/librarian/**`, its routes, jobs, env (`LIBRARIAN_*`), actions, MCP tool (`artifacts_source_add`), settings pages, proposals, `artifacts wiki add`, `packages/schema/src/librarian.ts`, `deploy/extractor`, `@anthropic-ai/sdk`, and `15-librarian.md` with its research notes.
+- **Keep** the envelope encryption: one-link sharing uses it. It moved to `apps/server/src/auth/envelope.ts` with its associated data unchanged, the literal `librarian-provider` included, or every stored share link stops being readable. A test opens a link sealed before the move.
+- **Keep for one release** the ten `librarian_*` tables, their definitions in `db/schema.ts`, the purges that clear rows in them (`apps/server/src/jobs/retired-librarian.ts`), and the `__librarian_source.json` guards. The server being replaced, and any rollback, still use them. A later release drops them, once they're known to be empty.
 - **Keep** `startRun`'s supplied transaction: jobs use it.
 
 The removal is its own change and goes first. The jobs follow.

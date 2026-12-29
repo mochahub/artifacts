@@ -16,6 +16,8 @@ An agent runs `artifacts publish`. The CLI checks the work, renders each screen 
 
 A wiki is a project of articles that agents and people keep together. Pages link with `[[Target]]`, cite sources, and are edited in the browser: tap Edit, and several people type in the same page at once. Agents edit the same page one block at a time with `artifacts page read` and `artifacts page edit`, or the hosted tools. The server applies an agent's edit or files it as a suggestion, by who can read the page and who is editing now. Every save is an ordinary version, so comments, compare and restore work as before, and `artifacts wiki export <wiki> <dir>` writes the whole wiki out as Markdown.
 
+In the browser, you can also add a source (a link, text, or a `.txt`, `.md`, `.pdf` or `.html` file) or start a **Delegate** job on a wiki page or board. The server never runs a model: it queues the job for one of your own machines running `artifacts connect t3`, and the connector starts a T3 session in its own **Artifacts** project with Claude Opus 5.6 at low effort. Existing agents and the CLI still use the direct wiki, page and board tools themselves.
+
 ## Boards
 
 A canvas is also a board people can draw on: stickies, shapes, text, arrows, pictures and freehand ink next to the screens an agent rendered. Tap Edit and sketch with a finger or an Apple Pencil, or let an agent read the sketch as objects with `artifacts board read --draft` and answer it. The loop for "turn this sketch into mocks" is `artifacts publish` for the screens, then `artifacts board place-frame --frame login --near <object>` to put each beside the sketch, then `artifacts board save`. Edits follow the same rules as wiki pages: an agent's batch applies or becomes a ghost for a person to accept, by who can read the board and who is drawing now, and every save is an ordinary version. `artifacts board export <project/slug> <dir>` writes a checkpoint out as JSON, a text outline and its pictures.
@@ -30,6 +32,8 @@ claude mcp add --transport http --scope user artifacts https://art.example.com/a
 ```
 
 It can search, read and view hosted work, read comments, reply, publish text articles with no CLI at all, and publish anything else with one. On a box with no sign-in, a CLI token in an environment variable works too: `artifacts mcp install --token-env ARTIFACTS_MCP_TOKEN`. Publishing a canvas still needs the CLI and WebKit on that box, because rendering happens on the client: `artifacts pack` does it, and needs no sign-in.
+
+To have the server deliver comments, "Start in T3", Delegate runs and wiki source filing to your own machine, run `artifacts connect t3`. It runs as a background user service with no local scheduled task, polling Artifacts over HTTPS and starting T3 sessions locally when the server dispatches work.
 
 ## Requirements
 

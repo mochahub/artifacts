@@ -278,3 +278,18 @@ Plus the re-anchoring unit tests.
 
 **Agent checks:** a scripted fake Google through every row of the flow table, with the negative cases.
 **User checks:** a real Google client on the Railway server, and passkey and Google on the same account on an iPhone.
+
+## Agent jobs (17)
+
+Replaces the retired server-side librarian with connector-driven T3 jobs ([17-agent-jobs.md](17-agent-jobs.md)). The server never runs a model and there is no local scheduled task: signed-in browsers start **Delegate** and wiki **source** jobs that run on the requester's own connected T3 machine, while existing agents and the CLI continue using the direct wiki, page and board tools.
+
+**Build:**
+- **Retire the librarian:** remove its routes, runner, extractor, `artifacts_source_add`, `artifacts wiki add` and `@anthropic-ai/sdk`; move envelope encryption for share links to `apps/server/src/auth/envelope.ts`; keep the ten `librarian_*` tables and cleanup purges for one release for rollback safety.
+- **Schema and placement:** add `delegate` and `source` to `delivery_kind`, `deliveries.job`/`finished_at`/`outcome`, and `connectors.runs_jobs`/`first_at`; place jobs only on the requester's own job-capable machines ordered by `first_at`, rechecking rights and scopes at claim time.
+- **Delegate jobs and stop-means-stop:** `POST /api/artifacts/:id/jobs`, `POST /api/jobs/:id/cancel`, `PUT /api/connectors/:id/first`; start the run in the claim transaction, settle runs and jobs together on finish/cancel/expiry/archive/delete/heartbeat, refuse browser sessions on `POST /api/artifacts/:id/doc/runs`, and refuse edits naming an ended run before presence or audience policy runs.
+- **Wiki sources:** `POST /api/wikis/:slug/sources` (browser-only multipart POST requiring allowed `Origin` + `X-Artifacts-Request: 1`, 1 MiB for text/`.txt`/`.md`, 10 MiB for `.pdf`/`.html`, originals preserved under `source/<name>` as `application/octet-stream`), one T3 session per wiki at a time, and prompt messages that never carry source text, notes or URLs.
+- **Connector (`artifacts connect t3`):** poll with `?jobs=1`, start job sessions in the connector's own empty **Artifacts** T3 project with fixed Claude Opus 5.6 at low effort, normalize `pendingBackgroundTasks`/`blockedOnThreadWait` heartbeats to `running`, and keep job threads first in the 100-thread cap.
+- **Viewer:** shared lazy `apps/viewer/src/jobs/` module for the Delegate sheet and job banner on articles and boards, **Add a source** on wiki home and `/inbox/share`, source row standing and **File it** / **Try again**, downloadable originals, and **Use first** / update notices in Settings › Agents.
+
+**Agent checks:** full loop with a fake `t3` binary (`packages/cli/test/agent-jobs.e2e.test.ts` and `t3-connector-jobs.test.ts`), permission/ownership/race/stop-means-stop/source/message tests (`apps/server/test/api/jobs.test.ts` and source tests), and viewer phone/desktop e2e across every job state.
+**User checks:** one real Delegate job and one real link source on a connected machine running real T3 before and after release.

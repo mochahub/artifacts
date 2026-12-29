@@ -22,7 +22,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
   - `Authorization: Bearer art_…` (CLI and org tokens)
   - the `art_guest` cookie (share-link guests)
   - a path capability token (content host only)
-- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`. A `POST` with a cookie can't have a content type an HTML form can send (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`): that is 403 `csrf` too. One with no body needs no content type.
+- **CSRF:** every non-GET request on the viewer port that's authenticated by a cookie must carry an `Origin` header equal to one of the viewer origins; otherwise 403 `csrf`. A `POST` with a cookie can't have a content type an HTML form can send (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`): that is 403 `csrf` too. One with no body needs no content type. `POST /api/wikis/:slug/sources` is the single exception: it accepts a browser `multipart/form-data` `POST` only when the request carries both an allowed `Origin` and `X-Artifacts-Request: 1` (403 `csrf` otherwise).
 - **Caching:** list and detail `GET`s return an `ETag`; clients send `If-None-Match` and get 304. The MVP viewer polls with this (every 10 seconds on an open artifact, 60 seconds elsewhere).
 - **Compression:** the viewer's hashed files go out as `br` or `gzip` when the client accepts one, compressed once per process. JSON of 1 KB or more goes out as `gzip` on the routes whose guard says `compress`: the lists, search, activity, versions, and reading an artifact, a wiki or a board. Their `ETag` is weak then, and matches the same as the strong one. A route can say it only if its answer can hold no secret, such as a token or a signed address (threads, bundles, access, invites, uploads), because the size of a compressed answer can give one away beside text that somebody else wrote. Event streams, pictures, media and answers to a `Range` are never compressed, and an answer that is already encoded isn't encoded again.
 - **Pagination:** cursor-based, `?limit=50&before=<cursor>`; responses have `nextCursor` (null at the end).
@@ -41,7 +41,7 @@ Requests to the viewer port with a `Host` that isn't a viewer domain get 421, ex
 | 401 | `unauthenticated` | No valid caller |
 | 401 | `recent_auth_required` | The action needs a sign-in within 10 minutes; the viewer re-prompts |
 | 403 | `forbidden` | Caller can't do this |
-| 403 | `csrf` | Bad `Origin`, or a form's content type on a `POST` with a cookie |
+| 403 | `csrf` | Bad `Origin`, a form's content type on a `POST` with a cookie, or a missing `X-Artifacts-Request: 1` header on `POST /api/wikis/:slug/sources` |
 | 403 | `read_only` | The artifact is archived (SPEC §5.5) |
 | 404 | `not_found` | Missing, or not visible to the caller (never reveal existence) |
 | 409 | `conflict` | Slug taken, version not latest, etc. |
@@ -258,7 +258,7 @@ Every write route below checks `archived_at` and answers 403 `read_only` for arc
 
 | Method, path | Action | Notes |
 |---|---|---|
-| `GET /api/artifacts/:id/r/:hash` | `artifact.read` | A render or embed image. Checks the hash belongs to one of the artifact's live versions, then 302 to a presigned GET URL with `response-content-disposition=attachment` and the type it was stored with: a picture, a video or a sound in a page plays as usual, and the address opened by itself downloads. With `?via=app` (the service worker, 06) an `image/*` file up to 64 MB comes through the app instead, as an `attachment` with `nosniff`, never as a page; anything else still gets the 302. |
+| `GET /api/artifacts/:id/r/:hash` | `artifact.read` | A render, embed image, or wiki source original. Checks the hash belongs to one of the artifact's live versions. If it matches the latest version's `source/<name>` original on a wiki source (17), 302 to a presigned GET with `application/octet-stream` and `Content-Disposition: attachment; filename="<name>"`. Otherwise 302 to a presigned GET URL with `response-content-disposition=attachment` and the type it was stored with: a picture, a video or a sound in a page plays as usual, and the address opened by itself downloads. With `?via=app` (the service worker, 06) an `image/*` file up to 64 MB comes through the app instead, as an `attachment` with `nosniff`, never as a page; anything else still gets the 302. |
 | `PUT /api/artifacts/:id/v/:n/cover/:pageKey` | `artifact.cover` | A 1280 × 800 WebP (up to 2 MiB) replaces the cover of an existing prototype page. Returns `{ hash, width, height }`. The version number, content and review state stay as they were. |
 | `GET /api/artifacts/:id/v/:n/article/:pageKey` | `artifact.read` | The article's HTML as re-sanitized by the server at commit ([05](05-publish-and-storage.md#building-articles-cli)), fetched as text and never navigated to. Served as `Content-Type: text/plain; charset=utf-8` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`, so a browser opening the URL directly can never render it on the viewer's origin. |
 | `GET /api/threads/:id/crop` | `artifact.read` | 302 to the crop. |
@@ -387,7 +387,7 @@ Both are on viewer origins only, never the Live-preview origin. Issuer, resource
 
 **Protocol.** `2026-07-28` requests (`_meta` version, `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) and the older handshake (`initialize`, for `2025-11-25`, `2025-06-18` and `2025-03-26`) both work. Headers that disagree with the body get 400 with `-32020`, an unknown version 400 with `-32022`, and an unknown method 404 with `-32601`. Methods: `server/discover`, `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`.
 
-**Tools:** `artifacts_search`, `_list`, `_read`, `_view`, `_status`, `_comments`, `_reply`, `_versions`, `_publish_article`, `_publish_prepare` and `_publish_commit`, each a call to the same server functions as the routes above. `_status` carries `audience` on the same terms as `GET /api/artifacts/:id/status`, and publishing answers with it. They need `read`, except `_reply` (`comment`) and publishing (`publish`). Answers that can hold other people's text start with a block saying it's data, and each comment carries `untrusted: true` and `authorKind`. **Resources:** `artifacts://guides/<name>` and `artifacts://templates/<name>/<path>`.
+**Tools:** `artifacts_search`, `_list`, `_read`, `_view`, `_status`, `_comments`, `_reply`, `_versions`, `_publish_page`, `_publish_article`, `_publish_prepare` and `_publish_commit`, plus the wiki (12), page editing (13) and board (14) tools, each a call to the same server functions as the routes above. `_status` carries `audience` on the same terms as `GET /api/artifacts/:id/status`, and publishing answers with it. They need `read`, except `_reply` / `_comment` (`comment`), page and board editing (`edit`) and publishing/creation (`publish`). Tokens use these direct tools and never start server agent jobs (17). Answers that can hold other people's text start with a block saying it's data, and each comment carries `untrusted: true` and `authorKind`. **Resources:** `artifacts://types/<type>`, `artifacts://guides/<name>` and `artifacts://templates/<name>/<path>`.
 
 **Publishing.** The client renders; the server runs no browser. `artifacts_publish_prepare` takes the fields `artifacts pack` prints, including `payload: { sha256, size }`. If the payload isn't in the bucket yet it answers `{ step: "upload_payload", plan }`; call it again after uploading, and it reads the payload (`PublishCommit` without `uploadId`, plus `declared`, the file list) and answers `{ step: "upload_files", uploadId, missing, plan }`. `plan` is a presigned GET of a JSON file of signed PUTs, so a long list never passes through a model. `artifacts_publish_commit` takes `{ uploadId, payload }`. The ticket is bound to that payload hash, the payload is proved by hash like any other blob, and the commit is the same code and checks as `POST /api/publish/commit`.
 
@@ -404,10 +404,24 @@ Both are on viewer origins only, never the Live-preview origin. Issuer, resource
 ## Wikis
 
 - `POST /api/wikis` (`project.create`): CreateWiki → WikiCreated, 201 when created, 200 when already visible or converted from a managed project (`created` says which). A request for a narrower audience than an existing wiki or project has answers 409 and changes nothing. Other conflicts answer 409 too.
-- `GET /api/wikis/:slug` (`project.read`): WikiSpace with visible rules, pages, sources, log and garden findings. Ordinary projects answer 404, saying the project isn't a wiki.
-- `GET /api/artifacts/:id/links` (`artifact.read`): ArtifactLinks with outgoing targets, backlinks and sources. Hidden targets look missing.
+- `GET /api/wikis/:slug` (`project.read`): WikiSpace with visible rules, pages, sources (including `job` and `citedBy`, 17), log and garden findings. Ordinary projects answer 404, saying the project isn't a wiki.
+- `POST /api/wikis/:slug/sources` (`project.publish`, signed-in browser session only): adds a link, text or file source to a wiki and queues its `source` job in the same transaction (17). Requires both an allowed `Origin` and `X-Artifacts-Request: 1` on `multipart/form-data`, with a `source` JSON field (`AddSource`) and an optional `file` part. The multipart body is bounded even without `Content-Length`. Inline `text` and `.txt`/`.md` files are limited to `1 MiB` (`SOURCE_TEXT_MAX`); `.pdf` and `.html` files are limited to `10 MiB` (`SOURCE_FILE_MAX`). Text and uploaded files keep their exact bytes under `source/<name>` as `application/octet-stream`. Returns `SourceAdded` with 201 on first creation, 200 when the same person retries the same `id` for the same wiki, or 409 `conflict` without details if another job already uses that `id`.
+- `GET /api/artifacts/:id/links` (`artifact.read`): ArtifactLinks with outgoing targets, backlinks, sources, and `original` (`{ name, size, url } | null`) for a source with a stored original. Hidden targets look missing.
 
-See [12-wikis.md](12-wikis.md) for the wiki contract.
+See [12-wikis.md](12-wikis.md) for the wiki contract and [17-agent-jobs.md](17-agent-jobs.md) for browser-added sources.
+
+## Agent jobs and T3 connectors
+
+[16-doc-store.md](16-doc-store.md#deliveries-comments-back-to-t3) and [17-agent-jobs.md](17-agent-jobs.md) own the T3 connector and agent job contracts. The server never runs a model; signed-in browsers start jobs on the requester's own connected T3 machine, while agents holding tokens use the direct wiki, page and board tools.
+
+| Method, path | Action / auth | Notes |
+|---|---|---|
+| `POST /api/artifacts/:id/jobs` | `artifact.edit`, browser session (`source` also checks `project.publish`) | `StartJob`: `{ kind: "delegate", goal }` (1–500 chars) or `{ kind: "source" }` → `AgentJob`, 201. Refusals answer 409 `conflict` with `details.reason` (`run_active`, `job_open`, `no_machine`, `old_connector`, `edit_scope`, `not_editable`, `not_source`, `jobs_full`). |
+| `POST /api/jobs/:id/cancel` | `artifact.read`, browser session (asker or `artifact.accept`) | Cancels an open job (and its active Delegate run in the same transaction) → `{ ok: true }`. An already-taken `source` job answers 409 `job_sent`; a finished or failed job answers 409 `job_over`. |
+| `PUT /api/connectors/:id/first` | `account.read`, browser session (own unrevoked connector) | Marks this machine to receive the person's agent jobs first → `Connector`. |
+| `GET /api/connectors/:id/deliveries?wait=25&jobs=1` | `account.read`, connector CLI token | Long-poll claiming at most one ready `DeliveryJob`. Passing `jobs=1` sets `connectors.runs_jobs = true` and opts in to `delegate` and `source` jobs; without it only `comments` and `start` are claimed. |
+
+`POST /api/artifacts/:id/doc/runs` remains for agents/CLI tokens starting their own Delegate run; a signed-in browser session receives 403 `forbidden` there and uses `POST /api/artifacts/:id/jobs` instead.
 
 ## Native board API
 

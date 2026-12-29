@@ -96,7 +96,7 @@ One function, `agentPolicy()` in `apps/server/src/editing/policy.ts`, decides fo
 
 The policy goes in this order:
 
-1. **No `artifact.edit`:** `refused`, reason `no_edit`. `artifacts_page_read` still works with `read`, on the latest checkpoint.
+1. **No `artifact.edit`, or an ended Delegate run:** `refused`, reason `no_edit`. `artifacts_page_read` still works with `read`, on the latest checkpoint. If the request names a `run` that isn't the caller's active, unexpired run on this page (17, "Stop means stop"), it is refused here — **before** Write or Pair presence checks — with `"That Delegate run has ended: someone took the page back, or it ran out of time. Stop here."`, so an edit after a run ends never falls through to the page's own policy.
 2. **Someone is writing:** a fresh `edit_presence` row (`seen_at` within `PRESENCE_TTL_MS`) with mode `write` means `refused`, reason `writing`. The text is: "Someone is writing this page. Agents stay out until they switch to Pair or Delegate." This includes the agent's own person.
 3. **Someone is pairing:** a fresh row with mode `pair` means `suggestion`, reason `pair`.
 4. **A Delegate run:** if the request names an `active` run on this page, the run's `edits` decide, reason `run`.
@@ -130,9 +130,9 @@ The policy goes in this order:
 
 ### Delegate
 
-- **Starting a run.** `POST /api/artifacts/:id/doc/runs` (`StartRun`) starts one, guarded by `artifact.edit`.
-  - A person can start it from the viewer: that is the editor's Delegate mode with "Let an agent work on this".
-  - An agent can start it with `artifacts_page_delegate`. The run belongs to the token's person (for an org token, its creator).
+- **Starting a run.**
+  - Agents (CLI/MCP/org tokens) start a run directly with `POST /api/artifacts/:id/doc/runs` (`StartRun`, guarded by `artifact.edit`, or via `artifacts_page_delegate`). The run belongs to the token's person (for an org token, its creator). A browser session gets `403 forbidden` on `/doc/runs`.
+  - From the viewer, a signed-in person starts a **Delegate job** with `POST /api/artifacts/:id/jobs` ([17-agent-jobs.md](17-agent-jobs.md#delegate)). The server queues it for one of that person's own connected T3 machines and calls `startRun` inside the claim transaction when the machine takes the job, so a page is never held before a machine has it. Ending, cancelling or expiring either the job or the run settles both in the same transaction.
   - At most one active run per page. A second is `conflict`.
 - **`edits` is fixed when the run starts:**
   - `direct` when step 5 would give `direct` for that person.
@@ -565,7 +565,7 @@ Close codes are in `SYNC_CLOSE`.
 - **Channel:** `NOTIFY artifacts_docs`, with a JSON payload `{ d: artifactId, s: seq, r: replicaId, k: "u" | "a" | "c", a?: base64 }`:
   - `u`: an update was persisted. Replicas holding `d` read `edit_updates` where `seq > lastSeq` and apply them in order. Yjs ignores duplicates and buffers gaps.
   - `a`: awareness, inline when it is at most `EDIT_NOTIFY_AWARENESS_MAX` bytes. A bigger one is skipped, and peers catch up with `queryAwareness`.
-  - `c`: a control message for every editor of `d`: checkpoint, suggestion, run or reset, as `a`.
+  - `c`: a control message for every editor of `d`: checkpoint, suggestion, run, job (`{ t: "job", id, state }`, 17) or reset, as `a`.
 - **`DocHub`.** The class in `apps/server/src/realtime/sync.ts` follows `Events`: wait for LISTEN at boot, ping itself, and reconnect when the listener goes quiet. After a reconnect, every held document reloads from Postgres by seq, and awareness is asked for again.
 - **Holding.** A replica holds a document in memory while it has a local connection to it, and for 60 seconds after the last one closes. An operation on a replica that doesn't hold the document loads it, applies it under the row lock, persists it and notifies. There is no sticky routing.
 
@@ -608,7 +608,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 
 | Route | Guard | Body, then answer |
 |---|---|---|
-| `GET /api/artifacts/:id/doc` | `artifact.read` | Answers `DocState` (fields narrowed for non-editors) |
+| `GET /api/artifacts/:id/doc` | `artifact.read` | Answers `DocState` (fields narrowed for non-editors; includes `job: AgentJob \| null` for editors, 17) |
 | `GET /api/artifacts/:id/doc/draft` | Edit | Answers `DraftView`: the draft drawn by `buildArticle` with the checkpoint pipeline's resolvers, sanitized. Seeds if needed |
 | `GET /api/artifacts/:id/doc/markdown?draft=1&cursor=` | `artifact.read`; `draft=1` needs Edit | Answers `PageRead`. Without `draft`, it reads the latest version, whose blocks rows give ids and hashes |
 | `POST /api/artifacts/:id/doc/ops` | Edit, `writes` | Body `EditRequest`, answers `EditResult`. Rate `EDIT_CALLS_PER_MINUTE` per token or person; `too_large` past `EDIT_CALL_MARKDOWN_MAX` |
@@ -619,7 +619,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 | `POST /api/suggestions/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `SuggestionDecided` |
 | `POST /api/suggestions/:id/reject` | `artifact.accept`, `writes` | Body `RejectSuggestion`, answers `SuggestionDecided` |
 | `POST /api/suggestions/:id/withdraw` | Edit and the author, `writes` | Answers `SuggestionDecided` |
-| `POST /api/artifacts/:id/doc/runs` | Edit, `writes` | Body `StartRun`, answers `Run` (201) |
+| `POST /api/artifacts/:id/doc/runs` | Edit, `writes`, token callers only | Body `StartRun`, answers `Run` (201). Browser sessions get `403 forbidden` and use `POST /api/artifacts/:id/jobs` (17) |
 | `POST /api/runs/:id/finish` | Edit and the run's person, `writes` | Body `FinishRun`, answers `Run` |
 | `POST /api/runs/:id/cancel` | The run's person, or `artifact.accept`, `writes` | Answers `Run` |
 | `POST /api/runs/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `Run` |
@@ -720,7 +720,7 @@ The commands and flags are in [07](07-cli-and-skill.md#editing-wiki-pages). This
     - who is here;
     - Save version.
   - Suggestions sit inline, with Accept and Reject.
-  - A run shows as "Claude Code is working on this page", with Stop.
+  - The Delegate sheet and job banner live in one shared lazy module (`apps/viewer/src/jobs/`, shared with boards, keeping the article editor within its 120 KB budget). The banner follows `DocState.job` first, then `runs`: waiting or starting (with Cancel), "Claude has the pen. Typing takes it back." once working or for an agent-started run (with Open in T3 for the asker and Stop), "Claude stopped before finishing." or the failure sentence (with Try again). Typing cancels an active run on pages, as drawing does on boards.
   - Remote carets carry names.
   - Agent passages carry the blue pencil.
   - Follow 06's design rules: no left accent bars, no pills, no sparkles, no violet AI.

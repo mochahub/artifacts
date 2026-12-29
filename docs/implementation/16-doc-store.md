@@ -12,7 +12,7 @@
 - **A type is a label plus a design guide.** It isn't a viewer. The types are `docs`, `slides`, `sheets`, `design`, `data` and `whiteboard`. Null is a plain page. People and agents can change it.
 - **Works with or without T3.** Without T3, "+ New" copies a prompt, and agents pick up comments with `artifacts status`, as today.
 - **Big files are links.** Agents paste Nextcloud (or any) links, and the viewer shows them as cards. The server never fetches, stores or streams them.
-- **No built-in server agent.** Don't add one. T3 on the user's machines does that work.
+- **No built-in server agent.** Don't add one. T3 on the user's machines does that work ([17-agent-jobs.md](17-agent-jobs.md)).
 
 ## Types
 
@@ -133,19 +133,19 @@
 
 Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
-- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100). The server records the authenticated heartbeat and its recognized `serverOrigin`. Two minutes without a heartbeat marks the connector offline.
-- `GET /api/connectors/:id/deliveries?wait=25` is a long poll for at most 25 s.
-  - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`.
+- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100, with job-project threads listed first and sessions with pending background tasks or thread waits normalized to `running`). The server records the authenticated heartbeat and its recognized `serverOrigin`, and settles sent, unfinished agent jobs whose session has ended (17). Two minutes without a heartbeat marks the connector offline.
+- `GET /api/connectors/:id/deliveries?wait=25&jobs=1` is a long poll for at most 25 s.
+  - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`. Passing `jobs=1` opts the connector into `delegate` and `source` deliveries (17) and updates `connectors.runs_jobs`; a poll without `jobs=1` only claims `comments` and `start`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.
 - `POST /api/connectors/:id/deliveries/:delivery` takes a `DeliveryResult`. The connector echoes the job's `claim`. The server checks it against the current claim and accepts omitted claims from older connectors.
-  - `sent`: stores the result and sets `sentAt`. A start receipt also links the artifact to the new thread if there is still no destination or opt-out.
-  - `ask`: a legacy router result moves to `asking`, with candidates. Existing questions can still be answered.
+  - `sent`: stores the result and sets `sentAt`. A `start` receipt also links the artifact to the new thread if there is still no destination or opt-out. `delegate` and `source` deliveries never change the artifact's `home`; a job reports `"start"` for a new or replacement session, or `"home"` when a source joins the assigned wiki session.
+  - `ask`: a legacy router result moves to `asking`, with candidates. Existing questions can still be answered. Jobs never return `ask`.
   - `failed` with `retry`: the delivery goes back to `pending` after 1 minute.
-- `GET /api/connectors` lists the person's connectors for settings, and the projects for Start in T3. `DELETE /api/connectors/:id` revokes one.
+- `GET /api/connectors` lists the person's connectors for settings (including `runsJobs` and `first`), and the projects for Start in T3. `PUT /api/connectors/:id/first` (browser session only) marks which of the person's connected machines receives agent jobs first. `DELETE /api/connectors/:id` revokes one.
 
 ### Viewer
 
-- **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`. Everyone signed in who can read the artifact sees where its comments go. `asking.candidates` names other threads on someone's machine, so it is empty for anyone who can't answer: only members with comment access can.
+- **`GET /api/artifacts/:id/deliveries`** returns `DeliveryState`. Everyone signed in who can read the artifact sees where its comments go. `asking.candidates` names other threads on someone's machine, so it is empty for anyone who can't answer: only members with comment access can. `DeliveryState` leaves `delegate` and `source` jobs out of `starting`, `pending` and `last`, and **No agent** applies only to comment deliveries (it does not stop agent jobs, 17).
 - **`PUT /api/artifacts/:id/home { environmentId, threadId }`** sets the home. Owners, admins and members with comment access independent of a share link can set the home, send now, answer or release held comments. Releasing held comments, and starting a new thread as the home or as an answer, require a browser session; a token can still set an existing thread. Home changes are recorded in activity.
 - **`POST /api/artifacts/:id/deliveries/:id/answer { threadId | "new" | "none" }`** answers the router's question. Only the assigned connector's owner can answer with `"new"`.
 - **The artifact sheet** shows:
@@ -159,7 +159,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
   - The home is set when the result comes back.
   - The draft shows as "Being made" until its first version.
 - **Settings › Agents:**
-  - A connection diagram from the Artifacts server to your registered T3 machines. Open a machine to see its last heartbeat, server endpoint, connector version, T3 environment and projects, or revoke access.
+  - A connection diagram from the Artifacts server to your registered T3 machines. Open a machine to see its last heartbeat, server endpoint, connector version, T3 environment and projects, choose **Use first** for agent jobs when two or more machines are connected (`PUT /api/connectors/:id/first`), see an update notice if the machine can't run jobs yet, or revoke access.
   - Other agents connect to the hosted MCP endpoint for Artifacts tools.
 
 ### The connector: `artifacts connect t3`
@@ -172,13 +172,14 @@ Connector routes require the person's CLI token. A signed-in browser session can
 - **Finding T3:** `T3CODE_CLI_PATH`, then `~/.t3/bin/t3`, then `t3` on PATH. It runs `t3` as a child process with arguments and never through a shell.
 - **The loop:**
   1. Register, then heartbeat every 60 s.
-  2. Long-poll for deliveries.
+  2. Long-poll `GET /api/connectors/:id/deliveries?wait=25&jobs=1` for deliveries. Nothing runs on a local schedule.
   3. For each delivery:
-     - **`target` set:** `t3 thread send <threadId> - --json`, with the message on stdin, then report `sent` with T3's `delivery` field.
+     - **`target` set (comments or joined source session):** `t3 thread send <threadId> - --json`, with the message on stdin, then report `sent` with T3's `delivery` field (and `routedBy: "home"`). If a joined source session is gone, start a replacement session in the connector's own project and report `routedBy: "start"`.
      - **`start`:** `t3 thread start <t3ProjectId> - --title <title> --json`, then report `sent` with `routedBy: "start"`.
+     - **`delegate` or `source` (new session, 17):** run in the connector's own empty T3 project (**Artifacts**, under the CLI's config directory, kept out of the project picker) using the fixed agent (`claudeAgent`, `claude-opus-5-6`, `effort=low`) via `t3 thread start <jobProject> - --title <title> --provider … --model … --option effort=low --json`, then report `sent` with `routedBy: "start"`. If the CLI's default server differs, the connector appends a `--server <url>` hint to the message.
 - **Legacy servers:** the CLI still understands null-target router jobs from older servers.
 - **State and logs:**
-  - State lives in `~/.config/artifacts/connector.json`: connector id and router thread id.
+  - State lives in `~/.config/artifacts/connector.json`: connector id, router thread id and the dedicated `jobProject` folder path.
   - Logs go to `~/Library/Logs/artifacts-connector.log` or the journal.
 
 ## Security notes

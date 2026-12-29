@@ -81,8 +81,11 @@ The viewer is a website, used mostly in Safari on an iPhone and in desktop brows
 | `/settings/domains` | Domains, read-only (06·9) |
 | `/settings/deleted` | Organization deleted items (07·3) |
 | `/settings/tokens` | Personal CLI tokens |
+| `/settings/agents` | Connected T3 machines (heartbeat, endpoint, version, projects, **Use first** when two or more are connected, update notice for older connectors, revoke) and the agent install guide (16, 17) |
 | `/settings/org-tokens` | Organization tokens for CI and headless agents |
 | `/settings/org` | Organization name, default artifact visibility, who can open new spaces, and share links. Each choice opens a sheet. |
+| `/inbox/share` | Android share target: the **Add a source** form with a wiki picker (17) |
+| `/wikis/:wiki/inbox` | Redirects to `/:wiki` (17) |
 
 Organization settings are visible to admins and the owner. A direct visit by another signed-in person shows “Only admins can change this.”
 
@@ -128,9 +131,11 @@ In setup mode, every route renders the "Almost ready" page (06·1).
 6. **Version history.** A sheet listing versions: number, name or date, who. Tapping a row expands it to Restore, Compare and Name. The current version is marked; approved ones say "Approved".
 
 ### Wikis
-A project whose kind is `wiki` opens a lazy wiki home, outside the initial JS budget. It polls `GET /api/wikis/:slug` every minute: rules, title and summary search, pages, sources newest first, findings grouped by kind, and recent changes. Rows use the existing type, agent words and comment counts. Wiki audiences use server-derived labels; sharing uses the project share sheet.
+A project whose kind is `wiki` opens a lazy wiki home, outside the initial JS budget. It polls `GET /api/wikis/:slug` every minute (and every 10 seconds while visible if any source has an open job): rules, title and summary search, pages, sources newest first, findings grouped by kind, and recent changes. Rows use the existing type, agent words and comment counts. Wiki audiences use server-derived labels; sharing uses the project share sheet.
 
-A wiki artifact with one page replaces its overview route with that page. Wiki articles fetch their links once per version, show a plain untrusted line near the top, and end with Sources and Linked from. Missing outgoing pages have dashed underlines and “Not written yet” titles. Wanted findings name the missing slug and link to the pages asking for it. The projects list labels wikis in its secondary text.
+When the reader can publish to the wiki, **Add a source** sits beside **Sources** and opens a lazy sheet (`apps/viewer/src/jobs/add-source.tsx`) for a Link, Text or File (`.txt`, `.md`, `.pdf`, `.html`), optional title and note, and "From outside your team" for text and files. Each source row shows where it stands: its open job state (with **Open in T3** for the asker once started), `Done` with citation count, `Claude stopped before finishing` or the failure sentence with **Try again**, else `Cited by N pages` or `No page cites it yet` with **File it**.
+
+A wiki artifact with one page replaces its overview route with that page. Wiki articles fetch their links once per version, show a plain untrusted line near the top, and end with the downloadable original file (`ArtifactLinks.original`, when present), Sources and Linked from. Missing outgoing pages have dashed underlines and “Not written yet” titles. Wanted findings name the missing slug and link to the pages asking for it. The projects list labels wikis in its secondary text.
 
 ### 02 · Canvas review
 1. **Overview.**
@@ -254,7 +259,7 @@ Editing wiki pages in the browser (Phase 2 Part B). The contract is [13-editing.
   - **Phone:** Done, who is here, Saved, and More. The mode switch (Write, Pair, Delegate) sits under the bar, with the current mode underlined and the audience on the right. While the keyboard is up, the mode folds into the toolbar's first key.
   - **Desktop:** the modes are centred in the bar, beside Save version. The tools sit in a row under the bar, with the audience line on the right.
 - **Toolbar:** heading, bold, italic, list, `[[` and link, then undo. Every key is at least 44 pt (40 pt on a desktop). On a phone it is fixed above the keyboard: `visualViewport` gives the covered height as `--kb`.
-- **Delegate:** Start sends `POST …/doc/runs` with the goal. A strip at the foot says "Claude is working on this page", with Stop. When a suggestion run finishes, its review lists each change as a word diff with its sources. Each change can be reverted (that rejects it), or all of them can be reverted, or they can be kept (`…/runs/:id/accept`). A direct run links to compare its checkpoint.
+- **Delegate:** the Delegate sheet and job banner live in one lazy module (`apps/viewer/src/jobs/`), shared with boards, keeping the article editor within its 120 KB budget (17). The sheet asks what to do, shows which of the person's machines will run it with Opus 5.6 at low effort (or an offline notice, or a link to Settings › Agents when no job-capable machine is connected), and sends `POST /api/artifacts/:id/jobs` (`{ kind: "delegate", goal }`). The banner follows `DocState.job` first, then `runs`: waiting or starting (with **Cancel**), "Claude has the pen. Typing takes it back." once `working` or for an agent-started run (with **Open in T3** for the asker and **Stop**), "Claude stopped before finishing." (with **Try again**), or the failure reason (with **Try again**). Typing cancels an active run on pages, as drawing does on boards. When a suggestion run finishes, its review lists each change as a word diff with its sources. Each change can be reverted (that rejects it), or all of them can be reverted, or they can be kept (`…/runs/:id/accept`). A direct run links to compare its checkpoint.
 - **Attribution:** `wiki/attribution.tsx` maps `blocks.authors` offsets (the block's text, whitespace collapsed) onto the DOM, the way quote highlights are mapped. It wraps agents' passages in the pencil. Tapping or clicking a passage shows who wrote it, for whom, when, which version, and its sources, with untrusted ones marked. That is a sheet on a phone and a popover on a desktop.
 - **Keys:** ⌘B, ⌘I, ⌘S (Save version), ⌥↑ and ⌥↓ (move a block), ⌘⌥Y and ⌘⌥N (accept or reject the suggestion at the caret), and Esc (leave). The page is `role="textbox"` with `aria-multiline` and a label. The toolbar is `role="toolbar"` and arrow keys move along it. New suggestions are announced in a polite live region.
 
@@ -289,7 +294,9 @@ See [08-micro-apps.md](08-micro-apps.md#try-it). Phase 2.
 ## Native board integration
 
 Native checkpoint scenes use the lightweight board reader; Edit lazily loads the board editor,
-Yjs provider and drawing controls. Fit includes canonical objects and suggestion ghosts, including
+Yjs provider and drawing controls. Boards share the lazy Delegate sheet and job banner
+(`apps/viewer/src/jobs/`) with articles and read `DocState.job` from `GET /api/artifacts/:id/doc`,
+leaving `BoardState` unchanged for existing clients. Fit includes canonical objects and suggestion ghosts, including
 both poses when a suggestion moves an existing object. Ghost parent and connector bindings resolve
 against the proposed scene. Captures still use only the canonical snapshot fenced by the server.
 Run and checkpoint socket messages refresh author records as well as board state.
