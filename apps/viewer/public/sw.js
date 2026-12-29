@@ -85,8 +85,8 @@ const shares = new Map();
 const takeShare = async (request, url) => {
   for (const [id, { until }] of shares) if (until < Date.now()) shares.delete(id);
   // The bytes as they came: writing the form out again would change the text's line breaks.
-  const body = await request.arrayBuffer();
   const type = request.headers.get("Content-Type") ?? "";
+  const body = await request.arrayBuffer();
   const id = crypto.randomUUID();
   // Too much to hold: the page says it's gone, and offers the form.
   if (body.byteLength <= SHARE_MAX && shares.size < 8)
