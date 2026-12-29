@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { ShareLinkState } from "@artifacts/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { RECHECK_MS } from "../../src/content/app.ts";
 import { shareLinks } from "../../src/db/schema.ts";
+import { SEALED_LINK } from "../fixtures/sealed-link.ts";
 import {
   acceptInvite,
   claim,
@@ -310,6 +312,29 @@ describe("sharing", () => {
     expect(reset.link?.permission).toBe("comment");
     expect((await t.api(`/api/s/${secret}`)).status).toBe(410);
     expect((await t.api(`/api/s/${secretOf(reset.link?.url ?? null)}`)).status).toBe(200);
+  });
+
+  test("a link stored before the envelope moved is still shown", async () => {
+    const { id: item } = await published(t, token, { slug: "sealed-before" });
+    const [mine] = await t.server.db.select().from(shareLinks).limit(1);
+    if (!mine) throw new Error("no share link to copy a creator from");
+    await t.server.db.transaction(async (tx) => {
+      // The envelope is bound to its own organization's id, which isn't this server's.
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.insert(shareLinks).values({
+        id: SEALED_LINK.id,
+        orgId: SEALED_LINK.orgId,
+        artifactId: item,
+        createdBy: mine.createdBy,
+        createdAt: new Date(),
+        permission: "view",
+        primary: true,
+        tokenHash: createHash("sha256").update(SEALED_LINK.secret).digest("hex"),
+        tokenEnc: JSON.stringify(SEALED_LINK.envelope),
+      });
+    });
+    const got = await json<ShareLinkState>(await t.api(`/api/artifacts/${item}/link`, { bearer: token }));
+    expect(secretOf(got.link?.url ?? null)).toBe(SEALED_LINK.secret);
   });
 
   test("a restricted space hides primary URLs from a publisher without space management", async () => {
