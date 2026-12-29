@@ -319,10 +319,18 @@ describe("editing wiki pages", () => {
     ).toMatchObject({
       status: "finished",
     });
+    // It waits in the page's state for whoever may take its changes, and only for them.
+    const runsFor = async (auth: { cookie?: string; bearer?: string }) =>
+      (await json<{ runs: object[] }>(await t.api(at("/doc"), auth))).runs;
+    expect(await runsFor({ cookie: editor.cookie })).toMatchObject([
+      { id: run.id, status: "finished", edits: "suggestion", suggestions: 1 },
+    ]);
+    expect(await runsFor({ bearer: token })).toEqual([]);
     const accepted = await json<{ status: string; version: number }>(
       await post(`/api/runs/${run.id}/accept`, { cookie: editor.cookie }),
     );
     expect(accepted.status).toBe("accepted");
+    expect(await runsFor({ cookie: editor.cookie })).toEqual([]);
     const [delegate] = await t.server.db
       .select({ checkpoint: versions.checkpoint, publishedBy: versions.publishedBy })
       .from(versions)
@@ -383,6 +391,61 @@ describe("editing wiki pages", () => {
     expect(await (await t.api(at("/export.md?version=1"), { cookie: reader.cookie })).text()).toStartWith(
       '---\ntitle: "plans"',
     );
+  });
+
+  test("work is signed with the agent the CLI names in its header", async () => {
+    const headers = { "Artifacts-Agent": "Claude Code" };
+    const post = (path: string, body: object, named = true) =>
+      t.api(path, { method: "POST", bearer: token, json: body, ...(named ? { headers } : {}) });
+    const create = async (slug: string, named: boolean) => {
+      const params = {
+        name: "artifacts_page_create",
+        arguments: { wiki: "brain", slug, title: slug, summary: "Who wrote it.", markdown: "One.\n" },
+      };
+      expect((await mcp(t, token, "tools/call", params, named ? headers : {})).status).toBe(200);
+      return (
+        await json<{ id: string }>(await t.api(`/api/artifacts/by-slug/brain/${slug}`, { cookie: owner }))
+      ).id;
+    };
+    const signed = async (page: string) =>
+      (
+        await t.server.db
+          .select({ agent: versions.agent })
+          .from(versions)
+          .where(eq(versions.artifactId, page))
+          .orderBy(versions.n)
+      ).map((version) => version.agent);
+    // The CLI's `page create` goes through the MCP route, where a hosted connector has no better name.
+    expect(await signed(await create("by-connector", false))).toEqual(["Connector"]);
+    const page = await create("by-cli", true);
+    const maintained = await t.api(`/api/artifacts/${page}/doc/maintained`, {
+      method: "PUT",
+      cookie: owner,
+      json: { agentMaintained: true },
+    });
+    expect(maintained.status).toBe(200);
+
+    const at = (path: string) => `/api/artifacts/${page}/doc${path}`;
+    const insert = (markdown: string) => ({ ops: [{ op: "insert", after: null, markdown }] });
+    expect((await post(at("/ops"), insert("Named."))).status).toBe(200);
+    expect((await post(at("/ops"), insert("Not named."), false)).status).toBe(200);
+    expect((await post(at("/ops"), { ...insert("Its own."), agent: "Codex" })).status).toBe(200);
+    expect((await post(at("/checkpoint"), {})).status).toBe(200);
+    expect(await signed(page)).toEqual(["Claude Code", "Claude Code"]);
+    const { authors } = await json<{ authors: { agent: string | null }[] }>(
+      await t.api(`/api/artifacts/${page}/authors`, { cookie: owner }),
+    );
+    expect(new Set(authors.map((author) => author.agent))).toEqual(
+      new Set(["Claude Code", "Codex", "agent"]),
+    );
+
+    expect((await post(at("/ops"), { ...insert("Maybe."), suggest: true })).status).toBe(200);
+    const { suggestions } = await json<{ suggestions: { author: object }[] }>(
+      await t.api(`/api/artifacts/${page}/suggestions`, { cookie: owner }),
+    );
+    expect(suggestions).toMatchObject([{ author: { agent: "Claude Code" } }]);
+    const run = await json<{ agent: string }>(await post(at("/runs"), { goal: "Shorten it." }));
+    expect(run.agent).toBe("Claude Code");
   });
 
   test("a token from before editing is told to sign in again", async () => {

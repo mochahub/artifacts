@@ -14,7 +14,7 @@ import { BoardEditRequest } from "@artifacts/schema/boards";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { type LoadedArtifact, toProject } from "../auth/access.ts";
-import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
+import { actorOf, agentOf, type Caller, namedAgent } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import {
   boardAssets,
@@ -319,7 +319,8 @@ export function boardRoutes(routes: Routes, deps: Deps) {
     async (c) => {
       refuseOversized(c);
       const body = await parseBody(c, BoardEditRequest);
-      return c.json(await boardEdit(deps, c.var.caller, c.var.resource, body));
+      const agent = body.agent ?? namedAgent(c);
+      return c.json(await boardEdit(deps, c.var.caller, c.var.resource, { ...body, agent }));
     },
   );
   routes.post(
@@ -349,7 +350,7 @@ export function boardRoutes(routes: Routes, deps: Deps) {
           {
             kind: caller.kind === "person" ? "saved" : "agent",
             personId: actorOf(caller),
-            agent: agentOf(caller, null),
+            agent: agentOf(caller, namedAgent(c)),
             name: body.name ?? null,
             message: body.message ?? null,
           },

@@ -12,7 +12,7 @@ import {
   shareLinks,
   versions,
 } from "../../src/db/schema.ts";
-import { agentPolicy } from "../../src/editing/policy.ts";
+import { agentPolicy, POLICY_TEXT } from "../../src/editing/policy.ts";
 import { claim, mcp, OWNER, startTestServer, type TestServer } from "../helpers.ts";
 import { makePerson } from "../publish-helper.ts";
 
@@ -37,7 +37,7 @@ describe("agentPolicy", () => {
   const load = async (id: string) => (await findArtifact(t.server.deps, orgId, id)) as LoadedArtifact;
   const policy = async (caller: Caller, id: string, options: { run?: string; suggest?: boolean } = {}) => {
     const { held, ...rest } = await agentPolicy(t.server.deps, caller, await load(id), options);
-    return { edits: rest.edits, reason: rest.reason, held };
+    return { edits: rest.edits, reason: rest.reason, text: rest.text, held };
   };
   const present = (artifactId: string, mode: "write" | "pair" | "delegate", blocks: string[] = []) =>
     t.server.db.insert(editPresence).values({
@@ -161,10 +161,30 @@ describe("agentPolicy", () => {
       edits: "direct",
       reason: "run",
     });
-    // Someone else's run, or one on another page, is ignored: the audience decides.
+    // Someone else's run, one on another page or one that's over is refused: stop means stop (17).
     const theirs = await run(team, "direct", other.id);
-    expect(await policy(tokenFor(owner), team, { run: theirs })).toMatchObject({ reason: "audience" });
-    expect(await policy(tokenFor(owner), team, { run: direct })).toMatchObject({ reason: "audience" });
+    const ended = await run(mine, "direct");
+    await t.server.db.update(editRuns).set({ status: "cancelled" }).where(eq(editRuns.id, ended));
+    const late = await run(mine, "direct");
+    await t.server.db.update(editRuns).set({ expiresAt: t.clock.now() }).where(eq(editRuns.id, late));
+    const over = { edits: "refused", reason: "no_edit", text: POLICY_TEXT.runEnded };
+    const refusedRuns = async () => {
+      for (const [page, id] of [
+        [team, theirs],
+        [team, direct],
+        [mine, ended],
+        [mine, late],
+      ] as const)
+        expect(await policy(tokenFor(owner), page, { run: id })).toMatchObject(over);
+    };
+    await refusedRuns();
+    // It says so before anyone's mode does, or the agent would wait and try again.
+    for (const mode of ["write", "pair"] as const) {
+      await present(team, mode);
+      await present(mine, mode);
+      await refusedRuns();
+      await t.server.db.delete(editPresence);
+    }
     // Pair still beats a run.
     await present(team, "pair");
     expect(await policy(tokenFor(owner), team, { run: suggesting })).toMatchObject({ reason: "pair" });

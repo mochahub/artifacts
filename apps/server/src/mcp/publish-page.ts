@@ -27,7 +27,13 @@ const Input = PublishPrepare.pick({
   message: z.string().max(2000).optional(),
 });
 
-export async function publishPage(deps: Deps, publisher: Publisher, asker: Asker, input: unknown) {
+export async function publishPage(
+  deps: Deps,
+  publisher: Publisher,
+  asker: Asker,
+  input: unknown,
+  agent: string,
+) {
   const parsed = Input.safeParse(input);
   if (!parsed.success) {
     throw new ApiError(
@@ -85,7 +91,7 @@ export async function publishPage(deps: Deps, publisher: Publisher, asker: Asker
       tags,
       message,
       notes: {},
-      agent: "Connector",
+      agent,
       files: Object.fromEntries(
         bundle.map(({ entry }) => [entry.path, { hash: entry.sha256, size: entry.size, type: entry.type }]),
       ),

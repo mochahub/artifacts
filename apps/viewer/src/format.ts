@@ -61,3 +61,10 @@ export const capitalize = (word: string) => `${word.charAt(0).toUpperCase()}${wo
 /** "Dec 3": the day something happened, where the year goes without saying. */
 export const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+/** A file's size as the server writes it on a source's page (17): "840 B", "11.7 KB", "3.2 MB". */
+export function fileSize(bytes: number) {
+  const short = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+  if (bytes < 1024) return `${bytes} B`;
+  return bytes < 1024 * 1024 ? `${short(bytes / 1024)} KB` : `${short(bytes / 1024 / 1024)} MB`;
+}

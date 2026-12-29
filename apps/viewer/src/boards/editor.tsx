@@ -1,6 +1,15 @@
 import "../editing/editor.css";
 import "./editor.css";
-import type { Artifact, Author, CheckpointResult, EditMode, Run, SyncControl } from "@artifacts/schema";
+import type {
+  AgentJob,
+  Artifact,
+  Author,
+  CheckpointResult,
+  DocState,
+  EditMode,
+  Run,
+  SyncControl,
+} from "@artifacts/schema";
 import type {
   BoardCapture,
   BoardObject,
@@ -44,6 +53,8 @@ import { Avatar } from "../components/cards.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import type { Hello, Status } from "../editing/sync.ts";
 import { agentShort, plural } from "../format.ts";
+import { DelegateSheet, JobBanner } from "../jobs/lazy.tsx";
+import { isOpen } from "../jobs/open.ts";
 import { renderUrl } from "../paths.ts";
 import { me } from "../session.ts";
 import { capturePictures, uploadImages } from "./capture.ts";
@@ -198,6 +209,8 @@ export function BoardEditor({
   const handoff = useRef<Promise<unknown> | null>(null);
 
   const doc = useSignal<BoardState>(initial);
+  const work = useSignal<{ job: AgentJob | null; run: Run | null }>({ job: null, run: null });
+  const asked = useRef(0);
   const mode = useSignal<EditMode>("write");
   const status = useSignal<Status>("connecting");
   const hello = useSignal<Hello | null>(null);
@@ -241,13 +254,29 @@ export function BoardEditor({
       : []),
   ]);
 
-  const refreshDoc = () =>
-    api<BoardState>(`${base}/board`).then(
+  /**
+   * The board's own state is a strict shape older clients read, so the banner comes from the page's (17).
+   * Its job and run are one answer: a run alone would say an agent has the pen before its session starts.
+   */
+  const refreshJob = () => {
+    const turn = ++asked.current;
+    return api<DocState>(`${base}/doc`).then(
+      ({ job, runs }) => {
+        if (turn !== asked.current) return;
+        work.value = { job: job ?? null, run: runs.find((r) => r.status === "active") ?? null };
+      },
+      () => {},
+    );
+  };
+  const refreshDoc = () => {
+    refreshJob();
+    return api<BoardState>(`${base}/board`).then(
       (value) => {
         doc.value = value;
       },
       () => {},
     );
+  };
   const refreshAuthors = () =>
     api<BoardRead>(`${base}/board/objects?draft=1`).then(
       (value) => {
@@ -502,7 +531,8 @@ export function BoardEditor({
 
     /** Drawing during a Delegate run takes the pen back: Write, and the run is cancelled first. */
     const takePen = () => {
-      const run = doc.value.runs.find((r) => r.status === "active");
+      // Whichever answer knows of it first: drawing takes the pen back even when the banner is late.
+      const run = doc.value.runs.find((r) => r.status === "active") ?? work.value.run;
       if (!run || handoff.current) return;
       mode.value = "write";
       people.setLocalStateField("mode", "write");
@@ -967,6 +997,7 @@ export function BoardEditor({
       sync.on("control", (control: SyncControl) => {
         if (destroyed) return;
         if (control.t === "suggestion") refreshSuggestions();
+        else if (control.t === "job") refreshDoc();
         else if (control.t === "run") {
           refreshDoc();
           refreshAuthors();
@@ -1087,6 +1118,7 @@ export function BoardEditor({
   useEffect(() => {
     refreshSuggestions();
     refreshAuthors();
+    refreshJob();
     const timer = setInterval(refreshDoc, 15_000);
     return () => clearInterval(timer);
   }, [artifact.id]);
@@ -1168,7 +1200,7 @@ export function BoardEditor({
     mode.value = next;
     awareness.current?.setLocalStateField("mode", next);
     provider.current?.send({ t: "mode", mode: next });
-    sheet.value = next === "delegate" && !activeRun ? "delegate" : null;
+    sheet.value = next === "delegate" && !activeRun && !isOpen(work.value.job) ? "delegate" : null;
     if (next === "pair") refreshSuggestions();
     say(`${MODES.find((m) => m.mode === next)?.word} mode`);
   };
@@ -1402,11 +1434,16 @@ export function BoardEditor({
           </button>
         )}
       </div>
-      {activeRun && (
-        <div class="lockline" role="status">
-          <Pencil />
-          {agentShort(activeRun.agent ?? AGENT)} has the pen. Drawing takes it back.
-        </div>
+      {(work.value.job || work.value.run) && (
+        <JobBanner
+          artifactId={artifact.id}
+          job={work.value.job}
+          run={work.value.run}
+          verb="Drawing"
+          canAccept={state.canAccept}
+          onChanged={refreshDoc}
+          onError={(text) => (error.value = text)}
+        />
       )}
       {tool.value === "pen" && (
         <div class="bed-opts no-pan" role="toolbar" aria-label="Pen">
@@ -1712,10 +1749,12 @@ export function BoardEditor({
       )}
       {sheet.value === "delegate" && (
         <DelegateSheet
-          base={base}
+          artifactId={artifact.id}
+          placeholder="Turn this sketch into phone mocks"
           onClose={() => (sheet.value = null)}
-          onStarted={() => {
+          onStarted={(started) => {
             sheet.value = null;
+            work.value = { job: started, run: null };
             refreshDoc();
           }}
         />
@@ -1903,38 +1942,6 @@ function RunReview({
         </button>
       </div>
     </section>
-  );
-}
-
-function DelegateSheet({ base, onClose, onStarted }: { base: string; onClose(): void; onStarted(): void }) {
-  const goal = useSignal("");
-  const busy = useSignal(false);
-  const failed = useSignal<string | null>(null);
-  return (
-    <Sheet title={`What should ${AGENT} do?`} onClose={onClose}>
-      <textarea
-        class="field bed-goal"
-        aria-label="Instructions"
-        placeholder="Turn this sketch into phone mocks"
-        value={goal.value}
-        onInput={(event) => (goal.value = (event.target as HTMLTextAreaElement).value)}
-      />
-      {failed.value && <p class="err">{failed.value}</p>}
-      <button
-        type="button"
-        class="btn mark"
-        disabled={busy.value || !goal.value.trim()}
-        onClick={() => {
-          busy.value = true;
-          post<Run>(`${base}/doc/runs`, { goal: goal.value.trim() }).then(onStarted, (f) => {
-            busy.value = false;
-            failed.value = f instanceof Error ? f.message : message(f);
-          });
-        }}
-      >
-        Start
-      </button>
-    </Sheet>
   );
 }
 

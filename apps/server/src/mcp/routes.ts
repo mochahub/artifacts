@@ -57,7 +57,7 @@ import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { GUIDES } from "../../../../skill/index.ts";
 import { findArtifactBySlug, toProject } from "../auth/access.ts";
-import type { Asker, Caller } from "../auth/caller.ts";
+import { type Asker, type Caller, namedAgent } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { createBoard } from "../boards/create.ts";
 import { boardEdit } from "../boards/ops.ts";
@@ -136,7 +136,14 @@ type Services = { publisher: Publisher; review: Review };
 type Input = Record<string, unknown>;
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type McpCaller = Extract<Caller, { kind: "cliToken" | "orgToken" }>;
-type Context = { asker: Asker<McpCaller>; caller: McpCaller; orgId: string; input: Input };
+type Context = {
+  asker: Asker<McpCaller>;
+  caller: McpCaller;
+  orgId: string;
+  input: Input;
+  /** Who the work is signed as: the agent the CLI names, or a hosted connector. */
+  agent: string;
+};
 type Tool = McpToolSpec & {
   scope: "read" | "comment" | "edit" | "publish";
   run(context: Context): Promise<unknown | { content: Content[] }>;
@@ -166,7 +173,7 @@ const load = ({ orgId, caller, input }: Context, deps: Deps) => {
 };
 
 /** Tool arguments as an `EditRequest`, with zod's words when they don't fit. */
-const editRequest = (input: Input, suggest: boolean): EditRequest => {
+const editRequest = ({ input, agent }: Context, suggest: boolean): EditRequest => {
   const parsed = EditRequest.safeParse({
     ops: input.ops,
     sources: input.sources,
@@ -174,7 +181,7 @@ const editRequest = (input: Input, suggest: boolean): EditRequest => {
     fixes: input.fixes,
     run: input.run,
     ...(suggest ? { suggest: true } : { checkpoint: input.checkpoint }),
-    agent: "Connector",
+    agent,
   });
   if (!parsed.success) {
     throw new ToolError(
@@ -185,13 +192,13 @@ const editRequest = (input: Input, suggest: boolean): EditRequest => {
 };
 
 /** Tool arguments as a `BoardEditRequest`, with zod's words when they don't fit. */
-const boardRequest = (input: Input, suggest: boolean): BoardEditRequest => {
+const boardRequest = ({ input, agent }: Context, suggest: boolean): BoardEditRequest => {
   const { artifact: _, ...rest } = input;
   const parsed = BoardEditRequest.safeParse({
     ...rest,
     bases: rest.bases ?? {},
     ...(suggest ? { suggest: true, checkpoint: undefined } : {}),
-    agent: "Connector",
+    agent,
   });
   if (!parsed.success) {
     throw new ToolError(
@@ -289,7 +296,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       },
     },
     required: ["project", "slug", "title", "summary", "markdown"],
-    async run({ asker, caller, orgId, input }) {
+    async run({ asker, caller, orgId, input, agent }) {
       // Wiki articles already use a string origin for their source URL.
       const structuredOrigin =
         input.origin !== null && typeof input.origin === "object" && !Array.isArray(input.origin);
@@ -409,7 +416,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         tags: tags.data ?? null,
         wiki: wikiMeta,
         notes: {},
-        agent: "Connector",
+        agent,
         files: Object.fromEntries(
           stored.map((file) => [file.path, { hash: file.sha256, size: file.size, type: file.type }]),
         ),
@@ -442,7 +449,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       scope: "edit",
       async run(context) {
         const loaded = await load(context, deps);
-        return applyOps(deps, context.caller, loaded, editRequest(context.input, false));
+        return applyOps(deps, context.caller, loaded, editRequest(context, false));
       },
     },
     {
@@ -450,7 +457,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       scope: "edit",
       async run(context) {
         const loaded = await load(context, deps);
-        return applyOps(deps, context.caller, loaded, editRequest(context.input, true));
+        return applyOps(deps, context.caller, loaded, editRequest(context, true));
       },
     },
     {
@@ -503,7 +510,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           throw new ApiError("forbidden", "You can't edit this page.");
         const action = str(context.input.action, "action", 10);
         if (action === "start") {
-          const body = StartRun.safeParse({ goal: context.input.goal, agent: "Connector" });
+          const body = StartRun.safeParse({ goal: context.input.goal, agent: context.agent });
           if (!body.success) throw new ToolError("start needs a goal, up to 500 characters.");
           return startRun(deps, context.caller, loaded, body.data);
         }
@@ -525,7 +532,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
     {
       ...BOARD_TOOLS.create,
       scope: "publish",
-      async run({ asker, input }) {
+      async run({ asker, input, agent }) {
         const parsed = BoardCreateRequest.safeParse({
           project: input.project,
           slug: input.slug,
@@ -540,7 +547,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
               .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
               .join("\n"),
           );
-        return createBoard(deps, publisher, asker, parsed.data, "Connector");
+        return createBoard(deps, publisher, asker, parsed.data, agent);
       },
     },
     {
@@ -562,7 +569,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       scope: "edit",
       async run(context) {
         const loaded = await load(context, deps);
-        return boardEdit(deps, context.caller, loaded, boardRequest(context.input, false));
+        return boardEdit(deps, context.caller, loaded, boardRequest(context, false));
       },
     },
     {
@@ -570,7 +577,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
       scope: "edit",
       async run(context) {
         const loaded = await load(context, deps);
-        return boardEdit(deps, context.caller, loaded, boardRequest(context.input, true));
+        return boardEdit(deps, context.caller, loaded, boardRequest(context, true));
       },
     },
     {
@@ -601,7 +608,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
             {
               kind: "agent",
               personId: caller.kind === "orgToken" ? caller.createdBy : caller.person.id,
-              agent: "Connector",
+              agent: context.agent,
               name: str(context.input.name, "name", 120) ?? null,
               message: str(context.input.message, "message", 2000) ?? null,
             },
@@ -651,7 +658,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           throw new ApiError("forbidden", "You can't edit this board.");
         const finish = str(context.input.finish, "finish", 40);
         if (!finish) {
-          const body = StartRun.safeParse({ goal: context.input.goal, agent: "Connector" });
+          const body = StartRun.safeParse({ goal: context.input.goal, agent: context.agent });
           if (!body.success)
             throw new ToolError("Give a goal (up to 500 characters) to start, or finish: runId.");
           return startRun(deps, context.caller, loaded, body.data);
@@ -751,7 +758,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
           body: context.input.message,
           version: loaded.row.latestVersion,
           anchor: null,
-          agent: "Connector",
+          agent: context.agent,
         });
         if (!body.success) throw new ToolError("The comment isn't valid.");
         const thread = await review.startThread(context.asker, loaded, body.data);
@@ -886,7 +893,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         const comment = await review.replyTo(asker, loaded, thread, {
           body,
           marksFixed: input.fixed === true,
-          agent: "Connector",
+          agent: context.agent,
         });
         return { id: comment.id, version: comment.version, marksFixed: comment.marksFixed };
       },
@@ -932,7 +939,7 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
         message: { type: "string", description: "What changed" },
       },
       required: ["project", "slug", "title", "summary", "html"],
-      run: ({ asker, input }) => publishPage(deps, publisher, asker, input),
+      run: ({ asker, input, agent }) => publishPage(deps, publisher, asker, input, agent),
     },
     {
       name: "artifacts_publish_prepare",
@@ -1203,6 +1210,7 @@ export function mcpRoutes(routes: Routes, deps: Deps, services: Services) {
             caller,
             orgId: c.var.org.id,
             input,
+            agent: namedAgent(c) ?? "Connector",
           });
           const content =
             typeof result === "object" && result !== null && "content" in result

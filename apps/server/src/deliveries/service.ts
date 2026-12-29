@@ -20,10 +20,22 @@ export type Person = Extract<Caller, { kind: "person" | "cliToken" }>;
 export const connectorCutoff = (now: Date) => new Date(now.getTime() - CONNECTOR_STALE_MS);
 export const online = (machine: Machine, now: Date) =>
   !machine.revokedAt && machine.lastSeenAt > connectorCutoff(now);
+/** A claim older than this is over: its machine went quiet before it said what happened. */
+export const leaseCutoff = (now: Date) => new Date(now.getTime() - 5 * MINUTE_MS);
 export const threadLink = (ref: T3Ref) =>
   `https://app.t3.codes/threads/${encodeURIComponent(ref.environmentId)}/${encodeURIComponent(ref.threadId)}`;
 
-export function connectorView(machine: Machine, now: Date): Connector {
+/** The Delegate sheet and dispatch try machines in the same order. */
+export const jobMachineOrder = [
+  sql`${connectors.firstAt} desc nulls last`,
+  connectors.createdAt,
+  connectors.id,
+];
+
+/** Only show a preference if this person chose a machine. */
+export const firstMachine = (machines: Machine[]) => (machines[0]?.firstAt ? machines[0].id : null);
+
+export function connectorView(machine: Machine, now: Date, first?: string | null): Connector {
   const { id, environmentId, label, platform, version, serverOrigin, projects, lastSeenAt } = machine;
   return {
     id,
@@ -35,15 +47,22 @@ export function connectorView(machine: Machine, now: Date): Connector {
     projects,
     online: online(machine, now),
     lastSeenAt: lastSeenAt.toISOString(),
+    runsJobs: machine.runsJobs,
+    ...(first === undefined ? {} : { first: machine.id === first }),
   };
 }
 
-export const ownMachines = (db: Deps["db"] | Tx, orgId: string, personId: string) =>
+export const ownMachines = (
+  db: Deps["db"] | Tx,
+  orgId: string,
+  personId: string,
+  order: "recent" | "jobs" = "recent",
+) =>
   db
     .select()
     .from(connectors)
     .where(and(eq(connectors.orgId, orgId), eq(connectors.personId, personId), isNull(connectors.revokedAt)))
-    .orderBy(desc(connectors.lastSeenAt));
+    .orderBy(...(order === "jobs" ? jobMachineOrder : [desc(connectors.lastSeenAt)]));
 
 /** Check a connector against the token and access it would use to read the review. */
 export async function readableMachines(

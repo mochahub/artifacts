@@ -1,0 +1,72 @@
+/* Agent jobs (17): the Delegate sheet, the page's banner, and the form that adds a source. */
+.job-form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+/* Work for an agent has the kit's plain corners, not its round ends. Sizes to press are unchanged. */
+.job-form :is(.btn, .seg, .field),
+.job-acts .btn {
+  border-radius: 12px;
+}
+.job-form .seg button {
+  border-radius: 9px;
+}
+/* Resting fields are seen without focus: 3 to 1 against the sheet and the field, light and dark. */
+.job-form .field:not(:focus) {
+  border: 1px solid color-mix(in srgb, var(--tx2) 80%, var(--card));
+}
+.job-form p {
+  margin: 0;
+}
+.job-form textarea.field {
+  min-height: 112px;
+  resize: vertical;
+}
+.job-form :is(label, .job-pick) {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--tx2);
+}
+.job-form .job-check {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--tx);
+  font-size: 17px;
+}
+.job-check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--mark);
+}
+.job-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.job-line {
+  flex-wrap: wrap;
+  padding-block: 8px;
+  color: var(--tx);
+}
+.job-line .grow {
+  flex: 1 1 200px;
+}
+.job-goal {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.job-acts {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}

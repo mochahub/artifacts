@@ -6,10 +6,10 @@ import type {
   DeleteResult,
   RestoreResult,
 } from "@artifacts/schema";
-import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
+import { agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
-import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
+import { actorOf, agentOf, type Caller, callerKey, namedAgent } from "../auth/caller.ts";
 import { type CallerFor, can, runsTheOrg, seesArtifact } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
@@ -25,8 +25,10 @@ import {
   threads,
   versions,
 } from "../db/schema.ts";
+import type { After } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { outsideDraft } from "../editing/checkpoint.ts";
+import { stopArtifactRuns } from "../editing/run-lifecycle.ts";
 import { visibleActivity } from "../editing/runs.ts";
 import { ApiError } from "../http/errors.ts";
 import { etagJson } from "../http/etag.ts";
@@ -67,7 +69,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       artifactId: row.id,
       projectId: row.projectId,
       actorPersonId: actorOf(caller),
-      agent: agentOf(caller, c.req.header("artifacts-agent")?.slice(0, AGENT_MAX)),
+      agent: agentOf(caller, namedAgent(c)),
       kind,
       payload,
       createdAt: clock.now(),
@@ -80,8 +82,10 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
     archived: boolean,
   ) => {
     const { resource, caller } = c.var;
+    const after: After = [];
     await db.transaction(async (tx) => {
       await lockArtifact(tx, resource.id, "content");
+      if (archived) await lockArtifact(tx, resource.id, "threads");
       if (!archived) {
         const imported = await tx
           .select({ files: versions.files })
@@ -99,7 +103,9 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
             : { archivedAt: null, archivedBy: null },
         )
         .where(eq(artifacts.id, resource.id));
+      if (archived) await stopArtifactRuns(deps, tx, resource.id, "unavailable", after);
     });
+    for (const tell of after) tell();
     await record(c, archived ? "archived" : "unarchived");
   };
   routes.post("/api/artifacts/:id/archive", { action: "artifact.archive", resource: artifact }, async (c) => {
@@ -120,13 +126,17 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
     if (resource.deletedAt) throw new ApiError("conflict", "It's already in Recently deleted.");
     const now = clock.now();
     const purgeAfter = new Date(now.getTime() + PURGE_DAYS * DAY_MS);
+    const after: After = [];
     await db.transaction(async (tx) => {
       await lockArtifact(tx, resource.id, "content");
+      await lockArtifact(tx, resource.id, "threads");
       await tx
         .update(artifacts)
         .set({ deletedAt: now, deletedBy: c.var.caller.person.id, purgeAfter })
         .where(eq(artifacts.id, resource.id));
+      await stopArtifactRuns(deps, tx, resource.id, "unavailable", after, now);
     });
+    for (const tell of after) tell();
     await record(c, "deleted", { title: resource.row.title });
     return c.json({ purgeAfter: purgeAfter.toISOString() } satisfies DeleteResult);
   });
@@ -362,6 +372,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       let flushDraft = () => {};
       const n = await db.transaction(async (tx) => {
         await lockArtifact(tx, resource.id, "content");
+        await lockArtifact(tx, resource.id, "threads");
         // A page being edited isn't restored over; a dirty draft is saved first (13).
         const draft = await outsideDraft(deps, tx, resource, {
           discard: c.req.query("discardDraft") === "1",

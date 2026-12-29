@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { CHECKPOINT_KINDS, EDIT_MODES, RUN_STATUSES, SUGGESTION_STATUSES } from "@artifacts/schema/constants";
+import {
+  CHECKPOINT_KINDS,
+  EDIT_MODES,
+  JOB_STATES,
+  RUN_STATUSES,
+  SUGGESTION_STATUSES,
+} from "@artifacts/schema/constants";
 import { SyncControl } from "@artifacts/schema/editing";
 import { parseControl } from "./control.ts";
 
@@ -10,6 +16,7 @@ test("browser control validation agrees with the contract across valid envelopes
     { t: "checkpoint", version: 2, kind: "saved" },
     { t: "suggestion", id: "12345678-1234-4234-8234-123456789abc", status: "open" },
     { t: "run", id: "12345678-1234-4234-8234-123456789abc", status: "active" },
+    { t: "job", id: "12345678-1234-4234-8234-123456789abc", state: "working" },
     { t: "reset", epoch: 2, version: 3 },
     { t: "error", code: "rate_limited", message: "Wait" },
   ];
@@ -36,6 +43,7 @@ test("UUID boundary and every control enum retain canonical validation", () => {
     ...EDIT_MODES.map((mode) => ({ t: "mode", mode })),
     ...CHECKPOINT_KINDS.map((kind) => ({ t: "checkpoint", kind, version: 1 })),
     ...SUGGESTION_STATUSES.map((status) => ({ t: "suggestion", status, id })),
+    ...[...JOB_STATES, "cancelled"].map((state) => ({ t: "job", state, id })),
     ...RUN_STATUSES.map((status) => ({ t: "run", status, id })),
   ];
   for (const value of variants)

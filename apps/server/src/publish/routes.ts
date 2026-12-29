@@ -1,6 +1,6 @@
 import { PublishCommit, PublishPrepare } from "@artifacts/schema";
 import { BoardCreateRequest } from "@artifacts/schema/boards";
-import { agentOf, type Caller, limiterKey } from "../auth/caller.ts";
+import { agentOf, type Caller, limiterKey, namedAgent } from "../auth/caller.ts";
 import { createBoard } from "../boards/create.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
@@ -52,7 +52,7 @@ export function publishRoutes(routes: Routes, publisher: Publisher, deps: Deps) 
         publisher,
         c.var,
         await parseBody(c, BoardCreateRequest),
-        agentOf(c.var.caller, null),
+        agentOf(c.var.caller, namedAgent(c)),
       ),
     ),
   );

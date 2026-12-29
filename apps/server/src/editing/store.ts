@@ -36,18 +36,19 @@ import {
   editAtoms,
   editAuthors,
   editDocs,
-  editRuns,
   editUpdates,
   frames,
   pages,
   suggestions,
   versions,
 } from "../db/schema.ts";
+import type { After } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
 import { blobKey } from "../layout.ts";
 import { legacyBlockIds } from "./legacy-ids.ts";
 import { docToY, markdownToDoc, contentHash as nodeHash, topBlocks } from "./model.ts";
+import { stopArtifactRuns } from "./run-lifecycle.ts";
 export type DocRow = typeof editDocs.$inferSelect;
 type Reason = (typeof NOT_EDITABLE_REASONS)[number];
 
@@ -788,11 +789,13 @@ export async function compact(tx: Tx, artifactId: string, rewrite = false) {
 /**
  * Retires the draft after a version landed outside it (13, "Epochs and seq"): the next epoch, seeded
  * lazily from the new version; the old epoch's updates gone; open suggestions stale; active runs
- * cancelled. Under the lock. Editors get control `reset` after the commit.
+ * cancelled. The caller takes content and threads before writing the artifact. Editors get control
+ * `reset` after the commit.
  */
 export async function retireDoc(deps: Deps, lock: DocLock, version: number) {
   const { tx, row } = lock;
   if (!row) return;
+  await lockArtifact(tx, row.artifactId, "threads");
   const now = deps.clock.now();
   await tx
     .update(editDocs)
@@ -817,10 +820,9 @@ export async function retireDoc(deps: Deps, lock: DocLock, version: number) {
     .update(boardSuggestions)
     .set({ status: "stale", decidedAt: now })
     .where(and(eq(boardSuggestions.artifactId, row.artifactId), eq(boardSuggestions.status, "open")));
-  await tx
-    .update(editRuns)
-    .set({ status: "cancelled", finishedAt: now })
-    .where(and(eq(editRuns.artifactId, row.artifactId), eq(editRuns.status, "active")));
+  const after: After = [];
+  await stopArtifactRuns(deps, tx, row.artifactId, "retired", after, now);
+  for (const tell of after) lock.after(tell);
   const epoch = row.epoch + 1;
   lock.after(() => deps.docs?.notify(row.artifactId, "c", { t: "reset", epoch, version }));
 }

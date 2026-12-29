@@ -1,16 +1,36 @@
-import type { WikiFinding, WikiPage, WikiSpace } from "@artifacts/schema";
+import type { AgentJob, Artifact, StartJob, WikiFinding, WikiPage, WikiSpace } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { ChevronLeft, Search, Share, ShieldAlert } from "lucide-preact";
+import { ChevronLeft, Plus, Search, Share, ShieldAlert } from "lucide-preact";
+import { useEffect } from "preact/hooks";
+import { api, message, post } from "../api.ts";
 import { AgentMark } from "../components/cards.tsx";
+import { lazyView } from "../components/lazy-view.tsx";
 import { Gate, Loaded } from "../components/loaded.tsx";
+import { CodeFailed } from "../components/or-failed.tsx";
 import { PlaceholderRows } from "../components/placeholder.tsx";
 import { ProjectShareSheet } from "../components/share.tsx";
+import { Sheet } from "../components/sheet.tsx";
 import { Shell } from "../components/shell.tsx";
 import { agentShort, ago, plural } from "../format.ts";
+import type { AddSourceSheet as AddSourceSheetView } from "../jobs/add-source.tsx";
+import { standingOf } from "../jobs/copy.ts";
+import { isOpen } from "../jobs/open.ts";
 import { artifactHref } from "../paths.ts";
 import { usePoll } from "../poll.ts";
 import { useTitle } from "../title.ts";
 import "./wiki.css";
+
+const AddSourceSheet = lazyView<Parameters<typeof AddSourceSheetView>[0]>(
+  () => import("../jobs/add-source.tsx").then((m) => m.AddSourceSheet),
+  {
+    Waiting: () => null,
+    Failed: ({ onClose }) => (
+      <Sheet title="Add a source" onClose={onClose}>
+        <CodeFailed />
+      </Sheet>
+    ),
+  },
+);
 
 function host(origin: string | null) {
   try {
@@ -24,6 +44,32 @@ export function WikiHome({ slug }: { slug: string }) {
   const poll = usePoll<WikiSpace>(`/api/wikis/${encodeURIComponent(slug)}`, 60_000);
   const q = useSignal("");
   const sharing = useSignal(false);
+  const adding = useSignal(false);
+  const filing = useSignal<string | null>(null);
+  const failed = useSignal<{ slug: string; text: string } | null>(null);
+  // A job moves on by itself, so its row is read again sooner than the rest of the wiki needs.
+  const moving = !!poll.data.value?.sources.some((page) => isOpen(page.job));
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") poll.refresh();
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [moving, slug]);
+  /** Queues the source's job: the first one, or another after one that stopped. */
+  const file = async (page: WikiPage) => {
+    filing.value = page.slug;
+    failed.value = null;
+    try {
+      const { id } = await api<Artifact>(`/api/artifacts/by-slug/${slug}/${page.slug}`);
+      await post<AgentJob>(`/api/artifacts/${id}/jobs`, { kind: "source" } satisfies StartJob);
+      await poll.refresh();
+    } catch (failure) {
+      failed.value = { slug: page.slug, text: message(failure) };
+    } finally {
+      filing.value = null;
+    }
+  };
   useTitle(poll.data.value?.project.name);
   const href = (slug: string) => artifactHref({ project: poll.data.value?.project.slug ?? "", slug });
   const matches = (page: WikiPage) =>
@@ -64,6 +110,51 @@ export function WikiHome({ slug }: { slug: string }) {
       </div>
     </a>
   );
+  const source = (page: WikiPage) => {
+    const standing = standingOf(page);
+    const act = poll.data.value?.project.canPublish ? standing?.action : null;
+    return (
+      <div class="source" key={page.slug}>
+        {row(page)}
+        {standing && (
+          <div class="source-foot">
+            <span class="grow ss">{standing.text}</span>
+            {(standing.link || act) && (
+              <div class="source-acts">
+                {standing.link && (
+                  <a
+                    class="btn soft fit"
+                    href={standing.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open ${page.title} in T3`}
+                  >
+                    Open in T3
+                  </a>
+                )}
+                {act && (
+                  <button
+                    type="button"
+                    class="btn soft fit"
+                    aria-label={`${act}: ${page.title}`}
+                    disabled={filing.value !== null}
+                    onClick={() => file(page)}
+                  >
+                    {act}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {failed.value?.slug === page.slug && (
+          <p class="err source-err" role="alert">
+            {failed.value.text}
+          </p>
+        )}
+      </div>
+    );
+  };
   const labels: Record<WikiFinding["kind"], string> = {
     wanted: "Not written yet",
     orphan: "No links here",
@@ -133,13 +224,27 @@ export function WikiHome({ slug }: { slug: string }) {
                 )}
               </section>
               <section class="wiki-section">
-                <h2 class="t3">Sources</h2>
+                <div class="row">
+                  <h2 class="t3 grow">Sources</h2>
+                  {wiki.project.canPublish && (
+                    <button
+                      type="button"
+                      class="btn soft fit source-add"
+                      onClick={() => {
+                        adding.value = true;
+                      }}
+                    >
+                      <Plus />
+                      Add a source
+                    </button>
+                  )}
+                </div>
                 {wiki.sources.some(matches) ? (
                   <div class="group">
                     {wiki.sources
                       .filter(matches)
                       .toSorted((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-                      .map(row)}
+                      .map(source)}
                   </div>
                 ) : (
                   <p class="ss">
@@ -233,6 +338,18 @@ export function WikiHome({ slug }: { slug: string }) {
             </>
           )}
         </Loaded>
+        {adding.value && (
+          <AddSourceSheet
+            wiki={slug}
+            onClose={() => {
+              adding.value = false;
+            }}
+            onAdded={() => {
+              adding.value = false;
+              poll.refresh();
+            }}
+          />
+        )}
         {sharing.value && (
           <ProjectShareSheet
             slug={slug}

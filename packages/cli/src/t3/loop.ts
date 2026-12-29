@@ -2,12 +2,12 @@ import { setTimeout } from "node:timers/promises";
 import { type Connector, ConnectorRegister, type DeliveryJob, type DeliveryResult } from "@artifacts/schema";
 import { ApiCallError, type Client } from "../client.ts";
 import { VERSION } from "../version.ts";
-import { deliveryHandler } from "./deliveries.ts";
+import { type DeliveryHandlerOptions, deliveryHandler } from "./deliveries.ts";
 import { inventory, type LocalProject } from "./projects.ts";
 import type { T3Runner } from "./runner.ts";
 import type { ConnectorState } from "./state.ts";
 
-const heartbeatMs = 60_000;
+const defaultHeartbeatMs = 60_000;
 
 function retryable(error: unknown) {
   if (!(error instanceof ApiCallError)) return true;
@@ -22,6 +22,9 @@ export async function connectorLoop({
   persist,
   log,
   signal,
+  heartbeatMs = defaultHeartbeatMs,
+  jobProjectDir,
+  defaultServer,
 }: {
   client: Client;
   run: T3Runner;
@@ -29,12 +32,13 @@ export async function connectorLoop({
   persist: () => void;
   log: (message: string) => void;
   signal: AbortSignal;
-}) {
+  heartbeatMs?: number;
+} & DeliveryHandlerOptions) {
   let projects: LocalProject[] = [];
   let threadIds = new Set<string>();
-  const handle = deliveryHandler(run, state, persist);
+  const handle = deliveryHandler(run, state, persist, { jobProjectDir, defaultServer });
   const register = async () => {
-    const current = await inventory(run, state.projects, log);
+    const current = await inventory(run, state.projects, log, state.jobProject);
     if (signal.aborted) return;
     const connector = await client.post<Connector>(
       "/api/connectors",
@@ -48,7 +52,7 @@ export async function connectorLoop({
       }),
     );
     projects = current.projects;
-    threadIds = new Set(current.threads.map(({ threadId }) => threadId));
+    threadIds = current.projectThreadIds;
     if (state.connectorId !== connector.id) {
       state.connectorId = connector.id;
       persist();
@@ -84,7 +88,7 @@ export async function connectorLoop({
         if (heartbeatFailure) throw heartbeatFailure;
         const path = `/api/connectors/${encodeURIComponent(state.connectorId ?? "")}/deliveries`;
         if (!pending && jobs.length === 0) {
-          jobs = await client.get<DeliveryJob[]>(`${path}?wait=25`);
+          jobs = await client.get<DeliveryJob[]>(`${path}?wait=25&jobs=1`);
           delay = 1000;
         }
         if (!pending) {

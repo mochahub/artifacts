@@ -1703,6 +1703,10 @@ export const connectors = pgTable(
     version: text("version").notNull(),
     serverOrigin: text("server_origin"),
     projects: jsonb("projects").$type<ConnectorProject[]>().notNull().default([]),
+    /** Its last poll asked for jobs (17), so it knows how to run one. */
+    runsJobs: boolean("runs_jobs").notNull().default(false),
+    /** When its person asked for jobs to go here first. The newest wins. */
+    firstAt: time("first_at"),
     threads: jsonb("threads").$type<ConnectorThread[]>().notNull().default([]),
     lastSeenAt: time("last_seen_at").notNull().defaultNow(),
     createdAt: createdAt(),
@@ -1712,8 +1716,8 @@ export const connectors = pgTable(
 );
 
 /**
- * Work for a connector: comments to pass to an artifact's thread, or a new thread to start. One open
- * `comments` delivery per artifact gathers everything new until it goes.
+ * Work for a connector: comments to pass to an artifact's thread, a new thread to start, or a job (17).
+ * One open `comments` delivery per artifact gathers everything new until it goes.
  */
 export const deliveries = pgTable(
   "deliveries",
@@ -1734,6 +1738,14 @@ export const deliveries = pgTable(
     /** Review thread numbers it carries (comments), never their text. */
     threadNs: integer("thread_ns").array().notNull().default(sql`'{}'::integer[]`),
     commentCount: integer("comment_count").notNull().default(0),
+    /** A Delegate goal and run, or the title supplied when adding a source (17). */
+    job: jsonb("job").$type<
+      | { goal: string; run?: string; sourceTitle?: never }
+      | { sourceTitle: string | null; goal?: never; run?: never }
+    >(),
+    /** When a job's session ended, and how. */
+    finishedAt: time("finished_at"),
+    outcome: text("outcome").$type<"done" | "stopped">(),
     /** A `start`: the prompt and where. */
     payload: jsonb("payload").$type<{ prompt: string; t3ProjectId: string; type: string | null }>(),
     requestedBy: uuid("requested_by").references(() => people.id),

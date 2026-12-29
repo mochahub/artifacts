@@ -83,3 +83,16 @@
 .agent-facts dd {
   margin: 0;
 }
+
+.agent-node .btn {
+  border-radius: 10px;
+}
+
+/* Under the machine's name, open or closed. */
+.agent-node details + .btn {
+  margin-block-start: 8px;
+}
+
+.agent-node .agent-old {
+  color: var(--warn-word);
+}

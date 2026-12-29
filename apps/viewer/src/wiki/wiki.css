@@ -19,3 +19,37 @@
   align-items: center;
   min-height: 44px;
 }
+/* A source: its page's row, then where it stands and what can be done about it. */
+.wiki-section > .row {
+  margin: 0 0 12px;
+}
+.wiki-section > .row > h2 {
+  margin: 0;
+}
+.source + .source {
+  border-top: 0.5px solid var(--sep);
+}
+.source-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.source-foot .grow {
+  flex: 1 1 160px;
+  margin: 0;
+}
+.source-acts {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.source-acts .btn,
+.source-add {
+  border-radius: 12px;
+}
+.source-err {
+  margin: 0;
+  padding: 0 16px 12px;
+}

@@ -1,4 +1,4 @@
-import { type Permission, type Role, type TokenScope, UNNAMED_AGENT } from "@artifacts/schema";
+import { AGENT_MAX, type Permission, type Role, type TokenScope, UNNAMED_AGENT } from "@artifacts/schema";
 import type { OrgRow } from "../db/index.ts";
 
 export type CallerPerson = {
@@ -93,3 +93,7 @@ export const limiterKey = (caller: Caller): string | null =>
  */
 export const agentOf = (caller: Caller, sent: string | null | undefined) =>
   caller.kind === "cliToken" || caller.kind === "orgToken" ? sent?.trim() || UNNAMED_AGENT : null;
+
+/** The agent's name the CLI sends with every request, for a request whose body doesn't name one. */
+export const namedAgent = (c: { req: { header(name: string): string | undefined } }) =>
+  c.req.header("artifacts-agent")?.trim().slice(0, AGENT_MAX) || null;

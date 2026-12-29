@@ -96,7 +96,7 @@ One function, `agentPolicy()` in `apps/server/src/editing/policy.ts`, decides fo
 
 The policy goes in this order:
 
-1. **No `artifact.edit`:** `refused`, reason `no_edit`. `artifacts_page_read` still works with `read`, on the latest checkpoint.
+1. **No `artifact.edit`, or an ended Delegate run:** `refused`, reason `no_edit`. `artifacts_page_read` still works with `read`, on the latest checkpoint. If the request names a `run` that isn't the caller's active, unexpired run on this page (17, "Stop means stop"), it is refused here — **before** Write or Pair presence checks — with `"That Delegate run has ended: someone took the page back, or it ran out of time. Stop here."`, so an edit after a run ends never falls through to the page's own policy.
 2. **Someone is writing:** a fresh `edit_presence` row (`seen_at` within `PRESENCE_TTL_MS`) with mode `write` means `refused`, reason `writing`. The text is: "Someone is writing this page. Agents stay out until they switch to Pair or Delegate." This includes the agent's own person.
 3. **Someone is pairing:** a fresh row with mode `pair` means `suggestion`, reason `pair`.
 4. **A Delegate run:** if the request names an `active` run on this page, the run's `edits` decide, reason `run`.
@@ -130,9 +130,9 @@ The policy goes in this order:
 
 ### Delegate
 
-- **Starting a run.** `POST /api/artifacts/:id/doc/runs` (`StartRun`) starts one, guarded by `artifact.edit`.
-  - A person can start it from the viewer: that is the editor's Delegate mode with "Let an agent work on this".
-  - An agent can start it with `artifacts_page_delegate`. The run belongs to the token's person (for an org token, its creator).
+- **Starting a run.**
+  - Agents (CLI/MCP/org tokens) start a run directly with `POST /api/artifacts/:id/doc/runs` (`StartRun`, guarded by `artifact.edit`, or via `artifacts_page_delegate`). The run belongs to the token's person (for an org token, its creator). A browser session gets `403 forbidden` on `/doc/runs`.
+  - From the viewer, a signed-in person starts a **Delegate job** with `POST /api/artifacts/:id/jobs` ([17-agent-jobs.md](17-agent-jobs.md#delegate)). The server queues it for one of that person's own connected T3 machines and calls `startRun` inside the claim transaction when the machine takes the job, so a page is never held before a machine has it. Ending, cancelling or expiring either the job or the run settles both in the same transaction.
   - At most one active run per page. A second is `conflict`.
 - **`edits` is fixed when the run starts:**
   - `direct` when step 5 would give `direct` for that person.
@@ -147,8 +147,8 @@ The policy goes in this order:
   - A person cancels it: `POST /api/runs/:id/cancel`, open to the run's owner or anyone with `artifact.accept`.
   - It expires after `RUN_MAX_MS` without a finish.
 - **At the end:**
-  - A `direct` run makes a checkpoint of kind `delegate`, with the run's goal and the agent's message as the version message. The run becomes `finished` with `version` set. The person reviews it as a version: compare it with the one before, and restore if needed. The editor shows "Claude Code finished: review v8".
-  - A `suggestion` run becomes `finished`, with its suggestions open. `POST /api/runs/:id/accept` applies them all in creation order. Stale ones are skipped unless `force`. Then it makes a checkpoint of kind `delegate`, and the run becomes `accepted`. All of it is one transaction, with a savepoint for each suggestion: if the checkpoint fails, nothing was accepted, and the run can be accepted again. `POST /api/runs/:id/reject` rejects them all, and the run becomes `rejected`.
+  - A `direct` run makes a checkpoint of kind `delegate`, with the run's goal and the agent's message as the version message. The run becomes `finished` with `version` set. The person reviews it as a version: compare it with the one before, and restore if needed. The editor says "Saved v8", and the page offers what changed since the one before.
+  - A `suggestion` run becomes `finished`, with its suggestions open. While any still is, `DocState.runs` has the run for anyone with `artifact.accept`, and the editor says "Claude finished, 2 changes" with **Review the changes**. `POST /api/runs/:id/accept` applies them all in creation order. Stale ones are skipped unless `force`. Then it makes a checkpoint of kind `delegate`, and the run becomes `accepted`. All of it is one transaction, with a savepoint for each suggestion: if the checkpoint fails, nothing was accepted, and the run can be accepted again. `POST /api/runs/:id/reject` rejects them all, and the run becomes `rejected`.
   - A cancelled or expired direct run keeps the edits it already applied. They are in the draft, and the next checkpoint carries them.
 
 ## Block ids
@@ -565,7 +565,7 @@ Close codes are in `SYNC_CLOSE`.
 - **Channel:** `NOTIFY artifacts_docs`, with a JSON payload `{ d: artifactId, s: seq, r: replicaId, k: "u" | "a" | "c", a?: base64 }`:
   - `u`: an update was persisted. Replicas holding `d` read `edit_updates` where `seq > lastSeq` and apply them in order. Yjs ignores duplicates and buffers gaps.
   - `a`: awareness, inline when it is at most `EDIT_NOTIFY_AWARENESS_MAX` bytes. A bigger one is skipped, and peers catch up with `queryAwareness`.
-  - `c`: a control message for every editor of `d`: checkpoint, suggestion, run or reset, as `a`.
+  - `c`: a control message for every editor of `d`: checkpoint, suggestion, run, job (`{ t: "job", id, state }`, 17) or reset, as `a`.
 - **`DocHub`.** The class in `apps/server/src/realtime/sync.ts` follows `Events`: wait for LISTEN at boot, ping itself, and reconnect when the listener goes quiet. After a reconnect, every held document reloads from Postgres by seq, and awareness is asked for again.
 - **Holding.** A replica holds a document in memory while it has a local connection to it, and for 60 seconds after the last one closes. An operation on a replica that doesn't hold the document loads it, applies it under the row lock, persists it and notifies. There is no sticky routing.
 
@@ -584,7 +584,7 @@ These refine the rules above. The code is in `apps/server/src/realtime/sync.ts`,
 - **Nothing waits unchecked.** Yjs parks an update that builds on content it hasn't seen, and applies it when that content arrives, after the check. So no document on the server keeps parked content. An `update` that parks is refused with 1011, not 4400: an honest client can send one in the moment between `hello` and its step 2, and its step 2 on the next connection holds the change and what it builds on. A connection's first step 2 is that whole answer, so what parks there was parked on the client too, where no editor showed it. The server keeps the rest of the step 2 and drops that part. The client drops it too, after each step 2 from the server: that was all the server has, and what a client writes itself never parks. A batch is saved only if everything it builds on is saved, so rows always replay in `seq` order. When a save fails, the batches queued behind it on that connection aren't saved either.
 - **Unsaved words keep their place.** Yjs keeps whichever content it sees first for a client's clock. So an update that carries unsaved content under a client id that is another person's is refused with 1011: saved first, it would take the place of theirs. This covers one replica.
 - **Nothing unsaved is shown.** A checked update waits in the shadow until it is persisted. Only then does it reach the document other editors and new connections see, along with any id fix it needs. If the write fails, the shadow forgets it, and the socket closes with 1011. The client still has the change and sends it again on reconnect.
-- **`saved`.** After each persisted batch, the server sends the writer a sync message with sub-type 100, `saved`, carrying `n`: the count of that connection's step 2s and updates now persisted. The client keeps every change (in memory and in its store) until a `saved` covers it. That replaces the earlier "1.5 seconds open" rule.
+- **`saved`.** After each persisted batch, the server sends the writer a sync message with sub-type 100, `saved`, carrying `n`: the count of that connection's step 2s and updates now persisted. The client keeps every change (in memory and in its store) until a `saved` covers it. That replaces the earlier "1.5 seconds open" rule. A step 2 that brings nothing the saved draft lacks, as from an editor that only opened the page, is counted and never stored: the page stays clean, and leaving it makes no version.
 - **Seqs.** A replica moves `lastSeq` only by reading `edit_updates` in seq order, never from its own commits. So an agent's commit just before a socket's flush is never skipped.
 - **Epochs on writes.** The socket's writes pass the epoch they were made on to `persistUpdate`. After a reset, a late write is refused with `conflict`, rather than landing in the new draft. A reset makes every local connection leave properly: its timers stop, its presence row goes, and its unsaved updates aren't written.
 - **Id fixes** are worked out on a copy, persisted as their own `server`-origin update, then applied.
@@ -608,7 +608,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 
 | Route | Guard | Body, then answer |
 |---|---|---|
-| `GET /api/artifacts/:id/doc` | `artifact.read` | Answers `DocState` (fields narrowed for non-editors) |
+| `GET /api/artifacts/:id/doc` | `artifact.read` | Answers `DocState` (fields narrowed for non-editors; includes `job: AgentJob \| null` for editors, 17) |
 | `GET /api/artifacts/:id/doc/draft` | Edit | Answers `DraftView`: the draft drawn by `buildArticle` with the checkpoint pipeline's resolvers, sanitized. Seeds if needed |
 | `GET /api/artifacts/:id/doc/markdown?draft=1&cursor=` | `artifact.read`; `draft=1` needs Edit | Answers `PageRead`. Without `draft`, it reads the latest version, whose blocks rows give ids and hashes |
 | `POST /api/artifacts/:id/doc/ops` | Edit, `writes` | Body `EditRequest`, answers `EditResult`. Rate `EDIT_CALLS_PER_MINUTE` per token or person; `too_large` past `EDIT_CALL_MARKDOWN_MAX` |
@@ -619,7 +619,7 @@ Shapes are in `packages/schema/src/editing.ts`. Every route checks `can()` befor
 | `POST /api/suggestions/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `SuggestionDecided` |
 | `POST /api/suggestions/:id/reject` | `artifact.accept`, `writes` | Body `RejectSuggestion`, answers `SuggestionDecided` |
 | `POST /api/suggestions/:id/withdraw` | Edit and the author, `writes` | Answers `SuggestionDecided` |
-| `POST /api/artifacts/:id/doc/runs` | Edit, `writes` | Body `StartRun`, answers `Run` (201) |
+| `POST /api/artifacts/:id/doc/runs` | Edit, `writes`, token callers only | Body `StartRun`, answers `Run` (201). Browser sessions get `403 forbidden` and use `POST /api/artifacts/:id/jobs` (17) |
 | `POST /api/runs/:id/finish` | Edit and the run's person, `writes` | Body `FinishRun`, answers `Run` |
 | `POST /api/runs/:id/cancel` | The run's person, or `artifact.accept`, `writes` | Answers `Run` |
 | `POST /api/runs/:id/accept` | `artifact.accept`, `writes` | Body `AcceptSuggestion`, answers `Run` |
@@ -720,7 +720,7 @@ The commands and flags are in [07](07-cli-and-skill.md#editing-wiki-pages). This
     - who is here;
     - Save version.
   - Suggestions sit inline, with Accept and Reject.
-  - A run shows as "Claude Code is working on this page", with Stop.
+  - The Delegate sheet and job banner live in one shared lazy module (`apps/viewer/src/jobs/`, shared with boards, keeping the article editor within its 120 KB budget). The banner follows `DocState.job` first, then `runs`: waiting or starting (with Cancel), "Claude has the pen. Typing takes it back." once working or for an agent-started run (with Open in T3 for the asker and Stop), "Claude stopped before finishing." or the failure sentence (with Try again). Typing cancels an active run on pages, as drawing does on boards.
   - Remote carets carry names.
   - Agent passages carry the blue pencil.
   - Follow 06's design rules: no left accent bars, no pills, no sparkles, no violet AI.

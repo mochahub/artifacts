@@ -999,6 +999,38 @@ describe("sync across replicas", () => {
     await rowsStandAlone();
   });
 
+  test("opening a page, or coming back to it with nothing new, saves nothing", async () => {
+    await alone();
+    const seq = async () => {
+      const [doc] = await a.server.db.select().from(editDocs).where(eq(editDocs.artifactId, id));
+      return doc?.seq as number;
+    };
+    const before = await seq();
+    const one = await ready(await open(a));
+    // One change, one row: the answer that came before it made none.
+    type(one, 1, 0, "Opened once. ");
+    await saved("Opened once. ");
+    expect(await seq()).toBe(before + 1);
+    // From here on, an answer from this document lists what was deleted in it.
+    const block = topBlocks(one.ydoc)[1] as { el: Y.XmlElement };
+    (block.el.get(0) as Y.XmlText).delete(0, "Opened ".length);
+    await until(async () => !(await loaded()).includes("Opened once. "));
+    expect(await seq()).toBe(before + 2);
+    // The server saved it all, but its `saved` got lost, so the next visit still holds the document as unsent.
+    const store = memoryStore();
+    await store.set(`edit:${id}:${epoch}`, [Y.encodeStateAsUpdate(one.ydoc)]);
+    one.provider.destroy();
+    const sockets: WebSocket[] = [];
+    const again = await ready(await open(a, { store, sockets }));
+    await until(async () => (await store.keys("")).length === 0);
+    sockets[0]?.close();
+    await until(() => sockets.length === 2 && again.provider.status === "online", 10_000);
+    type(again, 1, 0, "Back again. ");
+    await saved("Back again. ");
+    expect(await seq()).toBe(before + 3);
+    await rowsStandAlone();
+  });
+
   test("past EDIT_MESSAGES_PER_SECOND a socket closes with 4429", async () => {
     await alone();
     const { socket, closed } = await raw(a);

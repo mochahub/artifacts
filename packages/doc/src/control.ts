@@ -1,4 +1,10 @@
-import { CHECKPOINT_KINDS, EDIT_MODES, RUN_STATUSES, SUGGESTION_STATUSES } from "@artifacts/schema/constants";
+import {
+  CHECKPOINT_KINDS,
+  EDIT_MODES,
+  JOB_STATES,
+  RUN_STATUSES,
+  SUGGESTION_STATUSES,
+} from "@artifacts/schema/constants";
 import type { SyncControl } from "@artifacts/schema/editing";
 
 export { SYNC_CLOSE } from "@artifacts/schema/constants";
@@ -36,6 +42,9 @@ export function parseControl(value: unknown): { success: true; data: SyncControl
     case "run":
       valid = id && member(RUN_STATUSES, v.status);
       break;
+    case "job":
+      valid = id && (v.state === "cancelled" || member(JOB_STATES, v.state));
+      break;
     case "reset":
       valid = integer(v.epoch) && integer(v.version);
       break;
@@ -53,6 +62,7 @@ export function parseControl(value: unknown): { success: true; data: SyncControl
     checkpoint: ["version", "kind"],
     suggestion: ["id", "status"],
     run: ["id", "status"],
+    job: ["id", "state"],
     reset: ["epoch", "version"],
     error: ["code", "message"],
   };

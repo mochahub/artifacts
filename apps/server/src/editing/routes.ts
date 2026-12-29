@@ -17,7 +17,7 @@ import { buildArticle } from "@artifacts/schema/article";
 import { sanitizeArticle } from "@artifacts/schema/sanitize";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact, toProject } from "../auth/access.ts";
-import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
+import { actorOf, agentOf, type Caller, namedAgent } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { boardRoutes } from "../boards/routes.ts";
 import {
@@ -32,6 +32,7 @@ import {
   tokens,
   versions,
 } from "../db/schema.ts";
+import { jobsOn } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
@@ -53,6 +54,7 @@ import {
   finishRun,
   type RunRow,
   rejectRun,
+  runsToReview,
   startRun,
   toRuns,
 } from "./runs.ts";
@@ -106,18 +108,21 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
       present: [],
       openSuggestions: 0,
       runs: [],
+      job: null,
     };
   }
-  const [[row], present, runs, [open], audience, policy] = await Promise.all([
+  const [[row], present, runs, finished, [open], audience, policy, jobs] = await Promise.all([
     deps.db.select().from(editDocs).where(eq(editDocs.artifactId, artifact.id)).limit(1),
     freshPresence(deps, artifact.id),
     activeRuns(deps, artifact.id),
+    runsToReview(deps, caller, artifact),
     deps.db
       .select({ n: sql<number>`count(*)::int` })
       .from(suggestions)
       .where(and(eq(suggestions.artifactId, artifact.id), eq(suggestions.status, "open"))),
     wikiAudience(deps, caller, await toProject(deps, artifact.project)),
     agentPolicy(deps, caller, artifact, { forAgents: true }),
+    jobsOn(deps, caller, "delegate", [artifact.id]),
   ]);
   const ids = [...new Set(present.map((entry) => entry.personId))];
   const profiles = new Map(
@@ -180,7 +185,8 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
     agents: { edits: policy.edits, reason: policy.reason, text: policy.text },
     present: [...people_, ...agents],
     openSuggestions: open?.n ?? 0,
-    runs,
+    runs: [...runs, ...finished],
+    job: jobs.get(artifact.id) ?? null,
   };
 }
 
@@ -387,7 +393,11 @@ export function editingRoutes(routes: Routes, deps: Deps) {
   routes.post(
     "/api/artifacts/:id/doc/ops",
     { action: "artifact.edit", resource: artifact, writes: true },
-    async (c) => c.json(await applyOps(deps, c.var.caller, c.var.resource, await parseBody(c, EditRequest))),
+    async (c) => {
+      const body = await parseBody(c, EditRequest);
+      const agent = body.agent ?? namedAgent(c);
+      return c.json(await applyOps(deps, c.var.caller, c.var.resource, { ...body, agent }));
+    },
   );
   routes.post(
     "/api/artifacts/:id/doc/checkpoint",
@@ -402,7 +412,7 @@ export function editingRoutes(routes: Routes, deps: Deps) {
         await checkpoint(deps, c.var.resource.id, {
           kind: caller.kind === "person" ? "saved" : "agent",
           personId: actorOf(caller),
-          agent: agentOf(caller, null),
+          agent: agentOf(caller, namedAgent(c)),
           name: body.name ?? null,
           message: body.message ?? null,
         }),
@@ -523,10 +533,14 @@ export function editingRoutes(routes: Routes, deps: Deps) {
     "/api/artifacts/:id/doc/runs",
     { action: "artifact.edit", resource: artifact, writes: true },
     async (c) => {
+      // A person asks for an agent with a job (17), which starts the run once a machine has it.
+      if (c.var.caller.kind === "person")
+        throw new ApiError("forbidden", "Agents start their own runs. Ask for one with Delegate.");
       const body = await parseBody(c, StartRun);
       const state = await editability(deps, c.var.resource);
       if (!state.editable) throw notEditable(state.reason);
-      return c.json(await startRun(deps, c.var.caller, c.var.resource, body), 201);
+      const agent = body.agent ?? namedAgent(c);
+      return c.json(await startRun(deps, c.var.caller, c.var.resource, { ...body, agent }), 201);
     },
   );
   routes.post("/api/runs/:id/finish", { action: "artifact.edit", resource: run, writes: true }, async (c) => {
