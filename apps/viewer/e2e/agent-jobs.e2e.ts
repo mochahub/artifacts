@@ -292,7 +292,7 @@ test("the Delegate sheet names the machine, and says what's missing", async ({ p
   machines = [connector("MacBook", { first: true }), connector("Desk")];
   await ask();
   await expect(sheet).toContainText(
-    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes. If agents there can't edit this page, another of your machines does it.",
+    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes. If agents there can't edit this page, it goes to another of your machines that can.",
   );
   await expect(start).toBeEnabled();
   await screens(page, info, "delegate-ready");

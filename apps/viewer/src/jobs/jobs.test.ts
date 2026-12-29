@@ -83,7 +83,7 @@ describe("where a Delegate job runs", () => {
   const starts = "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes.";
   test("the machine used first, if it's online", () => {
     // The list is already in the server's order. More than one, and which can edit the page is its to say.
-    const other = " If agents there can't edit this page, another of your machines does it.";
+    const other = " If agents there can't edit this page, it goes to another of your machines that can.";
     expect(placeFor([machine("MacBook", { first: true }), machine("Desk")])).toEqual({
       start: true,
       text: `${starts}${other}`,

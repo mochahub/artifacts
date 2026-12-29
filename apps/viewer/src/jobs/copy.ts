@@ -101,6 +101,8 @@ export function placeFor(machines: Connector[] | null): Place {
   const offline = to.online ? "" : ` ${to.label} is offline. It starts when it's back.`;
   // The server also checks that agents there can edit this page, which only it knows.
   const other =
-    able.length > 1 ? " If agents there can't edit this page, another of your machines does it." : "";
+    able.length > 1
+      ? " If agents there can't edit this page, it goes to another of your machines that can."
+      : "";
   return { start: true, text: `${starts(to.label)}${offline}${other}` };
 }
