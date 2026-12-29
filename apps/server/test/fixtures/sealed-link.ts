@@ -4,16 +4,17 @@
  */
 export const SEALED_LINK = {
   sessionSecret: "x".repeat(64),
-  orgId: "0193f000-0000-7000-8000-000000000001",
+  /** Sorts last, so it can be a second organization beside the test server's: findOrg takes the first. */
+  orgId: "ffffffff-ffff-7fff-bfff-ffffffffffff",
   id: "0193f000-0000-7000-8000-000000000002",
   secret: "synthetic-link-sealed-before-the-move",
   envelope: {
-    ciphertext: "+HNATbwS14HMhr7uRi7vTwYQn3CJnKhAzO0ZTqU9jWHQM4uVgg==",
-    nonce: "j/Bk77pigfitQaXr",
-    tag: "VXGoOsO0X6a3aw1COnkWIw==",
-    kekId: "share-v1",
-    wrappedKey: "WHfpZM6MMcikEt2f4uv8Rhswq/EpNDBgUs+N5ImqBQI=",
-    wrapNonce: "pcMQ0h9P1ujNuE5f",
-    wrapTag: "d6i8Kb0p9vU72WzcAit+lQ==",
-  },
+  "ciphertext": "eNDJ8xx0XcorCaCSfRu73cZcCvykJ3yaEOpoQNxm0TpBlpI7Ow==",
+  "nonce": "jrKxgqvyM6xNtecU",
+  "tag": "TtCi2pTCkZ5Tvuqrmnw10Q==",
+  "kekId": "share-v1",
+  "wrappedKey": "BEg7g4h9qzDImOaoO9kP70jeaET5ytWHK5Q3QBSzUTg=",
+  "wrapNonce": "RLY6X56CQMaS1Kj4",
+  "wrapTag": "SO+y543Cps4u+cE+eA1sfQ=="
+},
 };

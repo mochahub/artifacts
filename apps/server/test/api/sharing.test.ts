@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { ShareLinkState } from "@artifacts/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { RECHECK_MS } from "../../src/content/app.ts";
-import { shareLinks } from "../../src/db/schema.ts";
+import { org, shareLinks } from "../../src/db/schema.ts";
 import { SEALED_LINK } from "../fixtures/sealed-link.ts";
 import {
   acceptInvite,
@@ -24,6 +24,7 @@ describe("sharing", () => {
   let t: TestServer;
   let token: string;
   let owner: string;
+  let ownerId: string;
   let id: string;
   let orgId: string;
   let other: string;
@@ -50,6 +51,7 @@ describe("sharing", () => {
     const made = await claim(t);
     token = made.token;
     orgId = made.orgId;
+    ownerId = made.person.id;
     owner = await signIn(t, OWNER.email, OWNER.password);
     id = (await published(t, token, { visibility: "me" })).id;
     other = (await published(t, token, { slug: "other" })).id;
@@ -316,22 +318,23 @@ describe("sharing", () => {
 
   test("a link stored before the envelope moved is still shown", async () => {
     const { id: item } = await published(t, token, { slug: "sealed-before" });
-    const [mine] = await t.server.db.select().from(shareLinks).limit(1);
-    if (!mine) throw new Error("no share link to copy a creator from");
-    await t.server.db.transaction(async (tx) => {
-      // The envelope is bound to its own organization's id, which isn't this server's.
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.insert(shareLinks).values({
-        id: SEALED_LINK.id,
-        orgId: SEALED_LINK.orgId,
-        artifactId: item,
-        createdBy: mine.createdBy,
-        createdAt: new Date(),
-        permission: "view",
-        primary: true,
-        tokenHash: createHash("sha256").update(SEALED_LINK.secret).digest("hex"),
-        tokenEnc: JSON.stringify(SEALED_LINK.envelope),
-      });
+    // The envelope is bound to its own organization's id, so the row keeps that id.
+    await t.server.db.insert(org).values({
+      id: SEALED_LINK.orgId,
+      name: "Sealed before",
+      homeDomain: "sealed.test",
+      settings: {},
+      pseudonymKey: Buffer.alloc(32),
+    });
+    await t.server.db.insert(shareLinks).values({
+      id: SEALED_LINK.id,
+      orgId: SEALED_LINK.orgId,
+      artifactId: item,
+      createdBy: ownerId,
+      permission: "view",
+      primary: true,
+      tokenHash: createHash("sha256").update(SEALED_LINK.secret).digest("hex"),
+      tokenEnc: JSON.stringify(SEALED_LINK.envelope),
     });
     const got = await json<ShareLinkState>(await t.api(`/api/artifacts/${item}/link`, { bearer: token }));
     expect(secretOf(got.link?.url ?? null)).toBe(SEALED_LINK.secret);
