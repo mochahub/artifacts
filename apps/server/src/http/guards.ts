@@ -12,6 +12,8 @@ const SETUP_ROUTES = new Set(["/api/health", "/api/meta", "/api/setup"]);
 
 /** What an HTML form can send. The API takes JSON, and files by PUT, which no form can make. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
+/** Only this route accepts a browser multipart POST, and only with Origin plus X-Artifacts-Request: 1 (17). */
+const SOURCE_POST = /^\/api\/wikis\/[^/]+\/sources$/;
 
 const newerThan = (a: string, b: string) => {
   const parts = (v: string) => v.split("-")[0]?.split(".").map(Number) ?? [];
@@ -77,7 +79,13 @@ export function apiGuards(deps: Deps): MiddlewareHandler<ApiVars> {
       }
       // Our own pages show what people publish, so a form in one of them has the right Origin.
       const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
-      if (hasCookie && c.req.method === "POST" && FORM_TYPES.has(type)) {
+      const sourcePost = c.req.method === "POST" && SOURCE_POST.test(path);
+      const hasArtifactsHeader = c.req.header("x-artifacts-request") === "1";
+      if (hasCookie && sourcePost && !hasArtifactsHeader) {
+        throw new ApiError("csrf", "This request needs the X-Artifacts-Request header.");
+      }
+      const allowSourceMultipart = sourcePost && type === "multipart/form-data" && hasArtifactsHeader;
+      if (hasCookie && c.req.method === "POST" && FORM_TYPES.has(type) && !allowSourceMultipart) {
         throw new ApiError("csrf", "Send this as JSON, not as a form.");
       }
     }
