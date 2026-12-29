@@ -25,7 +25,7 @@ import type { Deps } from "../deps.ts";
 import { documentContext, startRun } from "../editing/runs.ts";
 import { editability } from "../editing/store.ts";
 import { ApiError } from "../http/errors.ts";
-import { type Delivery, leaseCutoff, type Machine, online, threadLink } from "./service.ts";
+import { type Delivery, jobMachineOrder, leaseCutoff, type Machine, online, threadLink } from "./service.ts";
 
 /**
  * Agent jobs (17): a Delegate run, or a source to file, done by a T3 session on the asker's own machine.
@@ -131,7 +131,7 @@ export async function runnersOf(db: Db, orgId: string, personIds: string[], now:
         or(isNull(tokens.expiresAt), gt(tokens.expiresAt, now)),
       ),
     )
-    .orderBy(sql`${connectors.firstAt} desc nulls last`, asc(connectors.createdAt), asc(connectors.id));
+    .orderBy(...jobMachineOrder);
 }
 
 const allowed = (caller: Caller, kind: JobKind, artifact: LoadedArtifact, project: LoadedProject) =>
