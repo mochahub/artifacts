@@ -1,3 +1,4 @@
+import { dropParked } from "@artifacts/doc/sync";
 import * as Y from "yjs";
 
 /**
@@ -24,4 +25,18 @@ export function standsOn(ydoc: Y.Doc, update: Uint8Array): boolean {
   for (const [client, deleted] of ds.clients)
     for (const { clock, len } of deleted) if (clock + len > end(client)) return false;
   return true;
+}
+
+/** Whether the document already has everything an update brings: content, deletions and all. */
+export function alreadyIn(ydoc: Y.Doc, update: Uint8Array): boolean {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+  let changed = false;
+  copy.on("update", () => {
+    changed = true;
+  });
+  Y.applyUpdate(copy, update);
+  const whole = !dropParked(copy) && !changed;
+  copy.destroy();
+  return whole;
 }

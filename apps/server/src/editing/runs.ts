@@ -1,5 +1,5 @@
 import { RUN_MAX_MS, type Run, SUGGESTIONS_OPEN_MAX, type SuggestionStatus } from "@artifacts/schema";
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, lt, sql } from "drizzle-orm";
 import type { LoadedArtifact } from "../auth/access.ts";
 import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
@@ -397,6 +397,22 @@ export async function activeRuns(deps: Deps, artifactId: string) {
     .select()
     .from(editRuns)
     .where(and(eq(editRuns.artifactId, artifactId), eq(editRuns.status, "active")))
+    .limit(5);
+  return toRuns(deps, rows);
+}
+
+/** Finished runs with changes still waiting, newest first, for a person who may take them (`DocState`). */
+export async function runsToReview(deps: Deps, caller: Caller, artifact: LoadedArtifact) {
+  if (!can(caller, "artifact.accept", artifact)) return [];
+  const waiting = deps.db
+    .select({ id: suggestions.id })
+    .from(suggestions)
+    .where(and(eq(suggestions.runId, editRuns.id), eq(suggestions.status, "open")));
+  const rows = await deps.db
+    .select()
+    .from(editRuns)
+    .where(and(eq(editRuns.artifactId, artifact.id), eq(editRuns.status, "finished"), exists(waiting)))
+    .orderBy(desc(editRuns.finishedAt))
     .limit(5);
   return toRuns(deps, rows);
 }

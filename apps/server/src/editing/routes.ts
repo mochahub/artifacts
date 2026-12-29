@@ -54,6 +54,7 @@ import {
   finishRun,
   type RunRow,
   rejectRun,
+  runsToReview,
   startRun,
   toRuns,
 } from "./runs.ts";
@@ -110,10 +111,11 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
       job: null,
     };
   }
-  const [[row], present, runs, [open], audience, policy, jobs] = await Promise.all([
+  const [[row], present, runs, finished, [open], audience, policy, jobs] = await Promise.all([
     deps.db.select().from(editDocs).where(eq(editDocs.artifactId, artifact.id)).limit(1),
     freshPresence(deps, artifact.id),
     activeRuns(deps, artifact.id),
+    runsToReview(deps, caller, artifact),
     deps.db
       .select({ n: sql<number>`count(*)::int` })
       .from(suggestions)
@@ -183,7 +185,7 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
     agents: { edits: policy.edits, reason: policy.reason, text: policy.text },
     present: [...people_, ...agents],
     openSuggestions: open?.n ?? 0,
-    runs,
+    runs: [...runs, ...finished],
     job: jobs.get(artifact.id) ?? null,
   };
 }

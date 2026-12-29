@@ -63,7 +63,7 @@ import type { OrgRow } from "../db/index.ts";
 import { lockArtifact } from "../db/locks.ts";
 import { boardAssets, editAtoms, editDocs, editPresence, editUpdates, people } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
-import { standsOn } from "../editing/parked.ts";
+import { alreadyIn, standsOn } from "../editing/parked.ts";
 import {
   authorKey,
   compact,
@@ -1191,6 +1191,10 @@ export class DocHub {
           );
           return this.close(conn, SYNC_CLOSE.invalidUpdate, "invalid update");
         }
+        conn.accepted += 1;
+        // An editor that only opened the page has nothing new to tell. Saved as an edit, that would leave an
+        // empty version behind.
+        if (answer && alreadyIn(held.ydoc, update)) return this.acknowledge(conn);
         held.size += update.length;
         if (counts) for (const [key, n] of counts) held.high.set(key, Math.max(held.high.get(key) ?? 0, n));
         else if (collect.touched.size > 0) {
@@ -1199,7 +1203,6 @@ export class DocHub {
           held.high.set(conn.author, Math.max(held.high.get(conn.author) ?? 0, own));
         }
         conn.updates.push(update);
-        conn.accepted += 1;
         conn.flush ??= setTimeout(() => this.flush(held, conn), EDIT_COALESCE_MS);
       })
       .catch((error) => {
@@ -1348,6 +1351,16 @@ export class DocHub {
       if (held.kind === "board") await this.repairPersisted(held);
       else await this.fixIdsPersisted(held);
     });
+  }
+
+  /**
+   * Says `saved` for an update with nothing to save, after whatever this connection is still saving. If more
+   * waits for its flush, that flush says it. A save that fails closes the connection first.
+   */
+  private acknowledge(conn: Conn) {
+    if (conn.updates.length > 0) return;
+    const count = conn.accepted;
+    conn.saving = conn.saving.then(() => this.write(conn, savedMessage(count)));
   }
 
   /** Awareness from a client: only its own client ids, and with the server's record of who it is. */

@@ -319,10 +319,18 @@ describe("editing wiki pages", () => {
     ).toMatchObject({
       status: "finished",
     });
+    // It waits in the page's state for whoever may take its changes, and only for them.
+    const runsFor = async (auth: { cookie?: string; bearer?: string }) =>
+      (await json<{ runs: object[] }>(await t.api(at("/doc"), auth))).runs;
+    expect(await runsFor({ cookie: editor.cookie })).toMatchObject([
+      { id: run.id, status: "finished", edits: "suggestion", suggestions: 1 },
+    ]);
+    expect(await runsFor({ bearer: token })).toEqual([]);
     const accepted = await json<{ status: string; version: number }>(
       await post(`/api/runs/${run.id}/accept`, { cookie: editor.cookie }),
     );
     expect(accepted.status).toBe("accepted");
+    expect(await runsFor({ cookie: editor.cookie })).toEqual([]);
     const [delegate] = await t.server.db
       .select({ checkpoint: versions.checkpoint, publishedBy: versions.publishedBy })
       .from(versions)
