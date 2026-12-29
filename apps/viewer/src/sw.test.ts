@@ -99,6 +99,7 @@ function load(windows: unknown[] = [], network = async (_: unknown) => new Respo
 
 describe("what the worker keeps", () => {
   test.each([
+    "/api/connectors",
     "/api/people",
     "/api/people/3f1c",
     "/api/tokens",
@@ -256,4 +257,53 @@ describe("what the worker shares with the app", () => {
     expect(await worker.handles(articleUrl(id, 3, "plan"))).toBe(true);
     expect(worker.keptIn).toEqual([CACHES.content]);
   });
+});
+
+describe("what Android shares", () => {
+  const share = (form: FormData) => new Request(`${ORIGIN}/inbox/share`, { method: "POST", body: form });
+
+  test("is held in memory, handed over once, and never cached or sent", async () => {
+    const worker = load();
+    const form = new FormData();
+    form.set("title", "Board notes");
+    form.set("files", new File(["private text"], "note.txt", { type: "text/plain" }));
+    const answer = await worker.request(share(form));
+    expect(answer?.status).toBe(303);
+    const to = new URL(answer?.headers.get("Location") ?? "");
+    expect(to.pathname).toBe("/inbox/share");
+    const take = () =>
+      worker.request(new Request(`${ORIGIN}/_shared-source/${to.searchParams.get("share")}`));
+    const given = await take();
+    expect(given?.headers.get("Cache-Control")).toBe("no-store");
+    const file = (await given?.formData())?.get("files") as File | undefined;
+    expect(await file?.text()).toBe("private text");
+    expect((await take())?.status).toBe(410);
+    expect(worker.kept).toEqual([]);
+    expect(worker.fetched).toEqual([]);
+  });
+
+  test("is let go when it's too much to hold", async () => {
+    const worker = load();
+    const form = new FormData();
+    form.set("text", "a".repeat(11 * 1024 * 1024 + 1));
+    const id = new URL((await worker.request(share(form)))?.headers.get("Location") ?? "").searchParams.get(
+      "share",
+    );
+    expect((await worker.request(new Request(`${ORIGIN}/_shared-source/${id}`)))?.status).toBe(410);
+  });
+
+  test("other posts go straight to the server", async () => {
+    const worker = load();
+    expect(
+      await worker.request(new Request(`${ORIGIN}/api/artifacts/a/jobs`, { method: "POST" })),
+    ).toBeUndefined();
+  });
+});
+
+test("opening a stored file never replaces the app's page", async () => {
+  const worker = load();
+  const url = `${ORIGIN}/api/artifacts/0b9f1e8c-1111-2222-3333-444444444444/r/${"a".repeat(64)}`;
+  const request = { url, method: "GET", mode: "navigate", headers: new Headers(), destination: "document" };
+  expect(await worker.request(request as unknown as Request)).toBeUndefined();
+  expect(worker.kept).toEqual([]);
 });

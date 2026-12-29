@@ -1,7 +1,7 @@
 import type { Artifact, ArtifactLinks, Thread, VersionPageOf } from "@artifacts/schema";
 import { articleStyle } from "@artifacts/schema/theme-css";
 import { useSignal } from "@preact/signals";
-import { ALargeSmall, Diff, List, ShieldAlert } from "lucide-preact";
+import { ALargeSmall, Diff, Download, List, ShieldAlert } from "lucide-preact";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { api, post } from "../api.ts";
 import { MoreButton, type PageMenu } from "../components/more-button.tsx";
@@ -9,6 +9,7 @@ import { LoadFailed } from "../components/placeholder.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { ThemeSwitcher } from "../components/theme-switcher.tsx";
 import { useEditing } from "../editing/entry.tsx";
+import { fileSize } from "../format.ts";
 import { articleUrl, artifactHref, renderUrl } from "../paths.ts";
 import { type Remote, usePoll } from "../poll.ts";
 import type { Lines } from "../review/selection.ts";
@@ -316,6 +317,19 @@ export function ArticleView({
           </p>
         )}
         <div ref={body} />
+        {links.value?.original && (
+          <div class="group wiki-original">
+            <a class="li" href={links.value.original.url} download={links.value.original.name}>
+              <div class="grow">
+                <div class="tt">Download the original</div>
+                <div class="ss">
+                  {links.value.original.name}, {fileSize(links.value.original.size)}
+                </div>
+              </div>
+              <Download />
+            </a>
+          </div>
+        )}
         {linksFailed.value && <p class="ss">Sources and links could not be loaded.</p>}
         {links.value && (
           <footer class="wiki-footer">

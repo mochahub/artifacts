@@ -11,7 +11,7 @@ const MAX_API = 300;
 // tokens, invites and who an artifact is shared with are never kept: they name other people, and a
 // worker's answer isn't tied to whoever asked.
 const NEVER =
-  /^\/api\/(?:events|images|profile|auth|me\/|push|health|search|tokens|people|teams|shares|org|invites|reset|device|recover|setup|publish|deleted|projects\/[^/]+\/access|artifacts\/[^/]+\/(?:access|link|teams|data|data-export|files|logs|content-token)(?:\/|$))/;
+  /^\/api\/(?:connectors|events|images|profile|auth|me\/|push|health|search|tokens|people|teams|shares|org|invites|reset|device|recover|setup|publish|deleted|projects\/[^/]+\/access|artifacts\/[^/]+\/(?:access|link|teams|data|data-export|files|logs|content-token)(?:\/|$))/;
 const ASSETS = /^\/assets\//;
 const RENDER = /^\/api\/artifacts\/[^/]+\/r\/[0-9a-f]{64}$/;
 const ARTICLE = /^\/api\/artifacts\/[^/]+\/v\/\d+\//;
@@ -77,12 +77,46 @@ const page = async (request) => {
   }
 };
 
+// What Android's share menu sent, for the page that asks where it goes. It stays in the worker's memory
+// for five minutes, is handed over once, and is never cached.
+const SHARE_MS = 5 * 60_000;
+const SHARE_MAX = 11 * 1024 * 1024;
+const shares = new Map();
+const takeShare = async (request, url) => {
+  for (const [id, { until }] of shares) if (until < Date.now()) shares.delete(id);
+  const form = await request.formData();
+  const file = form.get("files");
+  const size = (file instanceof File ? file.size : 0) + String(form.get("text") ?? "").length;
+  const id = crypto.randomUUID();
+  // Too much to hold: the page says it's gone, and offers the form.
+  if (size <= SHARE_MAX && shares.size < 8) shares.set(id, { form, until: Date.now() + SHARE_MS });
+  return Response.redirect(`${url.origin}/inbox/share?share=${id}`, 303);
+};
+const giveShare = (id) => {
+  const share = shares.get(id);
+  shares.delete(id);
+  return share && share.until > Date.now()
+    ? new Response(share.form, { headers: { "Cache-Control": "no-store" } })
+    : new Response(null, { status: 410 });
+};
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== location.origin) return;
+  if (url.origin !== location.origin) return;
+  if (request.method === "POST" && url.pathname === "/inbox/share") {
+    event.respondWith(takeShare(request, url));
+    return;
+  }
+  if (request.method !== "GET") return;
+  if (url.pathname.startsWith("/_shared-source/")) {
+    event.respondWith(Promise.resolve(giveShare(url.pathname.split("/").pop())));
+    return;
+  }
   // Video and audio ask for ranges, which a whole-file cache can't answer.
   if (request.headers.has("range") || NEVER.test(url.pathname)) return;
+  // Opening one of the API's own addresses is a download, never the app's page.
+  if (request.mode === "navigate" && url.pathname.startsWith("/api/")) return;
   if (request.mode === "navigate") event.respondWith(page(request));
   else if (ASSETS.test(url.pathname)) event.respondWith(cacheFirst(request, SHELL));
   else if (RENDER.test(url.pathname) && request.destination === "image") {

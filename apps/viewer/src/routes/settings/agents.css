@@ -83,3 +83,13 @@
 .agent-facts dd {
   margin: 0;
 }
+
+.agent-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-node .agent-old {
+  color: var(--warn-word);
+}

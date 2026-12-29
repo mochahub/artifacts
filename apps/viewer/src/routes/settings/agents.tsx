@@ -1,6 +1,6 @@
 import type { Connector } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { del, message } from "../../api.ts";
+import { api, del, message } from "../../api.ts";
 import { InstallGuide } from "../../components/install-guide.tsx";
 import { ago, plural } from "../../format.ts";
 import { usePoll } from "../../poll.ts";
@@ -13,18 +13,23 @@ export function Agents() {
   const machines = usePoll<Connector[]>("/api/connectors", 15_000);
   const revoking = useSignal<string | null>(null);
   const error = useSignal<string | null>(null);
-  async function revoke(id: string) {
-    revoking.value = id;
+  const choosing = useSignal<string | null>(null);
+  async function change(busy: typeof revoking, id: string, work: () => Promise<unknown>) {
+    busy.value = id;
     error.value = null;
     try {
-      await del(`/api/connectors/${id}`);
+      await work();
       await machines.refresh();
     } catch (failure) {
       error.value = message(failure);
     } finally {
-      revoking.value = null;
+      busy.value = null;
     }
   }
+  const revoke = (id: string) => change(revoking, id, () => del(`/api/connectors/${id}`));
+  const useFirst = (id: string) =>
+    change(choosing, id, () => api(`/api/connectors/${id}/first`, { method: "PUT" }));
+  const several = (machines.data.value?.length ?? 0) > 1;
 
   return (
     <Frame title="Agents">
@@ -58,6 +63,13 @@ export function Agents() {
                       {", "}
                       {plural(machine.projects.length, "project")}
                     </span>
+                    {several && machine.first && <span class="ss">Used first for agent jobs</span>}
+                    {machine.runsJobs === false && (
+                      <span class="ss agent-old">
+                        Can't run agent jobs yet. Run <code>artifacts upgrade</code> there and restart the
+                        connector.
+                      </span>
+                    )}
                   </summary>
                   <dl class="agent-facts">
                     <dt>Last heartbeat</dt>
@@ -84,15 +96,28 @@ export function Agents() {
                       </>
                     )}
                   </dl>
-                  <button
-                    type="button"
-                    class="btn soft fit"
-                    disabled={revoking.value !== null}
-                    onClick={() => revoke(machine.id)}
-                    aria-label={`Revoke ${machine.label}`}
-                  >
-                    {revoking.value === machine.id ? "Revoking…" : "Revoke"}
-                  </button>
+                  <div class="agent-acts">
+                    {several && machine.runsJobs && !machine.first && (
+                      <button
+                        type="button"
+                        class="btn soft fit"
+                        disabled={choosing.value !== null}
+                        onClick={() => useFirst(machine.id)}
+                        aria-label={`Use ${machine.label} first`}
+                      >
+                        Use first
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      class="btn soft fit"
+                      disabled={revoking.value !== null}
+                      onClick={() => revoke(machine.id)}
+                      aria-label={`Revoke ${machine.label}`}
+                    >
+                      {revoking.value === machine.id ? "Revoking…" : "Revoke"}
+                    </button>
+                  </div>
                 </details>
               </li>
             ))}
