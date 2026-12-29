@@ -32,6 +32,7 @@ import {
   tokens,
   versions,
 } from "../db/schema.ts";
+import { jobsOn } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { parseBody } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
@@ -106,9 +107,10 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
       present: [],
       openSuggestions: 0,
       runs: [],
+      job: null,
     };
   }
-  const [[row], present, runs, [open], audience, policy] = await Promise.all([
+  const [[row], present, runs, [open], audience, policy, jobs] = await Promise.all([
     deps.db.select().from(editDocs).where(eq(editDocs.artifactId, artifact.id)).limit(1),
     freshPresence(deps, artifact.id),
     activeRuns(deps, artifact.id),
@@ -118,6 +120,7 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
       .where(and(eq(suggestions.artifactId, artifact.id), eq(suggestions.status, "open"))),
     wikiAudience(deps, caller, await toProject(deps, artifact.project)),
     agentPolicy(deps, caller, artifact, { forAgents: true }),
+    jobsOn(deps, caller, "delegate", [artifact.id]),
   ]);
   const ids = [...new Set(present.map((entry) => entry.personId))];
   const profiles = new Map(
@@ -181,6 +184,7 @@ export async function docState(deps: Deps, caller: Caller, artifact: LoadedArtif
     present: [...people_, ...agents],
     openSuggestions: open?.n ?? 0,
     runs,
+    job: jobs.get(artifact.id) ?? null,
   };
 }
 
@@ -523,6 +527,9 @@ export function editingRoutes(routes: Routes, deps: Deps) {
     "/api/artifacts/:id/doc/runs",
     { action: "artifact.edit", resource: artifact, writes: true },
     async (c) => {
+      // A person asks for an agent with a job (17), which starts the run once a machine has it.
+      if (c.var.caller.kind === "person")
+        throw new ApiError("forbidden", "Agents start their own runs. Ask for one with Delegate.");
       const body = await parseBody(c, StartRun);
       const state = await editability(deps, c.var.resource);
       if (!state.editable) throw notEditable(state.reason);
