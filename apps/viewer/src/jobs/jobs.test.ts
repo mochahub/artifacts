@@ -82,17 +82,16 @@ describe("a source's row", () => {
 describe("where a Delegate job runs", () => {
   const starts = "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes.";
   test("the machine used first, if it's online", () => {
-    expect(placeFor([machine("Desk"), machine("MacBook", { first: true })])).toEqual({
+    // The list is already in the server's order. More than one, and which can edit the page is its to say.
+    const other = " If agents there can't edit this page, another of your machines does it.";
+    expect(placeFor([machine("MacBook", { first: true }), machine("Desk")])).toEqual({
       start: true,
-      text: starts,
+      text: `${starts}${other}`,
     });
-    expect(placeFor([machine("MacBook"), machine("Desk", { first: true, online: false })]).text).toBe(starts);
-  });
-  test("with none asked for, the oldest online, however the list arrives", () => {
-    const old = machine("MacBook", { id: "01a" });
-    const newer = machine("Desk", { id: "01b" });
-    expect(placeFor([newer, old]).text).toBe(starts);
-    expect(placeFor([old, newer]).text).toBe(starts);
+    expect(placeFor([machine("Old", { runsJobs: false }), machine("MacBook")]).text).toBe(starts);
+    expect(placeFor([machine("Desk", { first: true, online: false }), machine("MacBook")]).text).toBe(
+      `${starts}${other}`,
+    );
   });
   test("offline", () =>
     expect(placeFor([machine("MacBook", { online: false })])).toEqual({
@@ -165,6 +164,15 @@ describe("adding a source", () => {
     });
     expect(share({ text: "Worth reading", url: "https://example.com" })).toMatchObject({
       note: "Worth reading",
+    });
+    // Exactly as it came, line breaks and indentation included.
+    const code = "\n    indented\r\n\ttabbed\n\n";
+    expect(share({ text: code })).toMatchObject({ kind: "text", text: code });
+    expect(JSON.parse(String(sourceForm(share({ text: code }), "id-4").get("source"))).text).toBe(code);
+    expect(share({ text: "  https://example.com/a\n" })).toMatchObject({
+      kind: "link",
+      url: "https://example.com/a",
+      note: "",
     });
     expect(share({ text: "Two words" })).toMatchObject({ kind: "text", text: "Two words", outside: true });
     expect(share({ files: new File(["a"], "a.txt") })).toMatchObject({ kind: "file", outside: true });

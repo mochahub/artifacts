@@ -139,6 +139,16 @@ test("a board's banner says the same, from the page's state", async ({ page }, i
     await thumbs(page);
     await screens(page, info, `board-${state}`);
   }
+  job = null;
+  await withMachines(page, () => [connector("MacBook")]);
+  await page.goto(relay.url);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Delegate", exact: true }).first().click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("What should the agent do").fill("Turn this sketch into phone mocks");
+  await expect(sheet).toContainText("Starts a T3 session on MacBook, with Opus 5.6 at low effort.");
+  await expect(sheet.getByRole("button", { name: "Start" })).toBeEnabled();
+  await screens(page, info, "board-delegate");
 });
 
 test("typing takes the pen back from a real run, and arriving changes don't", async ({ page }, info) => {
@@ -165,7 +175,17 @@ test("typing takes the pen back from a real run, and arriving changes don't", as
   expect(errors).toEqual([]);
 });
 
-test("drawing takes the pen back from a real run", async ({ page }) => {
+async function draw(page: Page, info: TestInfo) {
+  await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: /Pen/ }).first().click();
+  const area = await box(page, ".bed .cv.board");
+  const [x, y] = [area.x + area.w / 2, area.y + area.h / 2];
+  const type = info.project.use.hasTouch ? "touch" : "mouse";
+  await firePointer(page, "pointerdown", x, y, type, 1);
+  for (let i = 1; i < 6; i++) await firePointer(page, "pointermove", x + i * 8, y + i * 3, type, 1);
+  await firePointer(page, "pointerup", x + 48, y + 18, type, 1);
+}
+
+test("drawing takes the pen back from a real run", async ({ page }, info) => {
   const relay = new BoardFixture(checkout());
   await seedBoard(page, { relay });
   await page.goto(relay.url);
@@ -173,15 +193,85 @@ test("drawing takes the pen back from a real run", async ({ page }) => {
   await expect(page.locator(".bed .cv.board[data-ready='1']")).toBeVisible({ timeout: 15_000 });
   await startRun(page, relay.id);
   await expect(banner(page)).toContainText("Claude has the pen. Drawing takes it back.");
-  await page.getByRole("toolbar", { name: "Tools" }).getByRole("button", { name: /Pen/ }).first().click();
-  const area = await box(page, ".bed .cv.board");
-  const [x, y] = [area.x + area.w / 2, area.y + area.h / 2];
-  const type = test.info().project.use.hasTouch ? "touch" : "mouse";
-  await firePointer(page, "pointerdown", x, y, type, 1);
-  for (let i = 1; i < 6; i++) await firePointer(page, "pointermove", x + i * 8, y + i * 3, type, 1);
-  await firePointer(page, "pointerup", x + 48, y + 18, type, 1);
+  await draw(page, info);
   await expect.poll(() => activeRuns(page, relay.id)).toBe(0);
   await expect(banner(page)).toHaveCount(0);
+});
+
+test("a board never says an agent has the pen before the page's state does", async ({ page }, info) => {
+  const relay = new BoardFixture(checkout());
+  await seedBoard(page, { relay });
+  // The board already lists the run a machine opened when it took the job. The page's state is late.
+  await startRun(page, relay.id);
+  let answer: "wait" | "fail" | "starting" = "wait";
+  const waiting: (() => void)[] = [];
+  await page.route(`**/api/artifacts/${relay.id}/doc`, async (route) => {
+    if (answer === "wait") await new Promise<void>((resolve) => waiting.push(resolve));
+    if (answer !== "starting") return route.fulfill({ status: 503, json: {} });
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), job: agentJob("starting") } });
+  });
+  const edit = async () => {
+    const board = page.waitForResponse(`**/api/artifacts/${relay.id}/board`);
+    await page.goto(relay.url);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.locator(".bed .cv.board[data-ready='1']")).toBeVisible({ timeout: 15_000 });
+    expect((await (await board).json()).runs[0].status).toBe("active");
+  };
+  await edit();
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+  answer = "starting";
+  for (const go of waiting) go();
+  await expect(banner(page)).toContainText("Starting on MacBook. Drawing cancels it.");
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+
+  answer = "fail";
+  const failed = page.waitForResponse(`**/api/artifacts/${relay.id}/doc`);
+  await edit();
+  await failed;
+  await expect(page.getByText("has the pen")).toHaveCount(0);
+  // Drawing still ends the run: that never waits for the banner.
+  expect(await activeRuns(page, relay.id)).toBe(1);
+  await draw(page, info);
+  await expect.poll(() => activeRuns(page, relay.id)).toBe(0);
+});
+
+/** The on-screen keyboard as an iPhone reports it: visualViewport loses 336 pt (review.e2e.ts). */
+const KEYBOARD = 336;
+const raiseKeyboard = (page: Page) =>
+  page.evaluate((keyboard) => {
+    const viewport = window.visualViewport as VisualViewport;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => innerHeight - keyboard });
+    viewport.dispatchEvent(new Event("resize"));
+  }, KEYBOARD);
+
+test("with the keyboard up, both sheets sit on it and their button is in reach", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone", "phone only");
+  const wiki = slugFor(info, "jobs-keys");
+  await seedWiki(page, wiki);
+  await addPage(page, wiki, "Pricing");
+  await withMachines(page, () => [connector("MacBook")]);
+  const above = (page.viewportSize()?.height ?? 0) - KEYBOARD;
+  const reach = async (name: string) => {
+    const button = page.getByRole("dialog").getByRole("button", { name });
+    await button.scrollIntoViewIfNeeded();
+    const size = await button.boundingBox();
+    expect(size?.height).toBeGreaterThanOrEqual(44);
+    expect((size?.y ?? 0) + (size?.height ?? 0)).toBeLessThanOrEqual(above);
+  };
+  await openEditor(page, wiki);
+  await page.getByRole("button", { name: "Delegate", exact: true }).first().click();
+  await page.getByLabel("What should the agent do").fill("Cite the Q3 notes.");
+  await raiseKeyboard(page);
+  await reach("Start");
+  await screens(page, info, "delegate-keyboard");
+  await page.goto(`/${wiki}`);
+  await page.getByRole("button", { name: "Add a source" }).click();
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await raiseKeyboard(page);
+  await reach("Add source");
+  await screens(page, info, "add-keyboard");
 });
 
 test("the Delegate sheet names the machine, and says what's missing", async ({ page }, info) => {
@@ -199,10 +289,10 @@ test("the Delegate sheet names the machine, and says what's missing", async ({ p
   const settings = sheet.getByRole("link", { name: "Open Settings › Agents" });
   const start = sheet.getByRole("button", { name: "Start" });
 
-  machines = [connector("Desk"), connector("MacBook", { first: true })];
+  machines = [connector("MacBook", { first: true }), connector("Desk")];
   await ask();
   await expect(sheet).toContainText(
-    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes.",
+    "Starts a T3 session on MacBook, with Opus 5.6 at low effort. You review what it changes. If agents there can't edit this page, another of your machines does it.",
   );
   await expect(start).toBeEnabled();
   await screens(page, info, "delegate-ready");
@@ -286,6 +376,9 @@ test("each source says where it stands, and can be filed or tried again", async 
   });
   expect(await overflowsSideways(page)).toBe(false);
   await screens(page, info, "sources-top");
+  const done = page.locator(".source").filter({ hasText: "Pricing survey" });
+  await done.evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await screens(page, info, "sources-done");
   await page.getByRole("heading", { name: "Needs attention" }).scrollIntoViewIfNeeded();
   await screens(page, info, "sources-end");
 
@@ -542,9 +635,13 @@ test("Settings › Agents: which machine is used first, and which must be update
   const machine = (name: string) => page.locator(".agent-branch").filter({ hasText: name });
   await expect(machine("MacBook")).toContainText("Used first for agent jobs");
   await expect(machine("Old laptop")).toContainText("Can't run agent jobs yet. Run artifacts upgrade there");
-  for (const name of ["MacBook", "Desk", "Old laptop"]) await machine(name).locator("summary").click();
+  // The choice is there without opening a machine's details, and only where there is one to make.
   await expect(page.getByRole("button", { name: /^Use .* first$/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Use Desk first" })).toBeVisible();
   await screens(page, info, "agents");
+  await machine("Desk").locator("summary").click();
+  await expect(page.getByRole("button", { name: "Revoke Desk" })).toBeVisible();
+  await screens(page, info, "agents-open");
   await page.getByRole("button", { name: "Use Desk first" }).click();
   await expect(machine("Desk")).toContainText("Used first for agent jobs");
   await expect(machine("MacBook")).not.toContainText("Used first");

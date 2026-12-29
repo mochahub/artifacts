@@ -90,10 +90,8 @@ export function placeFor(machines: Connector[] | null): Place {
   if (!machines) return { start: true, text: starts("your machine") };
   const [any] = machines;
   if (!any) return { start: false, text: "Connect T3 on one of your machines first." };
-  // In the server's order (17, "Placement"): the one asked for first, then the oldest. Ids sort by age.
-  const able = machines
-    .filter((machine) => machine.runsJobs)
-    .sort((a, b) => Number(!!b.first) - Number(!!a.first) || (a.id < b.id ? -1 : 1));
+  // The list comes in the order the server tries them (17, "Placement").
+  const able = machines.filter((machine) => machine.runsJobs);
   const to = able.find((machine) => machine.online) ?? able[0];
   if (!to)
     return {
@@ -101,5 +99,8 @@ export function placeFor(machines: Connector[] | null): Place {
       text: `Update Artifacts on ${any.label} first: run artifacts upgrade there and restart the connector.`,
     };
   const offline = to.online ? "" : ` ${to.label} is offline. It starts when it's back.`;
-  return { start: true, text: `${starts(to.label)}${offline}` };
+  // The server also checks that agents there can edit this page, which only it knows.
+  const other =
+    able.length > 1 ? " If agents there can't edit this page, another of your machines does it." : "";
+  return { start: true, text: `${starts(to.label)}${offline}${other}` };
 }

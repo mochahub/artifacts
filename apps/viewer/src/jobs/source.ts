@@ -75,10 +75,11 @@ export const addSource = (wiki: string, draft: Draft, id: string) =>
 
 /** What another app shared. Android puts a page's address in `text` as often as in `url`. */
 export function sharedDraft(form: FormData): Draft {
-  const read = (name: string) => {
+  const exact = (name: string) => {
     const value = form.get(name);
-    return typeof value === "string" ? value.trim() : "";
+    return typeof value === "string" ? value : "";
   };
+  const read = (name: string) => exact(name).trim();
   const file = form.get("files");
   const text = read("text");
   const title = read("title").slice(0, 120);
@@ -88,5 +89,6 @@ export function sharedDraft(form: FormData): Draft {
   if (file instanceof File && file.size)
     return { ...draft, kind: "file", file, note: text.slice(0, SOURCE_NOTE_MAX) };
   if (url) return { ...draft, kind: "link", url, note: text === url ? "" : text.slice(0, SOURCE_NOTE_MAX) };
-  return { ...draft, kind: "text", text };
+  // The text is evidence: its indentation and last line breaks stay as they came.
+  return { ...draft, kind: "text", text: exact("text") };
 }

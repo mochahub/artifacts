@@ -84,19 +84,20 @@ const SHARE_MAX = 11 * 1024 * 1024;
 const shares = new Map();
 const takeShare = async (request, url) => {
   for (const [id, { until }] of shares) if (until < Date.now()) shares.delete(id);
-  const form = await request.formData();
-  const file = form.get("files");
-  const size = (file instanceof File ? file.size : 0) + String(form.get("text") ?? "").length;
+  // The bytes as they came: writing the form out again would change the text's line breaks.
+  const body = await request.arrayBuffer();
+  const type = request.headers.get("Content-Type") ?? "";
   const id = crypto.randomUUID();
   // Too much to hold: the page says it's gone, and offers the form.
-  if (size <= SHARE_MAX && shares.size < 8) shares.set(id, { form, until: Date.now() + SHARE_MS });
+  if (body.byteLength <= SHARE_MAX && shares.size < 8)
+    shares.set(id, { body, type, until: Date.now() + SHARE_MS });
   return Response.redirect(`${url.origin}/inbox/share?share=${id}`, 303);
 };
 const giveShare = (id) => {
   const share = shares.get(id);
   shares.delete(id);
   return share && share.until > Date.now()
-    ? new Response(share.form, { headers: { "Cache-Control": "no-store" } })
+    ? new Response(share.body, { headers: { "Content-Type": share.type, "Cache-Control": "no-store" } })
     : new Response(null, { status: 410 });
 };
 

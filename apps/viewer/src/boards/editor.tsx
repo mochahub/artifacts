@@ -209,7 +209,8 @@ export function BoardEditor({
   const handoff = useRef<Promise<unknown> | null>(null);
 
   const doc = useSignal<BoardState>(initial);
-  const job = useSignal<AgentJob | null>(null);
+  const work = useSignal<{ job: AgentJob | null; run: Run | null }>({ job: null, run: null });
+  const asked = useRef(0);
   const mode = useSignal<EditMode>("write");
   const status = useSignal<Status>("connecting");
   const hello = useSignal<Hello | null>(null);
@@ -253,14 +254,20 @@ export function BoardEditor({
       : []),
   ]);
 
-  /** The board's own state is a strict shape older clients read, so its job comes with the page's (17). */
-  const refreshJob = () =>
-    api<DocState>(`${base}/doc`).then(
-      (value) => {
-        job.value = value.job ?? null;
+  /**
+   * The board's own state is a strict shape older clients read, so the banner comes from the page's (17).
+   * Its job and run are one answer: a run alone would say an agent has the pen before its session starts.
+   */
+  const refreshJob = () => {
+    const turn = ++asked.current;
+    return api<DocState>(`${base}/doc`).then(
+      ({ job, runs }) => {
+        if (turn !== asked.current) return;
+        work.value = { job: job ?? null, run: runs.find((r) => r.status === "active") ?? null };
       },
       () => {},
     );
+  };
   const refreshDoc = () => {
     refreshJob();
     return api<BoardState>(`${base}/board`).then(
@@ -524,7 +531,8 @@ export function BoardEditor({
 
     /** Drawing during a Delegate run takes the pen back: Write, and the run is cancelled first. */
     const takePen = () => {
-      const run = doc.value.runs.find((r) => r.status === "active");
+      // Whichever answer knows of it first: drawing takes the pen back even when the banner is late.
+      const run = doc.value.runs.find((r) => r.status === "active") ?? work.value.run;
       if (!run || handoff.current) return;
       mode.value = "write";
       people.setLocalStateField("mode", "write");
@@ -1192,7 +1200,7 @@ export function BoardEditor({
     mode.value = next;
     awareness.current?.setLocalStateField("mode", next);
     provider.current?.send({ t: "mode", mode: next });
-    sheet.value = next === "delegate" && !activeRun && !isOpen(job.value) ? "delegate" : null;
+    sheet.value = next === "delegate" && !activeRun && !isOpen(work.value.job) ? "delegate" : null;
     if (next === "pair") refreshSuggestions();
     say(`${MODES.find((m) => m.mode === next)?.word} mode`);
   };
@@ -1426,11 +1434,11 @@ export function BoardEditor({
           </button>
         )}
       </div>
-      {(job.value || activeRun) && (
+      {(work.value.job || work.value.run) && (
         <JobBanner
           artifactId={artifact.id}
-          job={job.value}
-          run={activeRun}
+          job={work.value.job}
+          run={work.value.run}
           verb="Drawing"
           canAccept={state.canAccept}
           onChanged={refreshDoc}
@@ -1746,7 +1754,7 @@ export function BoardEditor({
           onClose={() => (sheet.value = null)}
           onStarted={(started) => {
             sheet.value = null;
-            job.value = started;
+            work.value = { job: started, run: null };
             refreshDoc();
           }}
         />

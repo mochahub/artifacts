@@ -8,6 +8,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { message } from "../api.ts";
 import { SignedIn } from "../components/guard.tsx";
+import { useKeyboardInset } from "../components/keyboard.ts";
 import { Select } from "../components/select.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { Shell } from "../components/shell.tsx";
@@ -190,6 +191,7 @@ export function AddSourceSheet({
   onClose(): void;
   onAdded(added: SourceAdded): void;
 }) {
+  useKeyboardInset();
   return (
     <Sheet title="Add a source" onClose={onClose}>
       <SourceForm wiki={wiki} onAdded={onAdded} />
