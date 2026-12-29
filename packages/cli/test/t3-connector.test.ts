@@ -13,12 +13,22 @@ import { launchAgent, systemdUnit } from "../src/t3/service.ts";
 import type { ConnectorState } from "../src/t3/state.ts";
 
 const originalFetch = globalThis.fetch;
+const originalXdg = process.env.XDG_CONFIG_HOME;
+const originalArtifactsUrl = process.env.ARTIFACTS_URL;
 let dir: string;
 let binary: string;
 let env: NodeJS.ProcessEnv;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "artifacts-t3-test-"));
+  const xdg = join(dir, "config");
+  mkdirSync(join(xdg, "artifacts"), { recursive: true });
+  writeFileSync(
+    join(xdg, "artifacts", "config.json"),
+    JSON.stringify({ servers: [{ url: "https://example.test", name: "test", default: true }] }),
+  );
+  process.env.XDG_CONFIG_HOME = xdg;
+  delete process.env.ARTIFACTS_URL;
   binary = join(dir, "fake-t3");
   env = { T3CODE_CLI_PATH: binary, T3CODE_HOME: dir, CODEX_THREAD_ID: "codex", T3CODE_THREAD_ID: "child" };
   mkdirSync(join(dir, "userdata"));
@@ -67,6 +77,10 @@ if (command === "list") console.log(JSON.stringify(await Bun.file(path + "/threa
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  if (originalXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+  else process.env.XDG_CONFIG_HOME = originalXdg;
+  if (originalArtifactsUrl === undefined) delete process.env.ARTIFACTS_URL;
+  else process.env.ARTIFACTS_URL = originalArtifactsUrl;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -187,7 +201,7 @@ test("the connector registers titles, then reports targeted sends, starts, route
       return Response.json({ id: "connector" });
     }
     if (path === "/api/connectors/connector/deliveries") {
-      expect(new URL(String(url)).search).toBe("?wait=25");
+      expect(new URL(String(url)).search).toBe("?wait=25&jobs=1");
       return Response.json(jobs);
     }
     if (path.endsWith("/home") && ++homeReports === 1) return Response.json({}, { status: 503 });

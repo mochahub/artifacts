@@ -85,6 +85,20 @@ export function mcpInstall(
   });
 }
 
+/** Builds the next saved state on `artifacts connect t3`, preserving T3-scoped ids on the same environment. */
+export function nextConnectorState(
+  saved: ConnectorState | undefined,
+  next: { server: string; environmentId: string; label: string; projects: string[] },
+): ConnectorState {
+  const sameEnvironment = saved?.environmentId === next.environmentId;
+  return {
+    ...next,
+    connectorId: sameEnvironment && saved?.server === next.server ? saved.connectorId : undefined,
+    routerThreadId: sameEnvironment ? saved?.routerThreadId : undefined,
+    jobProject: sameEnvironment ? saved?.jobProject : undefined,
+  };
+}
+
 export async function connectT3(
   input: Input<
     "sub",
@@ -131,7 +145,6 @@ export async function connectT3(
   if (!binary) throw new CliError("Could not find T3. Set T3CODE_CLI_PATH to its executable.");
   const id = environmentId();
   if (!id) throw new CliError("Could not read the T3 environment id. Open T3 to initialize this machine.");
-  const sameEnvironment = saved?.environmentId === id;
   const label = flags.label?.trim() ?? saved?.label ?? hostname().slice(0, 60);
   if (!label || label.length > 60) throw new UsageError("--label needs 1 to 60 characters.");
   const projects = [
@@ -148,14 +161,7 @@ export async function connectT3(
         );
     }
   }
-  const state: ConnectorState = {
-    server,
-    environmentId: id,
-    label,
-    projects,
-    connectorId: sameEnvironment && saved?.server === server ? saved.connectorId : undefined,
-    routerThreadId: sameEnvironment ? saved?.routerThreadId : undefined,
-  };
+  const state = nextConnectorState(saved, { server, environmentId: id, label, projects });
   const persist = () => saveState(state);
 
   if (!flags.foreground) {
