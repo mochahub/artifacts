@@ -95,7 +95,7 @@ Each of these breaks a job if it isn't changed:
 
 `placeJob` in `apps/server/src/deliveries/jobs.ts`. Candidates are the asker's own machines: not revoked, a live CLI token, `runs_jobs`, and a token that can do the work (`artifact.edit` on the page; for a source also `project.publish` on the wiki). Order: `first_at` newest first, then oldest `created_at`. The first online one gets the job. None online: `waiting`, tried again on every tick.
 
-The claim checks the same things again. An asker who was removed, or who lost the right to edit, has the job cancelled, as has a job on an archived or deleted page.
+At claim time check the artifact, the asker's current rights, and the machine and its live CLI token again. The machine and token must both belong to the asker in this organization. Check the person's own rights without share links, then check the token separately, including its scopes. An asker who was removed, or who lost the right to edit, has the job cancelled, as has a job on an archived or deleted page.
 
 `No agent` on an artifact is about its comments: it doesn't stop a job. A job never sets an artifact's `home`, and `DeliveryState` (the comments panel) leaves these kinds out of `starting`, `pending` and `last`.
 
@@ -112,11 +112,13 @@ The claim checks the same things again. An asker who was removed, or who lost th
 | `old_connector` | None of their machines runs jobs yet: "Update Artifacts on MacBook first: run artifacts upgrade there." |
 | `edit_scope` | Their machines' sign-ins can't edit: "Sign in again on MacBook with artifacts login, so agents there can edit pages." |
 
-- **The run starts when a machine takes the job, not before.** The claim calls `startRun` as the asker with `inTx(deps, tx)`, so its checks, row and activity are all in the claim's transaction, and stores its id in the payload. Editors are told after the commit. So a page is never held by work nobody has, and the hour (`RUN_MAX_MS`) counts from the start. A retry uses the same run while it is active. If another agent has the page at that moment, the job goes back to `pending` for a minute and the attempt doesn't count.
+- **The run starts when a machine takes the job, not before.** The claim calls `startRun` as the asker (a person from the current membership, with their own audience policy and the usual person-based run ownership) with `inTx(deps, tx)`, so its checks, row and activity are all in the claim's transaction, and stores its id in the payload. Editors are told after the commit. So a page is never held by work nobody has, and the hour (`RUN_MAX_MS`) counts from the start. A retry uses the same run while it is active. If another agent has the page at that moment, the job goes back to `pending` for a minute and the attempt doesn't count.
 - `POST /api/artifacts/:id/doc/runs` stays for agents that start their own run. A browser session gets `forbidden` there.
 - **How it ends:** the agent finishes the run (`done`); a person cancels it, or takes the page back; the run expires; or the session ends first. **Whatever ends the job ends its run, in the same transaction:** a session that stopped, a permanent failure, the fifth attempt, an archived page, an asker who lost access. A page is never held by a job that is over.
 - **Stop means stop.** An edit that names a run which isn't the caller's active run on this page is refused, on pages and boards, with `agents.reason: "no_edit"` (older CLIs can read it) and the text "That Delegate run has ended: someone took the page back, or it ran out of time. Stop here." Until now such an edit fell through to the page's own policy, which in an only-me wiki is `direct`. T3 has no command to interrupt a session, so this refusal is the brake.
-- **`POST /api/jobs/:id/cancel`**, for the asker or anyone with `artifact.accept`: before a machine takes it, the job is cancelled. After, its run is. A source job already sent is `conflict`, reason `job_sent`: "T3 already has it. Stop it there."
+- **`POST /api/jobs/:id/cancel`**, in a browser, for the asker or anyone with `artifact.accept`: before a machine takes it, the job is cancelled. After, its run is. A source job already sent is `conflict`, reason `job_sent`: "T3 already has it. Stop it there."
+
+Cancel looks up the job within the current organization. **`PUT /api/connectors/:id/first`** also needs a signed-in browser and applies only to the person’s own unrevoked connector. A job or machine outside that scope answers `not_found`.
 
 The message, one per page kind. The goal is the asker's own words to their own agent, as with **Start in T3**; the title and name go in on one line.
 
@@ -150,7 +152,7 @@ export const AddSource = z.strictObject({
 });
 ```
 
-- **The same `id` again** from the same person for the same wiki answers with what it made. Anything else already using that id is `conflict`.
+- **The same `id` again** from the same person for the same wiki answers with what it made. Anything else already using that id is `conflict`, without details about the other job. Creating the page and queuing its job commit together.
 - **The source page is made at once**, so it's in the wiki before any agent runs. Role `source`, published by the person, visibility as any page they publish. With no title: the file's name, the link's host and path, or the text's first line.
 
 | Kind | The page | `origin` | `untrusted` | `agent_maintained` |
@@ -160,12 +162,13 @@ export const AddSource = z.strictObject({
 | `.pdf`, `.html` up to 10 MB | The file's name and size, and the note. The server never parses it | none | as `outside` | yes |
 
 - **The exact original** of text and files is kept in the version as `source/<name>`. It survives later edits, `artifacts pull` fetches it, and `ArtifactLinks.original` (`{ name, size, url }`) lets the viewer offer it as a download below the page. `url` is `/api/artifacts/:id/r/:hash`, which only ever downloads.
+- Bound the multipart read even without a declared length. Use a safe single filename and an allowed extension, and store the original as `application/octet-stream` regardless of the upload's media type. Keep the same bytes across checkpoints and reject a republish that would replace or drop the original. The usual page policy applies to the article itself.
 - Text that doesn't build as an article (a picture that isn't there, an embed) is shown as plain paragraphs instead. Raw HTML in it is text.
-- Then a `source` job is queued, even with no machine: it waits for one. `POST /api/artifacts/:id/jobs` `{ kind: "source" }` queues one again for any source in a wiki the person can publish to: a retry, or a source an agent added.
+- Then a `source` job is queued, even with no machine: it waits for one. `POST /api/artifacts/:id/jobs` `{ kind: "source" }` queues one again for any source the person can edit in a wiki they can publish to: a retry, or a source an agent added.
 - **One session per wiki at a time.** If the asker's last source job in this wiki went to a session on the same machine under 45 minutes ago, that session isn't known to have stopped, and it has had fewer than 8 sources, the job's `target` is that session and the connector sends to it: T3 gives a busy session the message as its next turn. Otherwise a new session starts. A job with a `target` carries `start` too: if that session is gone, the connector starts a new one instead of failing.
 - At most 20 open source jobs per person.
 
-The message never carries the source's text, note or address:
+The message never carries the source's text, note or address. Use only an explicit title, on one line, up to 120 characters. When deriving the page title from the source, use a generated slug (`source-` and the job UUID without dashes) and use “Source” as the title for T3, including on retries. The wiki name also goes on one line.
 
 > File a source into the wiki "Company brain" (brain): "Q3 board notes", brain/q3-board-notes. \<url>
 >
@@ -190,7 +193,7 @@ Worked out on the server when read, in `jobs.ts`, for `DocState.job`, `WikiPage.
 | `stopped` | Finished with outcome `stopped` |
 | `failed` | The delivery failed |
 
-A cancelled job isn't shown. `DocState.job` is the page's open Delegate job, else one that stopped or failed in the last day with no later run. `WikiPage.job` is the source's newest job. `machine`, `link` and `error` are only for the asker: a machine's name is theirs.
+A cancelled job isn't shown. As with runs, only editors see the Delegate job and its goal in doc state. `DocState.job` is the page's open Delegate job, else one that stopped or failed in the last day with no later run. `WikiPage.job` is the source's newest job. `machine`, `link` and `error` are only for the asker: a machine's name is theirs.
 
 **How the server knows a session ended.** Every heartbeat already carries each thread's `status`. After the upsert, `settleJobs` looks at this machine's sent, unfinished jobs older than two minutes whose thread is in the list:
 
@@ -202,12 +205,13 @@ A cancelled job isn't shown. `DocState.job` is the page's open Delegate job, els
 
 T3 reports `completed` for a session whose turn ended while it waits for background work, so the connector reports `running` while `pendingBackgroundTasks` isn't empty or `blockedOnThreadWait` is true. `status` is free text on the wire, so older servers take it. A job with no word for `JOB_MAX_MS` stops. Finishing, cancelling or expiring a run settles its job in the same transaction.
 
-An open editor hears about a change as `{ t: "job", id, state }` on the page's channel, and reads the doc state again.
+An open editor hears about a change as `{ t: "job", id, state }` on the page's channel, and reads the doc state again. The state is one of `JOB_STATES` or `cancelled` to clear the job. Both editors get the job from `GET /api/artifacts/:id/doc`. The strict `BoardState` response stays unchanged for existing clients.
 
 ## The connector
 
 - It polls `GET /api/connectors/:id/deliveries?wait=25&jobs=1`. A poll without `jobs=1` never gets these kinds, and `runs_jobs` follows the latest poll.
 - **`target` set:** `t3 thread send`, as for comments. **Otherwise:** `t3 thread start <project> - --title <title> --provider <p> --model <m> --option <k>=<v>… --json`, with the message on stdin.
+- **Receipts.** A job that starts a thread reports `routedBy: "start"`. A source sent to a previous session reports `"home"` with exactly the assigned thread. If that session is gone, its replacement reports `"start"` with the new thread. Both stay on the assigned machine. Neither changes the page’s home.
 - **Its own project.** With `t3ProjectId: null` it uses a T3 project of its own, titled **Artifacts**, in an empty folder in the CLI's config directory. A job never runs in one of the person's code folders. It makes the folder and runs `t3 project add` the first time a job needs it, remembers the folder in `connector.json`, and reports its threads in the heartbeat. They go first in the list, which holds 100, so a busy machine never leaves a job out. If the project is gone from T3 later, it adds it again and retries once.
 - **What T3 really answers** (0.1.18, checked 2026-12-29):
   - `t3 project add` prints a sentence, never JSON: judge it by its exit code. For a folder that is already a project it exits 1 with `ProjectAlreadyExistsError`, which is fine here.
@@ -239,7 +243,7 @@ The removal is its own change and goes first. The jobs follow.
 
 ## Tests that must exist
 
-- **The whole way, once, with nothing mocked but T3:** a browser POST, the real connector loop with a fake `t3`, the real receipt, the agent finishing through the CLI, and the page saying `done`. Delegate shipped broken because each side was tested against a stand-in for the other.
+- **The whole way, once, with nothing mocked but T3:** a browser POST, the real connector loop with a fake `t3`, the real receipt, the agent finishing through the CLI, and the editor showing the finished page with the run and job cleared. Check the stored Delegate outcome is `done`. For a link source, check that the connector’s next heartbeat after completion makes the wiki row say `done`.
 - **Who can start:** person, CLI token, org token, OAuth token, guest, reviewer, another organization, for each new route.
 - **Whose machine:** never another person's; a machine whose token was revoked, expired or lacks `edit`; first choice offline; none online, then one arrives; one that doesn't run jobs.
 - **Delegate:** the run starts at the claim, a retry reuses it, a busy page defers it, cancel before and after, expiry, a session that ends first, two presses at once, an edit after Stop on a page and on a board, and every way a job can fail leaving no active run.
