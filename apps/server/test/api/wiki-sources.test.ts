@@ -1318,7 +1318,7 @@ describe("wiki sources", () => {
         mine: false,
       });
 
-      // Connector claims the job -> auto-titled source uses "Source" and leaks no URL/note
+      // Connector claims the job -> an auto-titled source's session has the wiki's name and leaks no URL/note
       const poll = await t.api(`/api/connectors/${connector.id}/deliveries?wait=0&jobs=1`, {
         bearer: runnerToken,
       });
@@ -1333,7 +1333,7 @@ describe("wiki sources", () => {
       expect(jobs).toHaveLength(1);
       expect(jobs[0]?.id).toBe(linkJobId);
       expect(jobs[0]?.kind).toBe("source");
-      expect(jobs[0]?.start?.title).toBe("Source");
+      expect(jobs[0]?.start?.title).toBe("Sources for live-jobs-wiki");
       expect(jobs[0]?.message).toContain("open its origin");
       expect(jobs[0]?.message).not.toContain("secret-path");
       expect(jobs[0]?.message).not.toContain("Secret note");

@@ -9,6 +9,7 @@ import type { Delivery } from "./service.ts";
 export const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 const TITLE_MAX = 120;
+const short = (text: string) => Array.from(oneLine(text)).slice(0, TITLE_MAX).join("");
 
 const ALONE = "Do the work yourself in this session: don't start other agents or ask questions.";
 const WRITE_UP =
@@ -20,9 +21,12 @@ export async function agentJobFor(deps: Deps, row: Delivery, resource: LoadedArt
   const project = resource.project.slug;
   const path = `${project}/${slug}`;
   const url = `${deps.env.publicUrl}/${path}`;
-  const name = row.kind === "source" ? (row.job?.sourceTitle ?? "Source") : resource.row.title;
-  const title =
-    Array.from(oneLine(name)).slice(0, TITLE_MAX).join("") || (row.kind === "source" ? "Source" : slug);
+  const wikiName = oneLine(resource.project.name) || project;
+  const source = row.kind === "source";
+  const named = short((source ? row.job?.sourceTitle : resource.row.title) ?? "");
+  const title = named || (source ? "Source" : slug);
+  // A source's session goes on to file the wiki's later ones, so with no title given it's named after the wiki.
+  const session = source && !named ? short(`Sources for ${wikiName}`) : title;
   const message =
     row.kind === "delegate"
       ? await delegateMessage(deps, row, { title, path, url, id, latestVersion })
@@ -34,7 +38,7 @@ export async function agentJobFor(deps: Deps, row: Delivery, resource: LoadedArt
           latestVersion,
           slug,
           wiki: project,
-          wikiName: oneLine(resource.project.name) || project,
+          wikiName,
         });
   return {
     id: row.id,
@@ -44,7 +48,7 @@ export async function agentJobFor(deps: Deps, row: Delivery, resource: LoadedArt
     claim: row.claimedAt?.toISOString(),
     start: {
       t3ProjectId: null,
-      title,
+      title: session,
       agent: { provider: AGENT_JOB.provider, model: AGENT_JOB.model, options: { ...AGENT_JOB.options } },
     },
     message,
