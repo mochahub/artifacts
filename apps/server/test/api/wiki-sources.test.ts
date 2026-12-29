@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import {
   AgentJob,
   ArtifactLinks,
+  CLI_SCOPES,
   isBundlePath,
   isGenerated,
   PublishPrepared,
@@ -910,9 +911,9 @@ describe("wiki sources", () => {
         orgId,
         artifactId: firstBody.id,
         kind: "source",
-        status: "pending",
         requestedBy: retryUser.person.id,
       });
+      expect(["pending", "waiting"]).toContain(jobRows[0]?.status ?? "");
 
       // Sequential repeat -> 200 with exact same result
       const repeat = await postSource(
@@ -1177,14 +1178,28 @@ describe("wiki sources", () => {
       );
       expect(otherSpace.sources.find((s) => s.slug === src.slug)?.citedBy).toBe(2);
 
-      // Verify persisted source job row exists (live WikiPage.job state & per-asker redaction depend on B's jobsOn)
-      const [jobRow] = await t.server.db.select().from(deliveries).where(eq(deliveries.id, srcId));
-      expect(jobRow).toMatchObject({
+      // Real jobsOn: WikiPage.job shows waiting when no machine is connected, with mine per viewer
+      expect(ownerSrc?.job).toMatchObject({
         id: srcId,
-        artifactId: src.id,
         kind: "source",
-        status: "pending",
-        requestedBy: citeAuthor.person.id,
+        state: "waiting",
+        machine: null,
+        link: null,
+        goal: null,
+        run: null,
+        by: "Cite Author",
+        mine: false,
+        error: null,
+      });
+      const authorSpace = WikiSpace.parse(
+        await (await t.api("/api/wikis/cite-wiki", { cookie: citeAuthor.cookie })).json(),
+      );
+      expect(authorSpace.sources.find((s) => s.slug === src.slug)?.job).toMatchObject({
+        id: srcId,
+        kind: "source",
+        state: "waiting",
+        machine: null,
+        mine: true,
       });
 
       // ArtifactLinks.original is null on regular pages and populated on text/file sources
@@ -1205,6 +1220,174 @@ describe("wiki sources", () => {
         size: Buffer.byteLength("Primary source data"),
         url: `/api/artifacts/${src.id}/r/${sha256("Primary source data")}`,
       });
+    });
+
+    test("integrates with real jobsOn, dispatch, connector claim, receipt, heartbeat, and redaction", async () => {
+      expect((await createWiki("live-jobs-wiki")).status).toBe(201);
+      const runnerInvite = await invite(t, { cookie }, "runner-live@example.com", "member");
+      const runner = await acceptInvite(t, runnerInvite, "Runner");
+      const runnerCookie = runner.cookie;
+      const runnerToken = `art_test_runner_${Bun.randomUUIDv7()}`;
+      await t.server.db.insert(tokens).values({
+        id: Bun.randomUUIDv7(),
+        orgId,
+        kind: "cli",
+        personId: runner.person.id,
+        createdBy: runner.person.id,
+        name: "MacBook CLI",
+        tokenHash: sha256Hex(runnerToken),
+        scopes: [...CLI_SCOPES],
+      });
+      const bystander = await makePerson(t, orgId, "member");
+
+      // Register an online connector for `runner` and poll with ?jobs=1 so runs_jobs = true
+      const envId = "env-macbook-sources";
+      const reg = await t.api("/api/connectors", {
+        method: "POST",
+        bearer: runnerToken,
+        json: {
+          environmentId: envId,
+          label: "MacBook",
+          platform: "darwin",
+          version: "1.0.0",
+          projects: [],
+          threads: [],
+        },
+      });
+      expect(reg.status).toBe(200);
+      const connector = (await reg.json()) as { id: string };
+      const prime = await t.api(`/api/connectors/${connector.id}/deliveries?wait=0&jobs=1`, {
+        bearer: runnerToken,
+      });
+      expect(prime.status).toBe(200);
+
+      // Add an auto-titled link source -> dispatches immediately; SourceAdded.job is "starting" on MacBook
+      const linkJobId = Bun.randomUUIDv7();
+      const createdRes = await postSource(
+        "live-jobs-wiki",
+        {
+          id: linkJobId,
+          kind: "link",
+          url: "https://example.com/secret-path/report",
+          note: "Secret note never in message",
+        },
+        { cookie: runnerCookie },
+      );
+      expect(createdRes.status).toBe(201);
+      const added = (await createdRes.json()) as SourceAdded;
+      expect(added.slug).toBe(`source-${linkJobId.replace(/-/g, "")}`);
+      expect(added.job).toMatchObject({
+        id: linkJobId,
+        kind: "source",
+        state: "starting",
+        machine: "MacBook",
+        mine: true,
+        link: null,
+      });
+
+      // WikiPage.job shows machine to asker, hides machine from bystander
+      const askerBefore = WikiSpace.parse(
+        await (await t.api("/api/wikis/live-jobs-wiki", { cookie: runnerCookie })).json(),
+      );
+      expect(askerBefore.sources.find((s) => s.slug === added.slug)?.job).toMatchObject({
+        id: linkJobId,
+        state: "starting",
+        machine: "MacBook",
+        mine: true,
+      });
+      const bystanderBefore = WikiSpace.parse(
+        await (await t.api("/api/wikis/live-jobs-wiki", { bearer: bystander.token })).json(),
+      );
+      expect(bystanderBefore.sources.find((s) => s.slug === added.slug)?.job).toMatchObject({
+        id: linkJobId,
+        state: "starting",
+        machine: null,
+        link: null,
+        mine: false,
+      });
+
+      // Connector claims the job -> auto-titled source uses "Source" and leaks no URL/note
+      const poll = await t.api(`/api/connectors/${connector.id}/deliveries?wait=0&jobs=1`, {
+        bearer: runnerToken,
+      });
+      expect(poll.status).toBe(200);
+      const jobs = (await poll.json()) as {
+        id: string;
+        kind: string;
+        claim: string;
+        message: string;
+        start?: { title: string };
+      }[];
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]?.id).toBe(linkJobId);
+      expect(jobs[0]?.kind).toBe("source");
+      expect(jobs[0]?.start?.title).toBe("Source");
+      expect(jobs[0]?.message).toContain("open its origin");
+      expect(jobs[0]?.message).not.toContain("secret-path");
+      expect(jobs[0]?.message).not.toContain("Secret note");
+
+      // Connector posts receipt -> WikiPage.job becomes "working", link visible only to asker
+      const threadId = "mcp:thread-source-1";
+      const receipt = await t.api(`/api/connectors/${connector.id}/deliveries/${linkJobId}`, {
+        method: "POST",
+        bearer: runnerToken,
+        json: {
+          outcome: "sent",
+          claim: jobs[0]?.claim,
+          target: { environmentId: envId, threadId },
+          delivery: "started",
+          routedBy: "start",
+        },
+      });
+      expect(receipt.status).toBe(200);
+
+      const askerWorking = WikiSpace.parse(
+        await (await t.api("/api/wikis/live-jobs-wiki", { cookie: runnerCookie })).json(),
+      );
+      const workingJob = askerWorking.sources.find((s) => s.slug === added.slug)?.job;
+      expect(workingJob?.state).toBe("working");
+      expect(workingJob?.machine).toBe("MacBook");
+      expect(workingJob?.link).toContain(encodeURIComponent(threadId));
+
+      const bystanderWorking = WikiSpace.parse(
+        await (await t.api("/api/wikis/live-jobs-wiki", { bearer: bystander.token })).json(),
+      );
+      expect(bystanderWorking.sources.find((s) => s.slug === added.slug)?.job).toMatchObject({
+        state: "working",
+        machine: null,
+        link: null,
+        mine: false,
+      });
+
+      // Heartbeat after 2 minutes reporting thread completed -> WikiPage.job becomes "done"
+      t.clock.advance(3 * 60_000);
+      const hb = await t.api("/api/connectors", {
+        method: "POST",
+        bearer: runnerToken,
+        json: {
+          environmentId: envId,
+          label: "MacBook",
+          platform: "darwin",
+          version: "1.0.0",
+          projects: [],
+          threads: [
+            {
+              threadId,
+              projectId: "proj-artifacts",
+              title: "Source",
+              settled: true,
+              status: "completed",
+              updatedAt: t.clock.now().toISOString(),
+            },
+          ],
+        },
+      });
+      expect(hb.status).toBe(200);
+
+      const askerDone = WikiSpace.parse(
+        await (await t.api("/api/wikis/live-jobs-wiki", { cookie: runnerCookie })).json(),
+      );
+      expect(askerDone.sources.find((s) => s.slug === added.slug)?.job?.state).toBe("done");
     });
   });
 });

@@ -21,6 +21,7 @@ import { can } from "../auth/can.ts";
 import { inTx, type OrgRow } from "../db/index.ts";
 import { lockArtifact, lockBlobs } from "../db/locks.ts";
 import { artifacts, blobs, deliveries, projects } from "../db/schema.ts";
+import { dispatchNow } from "../deliveries/dispatcher.ts";
 import { jobsOn, queueJob } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { readLimited } from "../http/body.ts";
@@ -779,6 +780,7 @@ export async function addSource(
 
   if (outcome.created) {
     void deps.events.emit(outcome.artifact.id, "version", { version: 1 });
+    await dispatchNow(deps, org.id);
   }
 
   const job =
