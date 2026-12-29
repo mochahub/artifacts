@@ -65,6 +65,29 @@ function titleArgs(title: string) {
   return title.startsWith("-") ? [`--title=${title}`] : ["--title", title];
 }
 
+function isFixedJobAgent(agent: JobAgent | undefined): agent is JobAgent {
+  if (!agent) return false;
+  if (agent.provider !== AGENT_JOB.provider || agent.model !== AGENT_JOB.model) return false;
+  if (!agent.options || typeof agent.options !== "object" || Array.isArray(agent.options)) return false;
+  const expected = Object.entries(AGENT_JOB.options);
+  const actual = Object.entries(agent.options);
+  if (actual.length !== expected.length) return false;
+  return expected.every(([key, value]) => Object.hasOwn(agent.options, key) && agent.options[key] === value);
+}
+
+/**
+ * Enforces the contract's two hard job guarantees on the connector side too (17):
+ * every `delegate`/`source` session runs in the connector's own `Artifacts` folder (`t3ProjectId: null`)
+ * with the fixed `AGENT_JOB` agent and exact options.
+ */
+function validateJobStart(spec: DeliveryJob["start"]): NonNullable<DeliveryJob["start"]> {
+  if (!spec) throw new T3Error("Job delivery has no start target.", false);
+  if (spec.t3ProjectId !== null)
+    throw new T3Error("Agent jobs must run in the connector's own Artifacts project.", false);
+  if (!isFixedJobAgent(spec.agent)) throw new T3Error(`Agent jobs must run with ${AGENT_JOB.label}.`, false);
+  return spec;
+}
+
 function agentArgs(agent: JobAgent | undefined): string[] {
   if (!agent) return [];
   if (typeof agent.provider !== "string" || !PROVIDER_NAME.test(agent.provider))
@@ -225,24 +248,19 @@ export function deliveryHandler(
     return dir;
   };
 
-  const startJob = async (
-    spec: NonNullable<DeliveryJob["start"]>,
-    message: string,
-  ): Promise<DeliveryResult> => {
-    if (spec.t3ProjectId === null) {
-      const existed = Boolean(state.jobProject);
-      const dir = await ensureJobProject(false);
-      try {
-        return DeliveryResult.parse(await start(dir, spec.title, message, "start", spec.agent));
-      } catch (error) {
-        if (existed && error instanceof T3Error && error.kind === "missing_project") {
-          await ensureJobProject(true);
-          return DeliveryResult.parse(await start(dir, spec.title, message, "start", spec.agent));
-        }
-        throw error;
+  const startFixedJob = async (spec: DeliveryJob["start"], message: string): Promise<DeliveryResult> => {
+    const valid = validateJobStart(spec);
+    const existed = Boolean(state.jobProject);
+    const dir = await ensureJobProject(false);
+    try {
+      return DeliveryResult.parse(await start(dir, valid.title, message, "start", valid.agent));
+    } catch (error) {
+      if (existed && error instanceof T3Error && error.kind === "missing_project") {
+        await ensureJobProject(true);
+        return DeliveryResult.parse(await start(dir, valid.title, message, "start", valid.agent));
       }
+      throw error;
     }
-    return DeliveryResult.parse(await start(spec.t3ProjectId, spec.title, message, "start", spec.agent));
   };
 
   return async (
@@ -254,10 +272,11 @@ export function deliveryHandler(
       const message = withServerHint(job.message, state.server, configuredServer);
       if (job.kind === "start") {
         if (!job.start?.t3ProjectId) throw new T3Error("Start delivery has no T3 project or title.", false);
-        return await startJob(job.start, message);
+        return DeliveryResult.parse(await start(job.start.t3ProjectId, job.start.title, message, "start"));
       }
       if (job.kind === "delegate" || job.kind === "source") {
         if (job.target) {
+          if (job.start !== undefined) validateJobStart(job.start);
           if (job.target.threadId === state.routerThreadId)
             throw new T3Error("The T3 routing thread cannot receive work deliveries.", false);
           if (job.target.environmentId !== state.environmentId)
@@ -266,13 +285,12 @@ export function deliveryHandler(
             return DeliveryResult.parse(await send(job.target.threadId, message, "home"));
           } catch (error) {
             if (job.start && error instanceof T3Error && error.kind === "missing_thread") {
-              return await startJob(job.start, message);
+              return await startFixedJob(job.start, message);
             }
             throw error;
           }
         }
-        if (!job.start) throw new T3Error("Job delivery has no start target.", false);
-        return await startJob(job.start, message);
+        return await startFixedJob(job.start, message);
       }
       if (job.target) {
         if (job.target.threadId === state.routerThreadId)
