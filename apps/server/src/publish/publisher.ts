@@ -56,6 +56,7 @@ import { notifyPublished } from "../push/notify.ts";
 import { reanchorThreads } from "../review/reanchor.ts";
 import { writeContent } from "../versions/content.ts";
 import { blockHashes, type Changes, changes, frameHashes, hashesOf, NOTHING } from "../versions/diff.ts";
+import { preserveSourceOriginals } from "../wiki/originals.ts";
 import { validateWikiSources } from "../wiki/service.ts";
 import { cleanedUp, IMMUTABLE, knownBlobs, putBlob, verifyBlobs } from "./blobs.ts";
 
@@ -626,6 +627,7 @@ export function createPublisher(deps: Deps) {
           .where(and(eq(versions.artifactId, current.id), eq(versions.n, current.latestVersion)));
         if (base?.files["__librarian_source.json"])
           throw new ApiError("read_only", "Imported sources are immutable.");
+        preserveSourceOriginals(base, body.files);
         if (base && internal.singlePrototype) {
           const { generatedFiles } = internal.singlePrototype;
           const extraFiles = Object.keys(base.files).filter((path) => !generatedFiles.includes(path));
