@@ -1,4 +1,5 @@
 import type {
+  AgentJob,
   ArtifactLinks,
   CreateWiki,
   WikiFinding,
@@ -24,11 +25,13 @@ import {
   tokens,
   versions,
 } from "../db/schema.ts";
+import { jobsOn } from "../deliveries/jobs.ts";
 import type { Deps } from "../deps.ts";
 import { visibleActivity } from "../editing/runs.ts";
 import { ApiError } from "../http/errors.ts";
 import { requireCan } from "../http/routes.ts";
 import { visibleTo } from "../library/visible.ts";
+import { findSourceOriginal } from "./originals.ts";
 
 export async function createWiki(
   deps: Deps,
@@ -373,6 +376,22 @@ export async function artifactLinks(
   const a = all.find((a) => a.id === artifact.id);
   if (!a) throw new ApiError("not_found", "Not found.");
   const back = new Set((await incoming(deps, [a.key], all)).map((b) => b.id));
+  let original: ArtifactLinks["original"] = null;
+  if (a.project.kind === "wiki" && a.version.wiki?.role === "source") {
+    const [ver] = await deps.db
+      .select({ files: versions.files })
+      .from(versions)
+      .where(and(eq(versions.artifactId, a.id), eq(versions.n, a.version.n)))
+      .limit(1);
+    const found = ver ? findSourceOriginal(ver.files) : null;
+    if (found) {
+      original = {
+        name: found.name,
+        size: found.file.size,
+        url: `/api/artifacts/${a.id}/r/${found.file.hash}`,
+      };
+    }
+  }
   return {
     wiki: a.project.kind === "wiki",
     role: a.version.wiki?.role ?? "page",
@@ -385,6 +404,7 @@ export async function artifactLinks(
       .slice(0, 100)
       .map((b) => link(b.key, all)),
     sources: (a.version.wiki?.sources ?? []).map((s) => link(`${a.project.slug}/${s}`, all)),
+    original,
   };
 }
 export async function wikiSpace(
@@ -398,7 +418,9 @@ export async function wikiSpace(
   const all = await library(deps, orgId, caller);
   const visibleProject = all.filter((a) => a.project.id === place.id);
   const own = visibleProject.filter((a) => !a.row.archivedAt);
-  const [back, open, log] = await Promise.all([
+  const pages = own.filter((a) => a.version.wiki?.role !== "source");
+  const sources = own.filter((a) => a.version.wiki?.role === "source");
+  const [back, open, log, sourceJobs] = await Promise.all([
     incoming(
       deps,
       own.map((a) => a.key),
@@ -438,31 +460,48 @@ export async function wikiSpace(
       .orderBy(desc(activity.createdAt))
       // Hidden artifacts' rows are dropped after this, so read past the 50 that are shown.
       .limit(500),
+    sources.length
+      ? jobsOn(
+          deps,
+          caller,
+          "source",
+          sources.map((s) => s.id),
+        )
+      : Promise.resolve(new Map<string, AgentJob>()),
   ]);
+  const citedCounts = new Map<string, number>();
+  for (const p of pages) {
+    for (const slug of new Set(p.version.wiki?.sources ?? [])) {
+      citedCounts.set(slug, (citedCounts.get(slug) ?? 0) + 1);
+    }
+  }
   const visibleLog = [];
   for (const entry of log) {
     const resource = visibleProject.find((a) => a.id === entry.event.artifactId);
     if (!entry.event.artifactId || (resource && (await visibleActivity(deps, caller, resource, entry.event))))
       visibleLog.push(entry);
   }
-  const page = (a: Entry): WikiPage => ({
-    slug: a.row.slug,
-    title: a.row.title,
-    summary: a.version.summary,
-    tags: a.version.tags ?? [],
-    role: a.version.wiki?.role ?? "page",
-    untrusted: untrusted(a, all),
-    sources: a.version.wiki?.sources ?? [],
-    origin: a.version.wiki?.origin ?? null,
-    version: a.version.n,
-    updatedAt: a.version.publishedAt.toISOString(),
-    publishedBy: a.by,
-    agent: a.version.agent,
-    backlinks: back.filter((b) => b.links.includes(a.key)).length,
-    open: open.filter((t) => t.artifactId === a.id).length,
-  });
-  const pages = own.filter((a) => a.version.wiki?.role !== "source");
-  const sources = own.filter((a) => a.version.wiki?.role === "source");
+  const page = (a: Entry): WikiPage => {
+    const isSource = a.version.wiki?.role === "source";
+    return {
+      slug: a.row.slug,
+      title: a.row.title,
+      summary: a.version.summary,
+      tags: a.version.tags ?? [],
+      role: a.version.wiki?.role ?? "page",
+      untrusted: untrusted(a, all),
+      sources: a.version.wiki?.sources ?? [],
+      origin: a.version.wiki?.origin ?? null,
+      version: a.version.n,
+      updatedAt: a.version.publishedAt.toISOString(),
+      publishedBy: a.by,
+      agent: a.version.agent,
+      backlinks: back.filter((b) => b.links.includes(a.key)).length,
+      open: open.filter((t) => t.artifactId === a.id).length,
+      citedBy: isSource ? (citedCounts.get(a.row.slug) ?? 0) : 0,
+      job: isSource ? (sourceJobs.get(a.id) ?? null) : null,
+    };
+  };
   const garden: WikiFinding[] = [];
   for (const kind of ["untrusted", "stale"] as const)
     for (const a of pages) {

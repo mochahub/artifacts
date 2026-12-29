@@ -15,6 +15,7 @@ import { blobKey } from "../layout.ts";
 import { checkPrototypeCover } from "../library/covers.ts";
 import { NamedFiles } from "../library/named-files.ts";
 import { putBlobsIn } from "../publish/blobs.ts";
+import { findSourceOriginal, ORIGINAL_CONTENT_TYPE } from "../wiki/originals.ts";
 
 const CONTENT_TOKEN_MS = 2 * HOUR_MS;
 const IMAGE = /^image\//;
@@ -31,6 +32,30 @@ export function fileRoutes(routes: Routes, deps: Deps) {
     // Only hashes a live version of this artifact uses, or any artifact's file could be read by hash.
     if (!SHA256_HEX.test(hash) || !(await named.has(c.var.resource.row, hash)))
       throw new ApiError("not_found", "Not found.");
+    // Source originals always download as octet-stream, even if the same bytes were stored under another type.
+    if (c.var.resource.inWiki) {
+      const [latest] = await db
+        .select({ files: versions.files, wiki: versions.wiki })
+        .from(versions)
+        .where(
+          and(
+            eq(versions.artifactId, c.var.resource.id),
+            eq(versions.n, c.var.resource.row.latestVersion),
+            isNull(versions.deletedAt),
+          ),
+        )
+        .limit(1);
+      const original = latest?.wiki?.role === "source" ? findSourceOriginal(latest.files) : null;
+      if (original?.file.hash === hash) {
+        return c.redirect(
+          await bucket.presignGet(blobKey(hash), {
+            responseContentType: ORIGINAL_CONTENT_TYPE,
+            responseContentDisposition: `attachment; filename="${original.name}"`,
+          }),
+          302,
+        );
+      }
+    }
     // The service worker can't read a bucket's answer without CORS, so it asks for the bytes (06).
     if (c.req.query("via") === "app") {
       // This is the viewer's own origin, and a publisher chooses every file's type. So only pictures come
