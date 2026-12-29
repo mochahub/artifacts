@@ -21,6 +21,8 @@ These guides turn [SPEC.md](../SPEC.md) into something buildable. Read the spec 
 | 12 | [Wikis](12-wikis.md) | **Contract** | Wiki projects, roles, wiki links, the wiki API and MCP tools, the viewer's wiki screens |
 | 13 | [Editing](13-editing.md) | **Contract** | Editing wiki articles: the `edit` level and scope, drafts and checkpoints, lasting block ids, atoms, the sync socket, agent operations and their policy, suggestions, runs, attribution, the editing tables, routes, MCP tools and limits, and the work split |
 | 14 | [Boards](14-boards.md) | **Contract** | Native board objects and ids, Yjs mapping, frame republish merge, browser checkpoint pictures, object anchors, assets/limits, agent batches and placement, board routes/tools/CLI, accessibility, tests and five-worker ownership |
+| 16 | [The doc store](16-doc-store.md) | **Contract** | Types, design guides, free-form HTML publishing and anchors, spaces/folders, one-link sharing, and T3 comment deliveries |
+| 17 | [Agent jobs](17-agent-jobs.md) | **Contract** | Browser-started Delegate and wiki source jobs over the T3 connector, job placement and settlement, source uploads and originals, and librarian retirement |
 | — | [Spike results](spikes.md) | Record | What each M0 spike found, and the design changes it caused |
 | — | [Load notes](load-notes.md) | Record | Local measurements of the app under load |
 | — | [HANDOFF.md](HANDOFF.md) | Prompt | The brief for the building agent |
