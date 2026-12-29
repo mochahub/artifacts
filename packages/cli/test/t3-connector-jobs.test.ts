@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   AGENT_JOB,
   ConnectorRegister,
@@ -14,8 +14,8 @@ import { Client } from "../src/client.ts";
 import { nextConnectorState } from "../src/commands/connect.ts";
 import { deliveryHandler, withServerHint } from "../src/t3/deliveries.ts";
 import { connectorLoop } from "../src/t3/loop.ts";
-import { inventory, normalizeThreadStatus } from "../src/t3/projects.ts";
-import { t3Runner } from "../src/t3/runner.ts";
+import { inventory, type Listing, normalizeThreadStatus } from "../src/t3/projects.ts";
+import { T3Error, t3Runner } from "../src/t3/runner.ts";
 import { type ConnectorState, readState, saveState } from "../src/t3/state.ts";
 
 const originalFetch = globalThis.fetch;
@@ -182,6 +182,7 @@ afterEach(() => {
   else process.env.XDG_CONFIG_HOME = originalXdg;
   if (originalArtifactsUrl === undefined) delete process.env.ARTIFACTS_URL;
   else process.env.ARTIFACTS_URL = originalArtifactsUrl;
+  setSystemTime();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -939,6 +940,116 @@ test("subsequent heartbeats report threads from a job project created during the
     expect.objectContaining({ threadId: "mcp:session:1", status: "completed" }),
   ]);
   expect(heartbeats.at(-1)?.projects).toHaveLength(1);
+});
+
+const thread = (threadId: string, projectId: string, status = "completed") => ({
+  threadId,
+  projectId,
+  title: threadId,
+  settled: false,
+  status,
+  updatedAt: "2026-12-29T12:00:00.000Z",
+  parentThreadId: null,
+});
+
+test("every heartbeat is whole, but only the job project is listed for each one", async () => {
+  const jobDir = join(xdg, "artifacts", "jobs");
+  const behaviorPath = join(dir, "behavior.json");
+  writeFileSync(
+    behaviorPath,
+    JSON.stringify({
+      threadsByProject: { [codeDir]: [thread("own", "code-proj")], [jobDir]: [thread("job", "jobs-proj")] },
+    }),
+  );
+  writeFakeT3(behaviorPath);
+
+  const stop = new AbortController();
+  const heartbeats: { projects: { id: string }[]; threads: ConnectorThread[] }[] = [];
+  const fetch = async (url: Parameters<typeof originalFetch>[0], init?: RequestInit) => {
+    if (new URL(String(url)).pathname === "/api/connectors") {
+      heartbeats.push(ConnectorRegister.parse(JSON.parse(String(init?.body))));
+      if (heartbeats.length === 4) stop.abort();
+      return Response.json({ id: "conn-1" });
+    }
+    await Bun.sleep(10);
+    return Response.json([]);
+  };
+  globalThis.fetch = Object.assign(fetch, { preconnect: originalFetch.preconnect });
+
+  await connectorLoop({
+    client: new Client("https://example.test", "test-token"),
+    run: t3Runner(binary),
+    state: {
+      server: "https://example.test",
+      label: "Test Box",
+      environmentId: "machine-id",
+      projects: [codeDir],
+      jobProject: jobDir,
+    },
+    persist: () => {},
+    log: () => {},
+    signal: stop.signal,
+    heartbeatMs: 20,
+  });
+
+  expect(heartbeats).toHaveLength(4);
+  for (const { projects, threads } of heartbeats) {
+    expect(projects.map(({ id }) => id)).toEqual(["code-proj"]);
+    expect(threads.map(({ threadId }) => threadId)).toEqual(["job", "own"]);
+  }
+  const listed = calls().map(({ args }) => args[args.indexOf("--project") + 1]);
+  expect(listed.filter((path) => path === codeDir)).toHaveLength(1);
+  expect(listed.filter((path) => path === jobDir)).toHaveLength(4);
+});
+
+test("a listing is used until it's old; one that failed is asked for again at once, and the last one stands", async () => {
+  const last = join(dir, "b");
+  const paths = [join(dir, "a"), last];
+  for (const path of paths) mkdirSync(path);
+  const listings = new Map<string, Listing>();
+  const asked: string[] = [];
+  let answer: Record<string, unknown[] | T3Error> = {};
+  const run = async (args: string[]) => {
+    const name = basename(args[args.indexOf("--project") + 1] as string);
+    asked.push(name);
+    const result = answer[name];
+    if (result instanceof T3Error) throw result;
+    return result;
+  };
+  const start = Date.UTC(2026, 11, 29, 12);
+  /** What the picker would get this many minutes in, and which projects T3 was asked about for it. */
+  const at = async (minutes: number) => {
+    setSystemTime(new Date(start + minutes * 60_000));
+    asked.length = 0;
+    const found = await inventory(run, paths, () => {}, undefined, listings, 5 * 60_000);
+    return {
+      asked: [...asked],
+      projects: found.projects.map(({ id }) => id),
+      threads: found.threads.map(({ threadId }) => threadId),
+      sendable: [...found.projectThreadIds],
+    };
+  };
+
+  // T3 isn't up yet when the connector starts.
+  const offline = new T3Error("t3 thread list failed.", true);
+  answer = { a: [thread("a1", "a")], b: offline };
+  expect(await at(0)).toEqual({ asked: ["a", "b"], projects: ["a"], threads: ["a1"], sendable: ["a1"] });
+  answer = { a: [thread("a1", "a"), thread("a2", "a")], b: [thread("b1", "b")] };
+  const both = { projects: ["a", "b"], threads: ["a1", "b1"], sendable: ["a1", "b1"] };
+  expect(await at(1)).toEqual({ asked: ["b"], ...both });
+  expect(await at(4)).toEqual({ asked: [], ...both });
+
+  // Old now, and T3 is down again: what was known stays, and the next heartbeat tries again.
+  answer = { a: offline, b: offline };
+  expect(await at(5)).toEqual({ asked: ["a"], ...both });
+  answer = { a: [thread("a1", "a"), thread("a2", "a")], b: [thread("b1", "b")] };
+  const all = ["a1", "a2", "b1"];
+  expect(await at(6)).toEqual({ asked: ["a", "b"], projects: ["a", "b"], threads: all, sendable: all });
+
+  // Removed from T3: gone at once, and not asked about every minute.
+  answer = { a: new T3Error("t3 thread list failed.", false, "missing_project"), b: [] };
+  expect(await at(11)).toEqual({ asked: ["a", "b"], projects: [last], threads: [], sendable: [] });
+  expect(await at(12)).toMatchObject({ asked: [], projects: [last] });
 });
 
 test("adds a --server hint line only when the CLI default server differs from the connector server", async () => {

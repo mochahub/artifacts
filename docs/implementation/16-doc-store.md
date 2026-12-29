@@ -133,7 +133,7 @@
 
 Connector routes require the person's CLI token. A signed-in browser session can also list and revoke its own connectors in Settings › Agents.
 
-- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with fresh `projects` and recent `threads` (titles only, up to 100, with job-project threads listed first and sessions with pending background tasks or thread waits normalized to `running`). The server records the authenticated heartbeat and its recognized `serverOrigin`, and settles sent, unfinished agent jobs whose session has ended (17). Two minutes without a heartbeat marks the connector offline.
+- `POST /api/connectors` takes a `ConnectorRegister` body and returns a `Connector`. It's an upsert by `(org, person, environmentId)`, so what others register never blocks a person's own machine. The connector calls it every 60 s with all its `projects` and recent `threads` (titles only, up to 100, with job-project threads listed first and sessions with pending background tasks or thread waits normalized to `running`). Each T3 listing starts a process, so it lists its job project for every heartbeat and the person's own projects every 5 minutes or so: a session they just started can take that long to appear where they pick a thread. The server records the authenticated heartbeat and its recognized `serverOrigin`, and settles sent, unfinished agent jobs whose session has ended (17). Two minutes without a heartbeat marks the connector offline.
 - `GET /api/connectors/:id/deliveries?wait=25&jobs=1` is a long poll for at most 25 s.
   - It claims at most one ready delivery and returns it in `DeliveryJob[]`. The job's `claim` is the ISO timestamp of its `claimedAt`. Passing `jobs=1` opts the connector into `delegate` and `source` deliveries (17) and updates `connectors.runs_jobs`; a poll without `jobs=1` only claims `comments` and `start`.
   - A claim older than 5 minutes with no result is claimable again, with `attempts + 1`. After 5 attempts the delivery is `failed`.
@@ -171,7 +171,7 @@ Connector routes require the person's CLI token. A signed-in browser session can
 - **Sign-in:** it uses the CLI's stored sign-in, and needs `artifacts login` first.
 - **Finding T3:** `T3CODE_CLI_PATH`, then `~/.t3/bin/t3`, then `t3` on PATH. It runs `t3` as a child process with arguments and never through a shell.
 - **The loop:**
-  1. Register, then heartbeat every 60 s.
+  1. Register, then heartbeat every 60 s. A project T3 no longer has is left out. After any other failed listing the last one stands, and the next heartbeat asks again.
   2. Long-poll `GET /api/connectors/:id/deliveries?wait=25&jobs=1` for deliveries. Nothing runs on a local schedule.
   3. For each delivery:
      - **`target` set (comments or joined source session):** `t3 thread send <threadId> - --json`, with the message on stdin, then report `sent` with T3's `delivery` field (and `routedBy: "home"`). If a joined source session is gone, start a replacement session in the connector's own project and report `routedBy: "start"`.

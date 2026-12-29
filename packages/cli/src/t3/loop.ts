@@ -3,11 +3,13 @@ import { type Connector, ConnectorRegister, type DeliveryJob, type DeliveryResul
 import { ApiCallError, type Client } from "../client.ts";
 import { VERSION } from "../version.ts";
 import { type DeliveryHandlerOptions, deliveryHandler } from "./deliveries.ts";
-import { inventory, type LocalProject } from "./projects.ts";
+import { inventory, type Listing, type LocalProject } from "./projects.ts";
 import type { T3Runner } from "./runner.ts";
 import type { ConnectorState } from "./state.ts";
 
 const defaultHeartbeatMs = 60_000;
+/** Listing every project on every heartbeat kept 11% of a core busy on one machine and 23% on another. */
+const defaultListingMs = 5 * 60_000;
 
 function retryable(error: unknown) {
   if (!(error instanceof ApiCallError)) return true;
@@ -23,6 +25,7 @@ export async function connectorLoop({
   log,
   signal,
   heartbeatMs = defaultHeartbeatMs,
+  listingMs = defaultListingMs,
   jobProjectDir,
   defaultServer,
 }: {
@@ -33,12 +36,21 @@ export async function connectorLoop({
   log: (message: string) => void;
   signal: AbortSignal;
   heartbeatMs?: number;
+  /** How old the listing of a person's own project may get. */
+  listingMs?: number;
 } & DeliveryHandlerOptions) {
   let projects: LocalProject[] = [];
   let threadIds = new Set<string>();
   const handle = deliveryHandler(run, state, persist, { jobProjectDir, defaultServer });
+  const listings = new Map<string, Listing>();
+  const look = async (maxAgeMs: number) => {
+    const current = await inventory(run, state.projects, log, state.jobProject, listings, maxAgeMs);
+    projects = current.projects;
+    threadIds = current.projectThreadIds;
+    return current;
+  };
   const register = async () => {
-    const current = await inventory(run, state.projects, log, state.jobProject);
+    const current = await look(listingMs);
     if (signal.aborted) return;
     const connector = await client.post<Connector>(
       "/api/connectors",
@@ -51,8 +63,6 @@ export async function connectorLoop({
         threads: current.threads.filter(({ threadId }) => threadId !== state.routerThreadId).slice(0, 100),
       }),
     );
-    projects = current.projects;
-    threadIds = current.projectThreadIds;
     if (state.connectorId !== connector.id) {
       state.connectorId = connector.id;
       persist();
@@ -94,6 +104,8 @@ export async function connectorLoop({
         if (!pending) {
           const job = signal.aborted ? undefined : jobs.shift();
           if (!job) continue;
+          // The router (older servers) may only pick a session listed here, so one that just started must be.
+          if (job.kind === "comments" && !job.target) await look(0);
           const result = await handle(job, projects, threadIds);
           pending = {
             path: `${path}/${encodeURIComponent(job.id)}`,

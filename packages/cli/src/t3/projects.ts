@@ -2,7 +2,7 @@ import { basename, resolve } from "node:path";
 import { ConnectorProject, ConnectorThread } from "@artifacts/schema";
 import { z } from "zod";
 import { gitRepo } from "../git.ts";
-import { type T3Runner, t3Position } from "./runner.ts";
+import { T3Error, type T3Runner, t3Position } from "./runner.ts";
 
 const RawThread = ConnectorThread.omit({ repo: true })
   .extend({
@@ -48,12 +48,23 @@ const runningFirst = (left: ConnectorThread, right: ConnectorThread) =>
 /** How many job sessions go ahead of the person's own threads (17). */
 const JOB_THREADS_FIRST = 40;
 
+/** What T3 said about one project, and when. Without a `project`, T3 has none at that path. */
+export type Listing = { at: number; project?: LocalProject; threads: ConnectorThread[] };
+
+/**
+ * The projects and threads here. Every listing starts a T3 process, so a caller that asks often keeps `listings`,
+ * and a person's own project is listed again only once its listing is `maxAgeMs` old. The job project is listed
+ * every time: the server learns from it how a job went (17).
+ */
 export async function inventory(
   run: T3Runner,
   paths: string[],
   warn: (message: string) => void,
   jobProject?: string,
+  listings = new Map<string, Listing>(),
+  maxAgeMs = 0,
 ) {
+  const now = Date.now();
   const projects = new Map<string, LocalProject>();
   const jobThreads = new Map<string, ConnectorThread>();
   const otherThreads = new Map<string, ConnectorThread>();
@@ -72,20 +83,35 @@ export async function inventory(
 
   for (const path of paths) {
     if (resolvedJob && resolve(path) === resolvedJob) continue;
-    try {
-      const listing = ThreadListing.parse(
-        await run(["thread", "list", "--project", t3Position(path), "--json"]),
-      );
-      // The command also accepts paths when a project has no threads to supply its id yet.
-      const id = listing[0]?.projectId ?? path;
-      const project = ConnectorProject.parse({ id, name: basename(path).slice(0, 200), path });
-      const repo = gitRepo(path) ?? undefined;
-      projects.set(id, { ...project, repo });
-      for (const entry of listing) {
-        if (!jobThreads.has(entry.threadId)) otherThreads.set(entry.threadId, toConnectorThread(entry, repo));
+    let listing = listings.get(path);
+    if (!listing || now - listing.at >= maxAgeMs) {
+      try {
+        const entries = ThreadListing.parse(
+          await run(["thread", "list", "--project", t3Position(path), "--json"]),
+        );
+        // The command also accepts paths when a project has no threads to supply its id yet.
+        const id = entries[0]?.projectId ?? path;
+        const project = ConnectorProject.parse({ id, name: basename(path).slice(0, 200), path });
+        const repo = gitRepo(path) ?? undefined;
+        listing = {
+          at: now,
+          project: { ...project, repo },
+          threads: entries.map((entry) => toConnectorThread(entry, repo)),
+        };
+        listings.set(path, listing);
+      } catch (error) {
+        warn(`Could not list the T3 project at ${path}.`);
+        // "No such project" is an answer. After any other failure the last listing stands, and the next call asks again.
+        if (error instanceof T3Error && error.kind === "missing_project") {
+          listing = { at: now, threads: [] };
+          listings.set(path, listing);
+        }
       }
-    } catch {
-      warn(`Could not list the T3 project at ${path}.`);
+    }
+    if (!listing?.project) continue;
+    projects.set(listing.project.id, listing.project);
+    for (const thread of listing.threads) {
+      if (!jobThreads.has(thread.threadId)) otherThreads.set(thread.threadId, thread);
     }
   }
   const jobs = [...jobThreads.values()].sort(runningFirst);
