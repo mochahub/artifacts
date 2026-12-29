@@ -44,6 +44,7 @@ import type { LoadedArtifact } from "../auth/access.ts";
 import { type Caller, limiterKey } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { inTx } from "../db/index.ts";
+import { lockArtifact } from "../db/locks.ts";
 import {
   activity,
   boardRequests,
@@ -1276,6 +1277,8 @@ export async function applyBoardBatchLocked(
     if (!can(caller, "artifact.edit", artifact))
       throw new ApiError("forbidden", "You can't edit this board.");
     deps.limits.hit(`edit:${limiterKey(caller) ?? caller.kind}`, EDIT_CALLS_PER_MINUTE, MINUTE_MS);
+    // Receipts and heartbeats can end a run while holding only the threads lock.
+    if (request.run) await lockArtifact(lock.tx, artifact.id, "threads");
     policy = await agentPolicy(deps, caller, artifact, { run: request.run, suggest: request.suggest });
     actor = editActor(caller, request.agent ?? null);
   }
