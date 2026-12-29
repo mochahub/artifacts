@@ -24,6 +24,8 @@ export const fixtureCliEnv = (
   ARTIFACTS_TOKEN: token,
   ARTIFACTS_HELPER_DIR: helperDir,
   ARTIFACTS_AGENT: agent,
+  // The CLI pins its own Playwright. Installing that one's WebKit would delete the build running these tests.
+  PLAYWRIGHT_SKIP_BROWSER_GC: "1",
   PLAYWRIGHT_BROWSERS_PATH:
     process.env.PLAYWRIGHT_BROWSERS_PATH ??
     join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright"),
