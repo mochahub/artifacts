@@ -17,7 +17,7 @@ import { buildArticle } from "@artifacts/schema/article";
 import { sanitizeArticle } from "@artifacts/schema/sanitize";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact, toProject } from "../auth/access.ts";
-import { actorOf, agentOf, type Caller } from "../auth/caller.ts";
+import { actorOf, agentOf, type Caller, namedAgent } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { boardRoutes } from "../boards/routes.ts";
 import {
@@ -393,7 +393,11 @@ export function editingRoutes(routes: Routes, deps: Deps) {
   routes.post(
     "/api/artifacts/:id/doc/ops",
     { action: "artifact.edit", resource: artifact, writes: true },
-    async (c) => c.json(await applyOps(deps, c.var.caller, c.var.resource, await parseBody(c, EditRequest))),
+    async (c) => {
+      const body = await parseBody(c, EditRequest);
+      const agent = body.agent ?? namedAgent(c);
+      return c.json(await applyOps(deps, c.var.caller, c.var.resource, { ...body, agent }));
+    },
   );
   routes.post(
     "/api/artifacts/:id/doc/checkpoint",
@@ -408,7 +412,7 @@ export function editingRoutes(routes: Routes, deps: Deps) {
         await checkpoint(deps, c.var.resource.id, {
           kind: caller.kind === "person" ? "saved" : "agent",
           personId: actorOf(caller),
-          agent: agentOf(caller, null),
+          agent: agentOf(caller, namedAgent(c)),
           name: body.name ?? null,
           message: body.message ?? null,
         }),
@@ -535,7 +539,8 @@ export function editingRoutes(routes: Routes, deps: Deps) {
       const body = await parseBody(c, StartRun);
       const state = await editability(deps, c.var.resource);
       if (!state.editable) throw notEditable(state.reason);
-      return c.json(await startRun(deps, c.var.caller, c.var.resource, body), 201);
+      const agent = body.agent ?? namedAgent(c);
+      return c.json(await startRun(deps, c.var.caller, c.var.resource, { ...body, agent }), 201);
     },
   );
   routes.post("/api/runs/:id/finish", { action: "artifact.edit", resource: run, writes: true }, async (c) => {

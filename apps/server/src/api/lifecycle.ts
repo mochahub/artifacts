@@ -6,10 +6,10 @@ import type {
   DeleteResult,
   RestoreResult,
 } from "@artifacts/schema";
-import { AGENT_MAX, agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
+import { agentLabel, DAY_MS, NameVersion, PURGE_DAYS, VERSION_NAME_MAX } from "@artifacts/schema";
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { findArtifacts, type LoadedArtifact } from "../auth/access.ts";
-import { actorOf, agentOf, type Caller, callerKey } from "../auth/caller.ts";
+import { actorOf, agentOf, type Caller, callerKey, namedAgent } from "../auth/caller.ts";
 import { type CallerFor, can, runsTheOrg, seesArtifact } from "../auth/can.ts";
 import { lockArtifact } from "../db/locks.ts";
 import {
@@ -69,7 +69,7 @@ export function lifecycleRoutes(routes: Routes, deps: Deps) {
       artifactId: row.id,
       projectId: row.projectId,
       actorPersonId: actorOf(caller),
-      agent: agentOf(caller, c.req.header("artifacts-agent")?.slice(0, AGENT_MAX)),
+      agent: agentOf(caller, namedAgent(c)),
       kind,
       payload,
       createdAt: clock.now(),

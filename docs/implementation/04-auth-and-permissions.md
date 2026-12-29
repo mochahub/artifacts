@@ -139,7 +139,7 @@ Optional. Sign-in is email with a password or a passkey, or Google once an admin
 
 ## Agents are shown as agents
 
-Anything a token writes is marked: comments, versions and activity carry an agent name, which is the client's own if it sent one and `agent` if not. APIs and the viewer show it with its person ("Zahin's agent", "Zahin's Claude Code"). The name is the client's claim; the person is the token's. Only a browser session writes as a person. Tokens can't approve, request changes or resolve at all (below).
+Anything a token writes is marked: comments, versions and activity carry an agent name, which is the client's own if it sent one and `agent` if not. The CLI sends it with every request, in `Artifacts-Agent`; a hosted connector is `Connector`. APIs and the viewer show it with its person ("Zahin's agent", "Zahin's Claude Code"). The name is the client's claim; the person is the token's. Only a browser session writes as a person. Tokens can't approve, request changes or resolve at all (below).
 
 ## OAuth (connectors)
 
