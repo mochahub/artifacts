@@ -11,6 +11,7 @@ const Settings = z.object({
   projects: z.array(z.string()),
   connectorId: z.string().optional(),
   routerThreadId: z.string().optional(),
+  jobProject: z.string().optional(),
 });
 export type ConnectorState = z.infer<typeof Settings>;
 

@@ -1,30 +1,93 @@
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { ConnectorProject, ConnectorThread } from "@artifacts/schema";
 import { z } from "zod";
 import { gitRepo } from "../git.ts";
-import type { T3Runner } from "./runner.ts";
+import { type T3Runner, t3Position } from "./runner.ts";
 
-const ThreadListing = z.array(ConnectorThread.omit({ repo: true }).strip());
+const RawThread = ConnectorThread.omit({ repo: true })
+  .extend({
+    pendingBackgroundTasks: z.unknown().optional(),
+    blockedOnThreadWait: z.unknown().optional(),
+  })
+  .strip();
+const ThreadListing = z.array(RawThread);
 export type LocalProject = ConnectorProject & { repo?: string };
 
-export async function inventory(run: T3Runner, paths: string[], warn: (message: string) => void) {
+/**
+ * T3 reports `completed` when a turn ends while background tasks or thread waits are still pending (17).
+ * Normalize those to `running` so the server never settles an active job early.
+ */
+export function normalizeThreadStatus(thread: {
+  status: string;
+  pendingBackgroundTasks?: unknown;
+  blockedOnThreadWait?: unknown;
+}): string {
+  const pending = thread.pendingBackgroundTasks;
+  const hasPending = Array.isArray(pending)
+    ? pending.length > 0
+    : typeof pending === "number"
+      ? pending > 0
+      : Boolean(pending && typeof pending === "object" && Object.keys(pending).length > 0);
+  if (hasPending || thread.blockedOnThreadWait === true) return "running";
+  return thread.status;
+}
+
+function toConnectorThread(entry: z.infer<typeof RawThread>, repo?: string): ConnectorThread {
+  const { pendingBackgroundTasks, blockedOnThreadWait, ...thread } = entry;
+  return {
+    ...thread,
+    status: normalizeThreadStatus({ status: thread.status, pendingBackgroundTasks, blockedOnThreadWait }),
+    ...(repo ? { repo } : {}),
+  };
+}
+
+const byNewest = (left: ConnectorThread, right: ConnectorThread) =>
+  right.updatedAt.localeCompare(left.updatedAt);
+
+export async function inventory(
+  run: T3Runner,
+  paths: string[],
+  warn: (message: string) => void,
+  jobProject?: string,
+) {
   const projects = new Map<string, LocalProject>();
-  const threads = new Map<string, ConnectorThread>();
-  for (const path of paths) {
+  const jobThreads = new Map<string, ConnectorThread>();
+  const otherThreads = new Map<string, ConnectorThread>();
+  const resolvedJob = jobProject ? resolve(jobProject) : undefined;
+
+  if (jobProject) {
     try {
-      const listing = ThreadListing.parse(await run(["thread", "list", "--project", path, "--json"]));
+      const listing = ThreadListing.parse(
+        await run(["thread", "list", "--project", t3Position(jobProject), "--json"]),
+      );
+      for (const entry of listing) jobThreads.set(entry.threadId, toConnectorThread(entry));
+    } catch {
+      warn(`Could not list the T3 project at ${jobProject}.`);
+    }
+  }
+
+  for (const path of paths) {
+    if (resolvedJob && resolve(path) === resolvedJob) continue;
+    try {
+      const listing = ThreadListing.parse(
+        await run(["thread", "list", "--project", t3Position(path), "--json"]),
+      );
       // The command also accepts paths when a project has no threads to supply its id yet.
       const id = listing[0]?.projectId ?? path;
       const project = ConnectorProject.parse({ id, name: basename(path).slice(0, 200), path });
       const repo = gitRepo(path) ?? undefined;
       projects.set(id, { ...project, repo });
-      for (const thread of listing) threads.set(thread.threadId, { ...thread, repo });
+      for (const entry of listing) {
+        if (!jobThreads.has(entry.threadId)) otherThreads.set(entry.threadId, toConnectorThread(entry, repo));
+      }
     } catch {
       warn(`Could not list the T3 project at ${path}.`);
     }
   }
   return {
     projects: [...projects.values()],
-    threads: [...threads.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
+    // Job sessions go first (newest first) so a busy machine never crowds them out of the 100-thread cap.
+    threads: [[...jobThreads.values()].sort(byNewest), [...otherThreads.values()].sort(byNewest)].flat(),
+    projectThreadIds: new Set(otherThreads.keys()),
   };
 }
