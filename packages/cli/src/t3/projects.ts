@@ -43,6 +43,10 @@ function toConnectorThread(entry: z.infer<typeof RawThread>, repo?: string): Con
 
 const byNewest = (left: ConnectorThread, right: ConnectorThread) =>
   right.updatedAt.localeCompare(left.updatedAt);
+const runningFirst = (left: ConnectorThread, right: ConnectorThread) =>
+  Number(right.status === "running") - Number(left.status === "running") || byNewest(left, right);
+/** How many job sessions go ahead of the person's own threads (17). */
+const JOB_THREADS_FIRST = 40;
 
 export async function inventory(
   run: T3Runner,
@@ -84,10 +88,16 @@ export async function inventory(
       warn(`Could not list the T3 project at ${path}.`);
     }
   }
+  const jobs = [...jobThreads.values()].sort(runningFirst);
   return {
     projects: [...projects.values()],
-    // Job sessions go first (newest first) so a busy machine never crowds them out of the 100-thread cap.
-    threads: [[...jobThreads.values()].sort(byNewest), [...otherThreads.values()].sort(byNewest)].flat(),
+    // A heartbeat holds 100. The server learns from a job's session how the job went, so those go first, but
+    // finished ones pile up, and people also pick where comments go from this list.
+    threads: [
+      ...jobs.slice(0, JOB_THREADS_FIRST),
+      ...[...otherThreads.values()].sort(byNewest),
+      ...jobs.slice(JOB_THREADS_FIRST),
+    ],
     projectThreadIds: new Set(otherThreads.keys()),
   };
 }
