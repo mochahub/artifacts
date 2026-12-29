@@ -1,4 +1,4 @@
-import { type DeliveryJob, JOB_KINDS, MINUTE_MS, type T3Ref } from "@artifacts/schema";
+import { type DeliveryJob, JOB_KINDS, MINUTE_MS, SOURCE_JOBS_MAX, type T3Ref } from "@artifacts/schema";
 import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { findArtifact, type LoadedArtifact } from "../auth/access.ts";
 import { can } from "../auth/can.ts";
@@ -28,8 +28,8 @@ import {
 } from "./service.ts";
 
 export const MAX_ATTEMPTS = 5;
-/** How many waiting deliveries one poll looks at before it says there's nothing to do. */
-const CLAIM_TRIES = 10;
+/** More than one person's sources can ever hold back, so what waits behind them is always reached. */
+const CLAIM_TRIES = SOURCE_JOBS_MAX + 5;
 const available = (now: Date) =>
   or(isNull(deliveries.claimedAt), lte(deliveries.claimedAt, leaseCutoff(now)));
 

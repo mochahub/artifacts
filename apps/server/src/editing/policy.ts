@@ -112,10 +112,10 @@ export async function freshPresence(deps: Deps, artifactId: string) {
 /**
  * How an agent's operation lands on this page now (13, "Policy: direct or suggestion"), in order: no edit
  * right, a named Delegate run that isn't the caller's active one (17), someone writing, someone pairing, the
- * named run, then the audience. `suggest` turns any
- * direct into a suggestion. `held` says whether a person's caret or unsent changes are in a block, which
- * turns a direct replace or delete of it into a suggestion. The policy reads the caller's person for step
- * 5, so `DocState.agents` for a person is what their own agents would get.
+ * named run, then the audience. `suggest` turns any direct into a suggestion. `held` says whether a person's
+ * caret or unsent changes are in a block, which turns a direct replace or delete of it into a suggestion.
+ * The policy reads the caller's person for step 5, so `DocState.agents` for a person is what their own
+ * agents would get.
  */
 export async function agentPolicy(
   deps: Deps,
