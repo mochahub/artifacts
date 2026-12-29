@@ -22,6 +22,7 @@ import type { LoadedArtifact } from "../auth/access.ts";
 import { type Caller, limiterKey } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
 import { inTx } from "../db/index.ts";
+import { lockArtifact } from "../db/locks.ts";
 import { activity, editAtoms, editDocs, pages, suggestions, threads, versions } from "../db/schema.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http/errors.ts";
@@ -486,6 +487,8 @@ export async function applyOps(
   const mutate = async (lock: DocLock) => {
     const locked = inTx(deps, lock.tx);
     if (!accept) {
+      // Job receipts and the dispatcher can stop a run under the threads lock alone.
+      if (request.run) await lockArtifact(lock.tx, artifact.id, "threads");
       policy = await agentPolicy(locked, caller, artifact, {
         run: request.run,
         suggest: request.suggest,
