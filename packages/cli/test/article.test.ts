@@ -23,6 +23,17 @@ describe("articles", () => {
     expect(built.html).toContain("artifacts:blob/abc");
   });
 
+  test("a colon inside text is text: times, ratios, ports", () => {
+    const text = "At 02:00 it copies 3:1 to localhost:8080, see note:this";
+    for (const source of [`${text}.\n`, `- ${text}.\n`, `| When |\n| - |\n| ${text}. |\n`]) {
+      const { html, blocks, problems } = build(source, tmpdir(), {});
+      expect(problems).toEqual([]);
+      expect(html).toContain(`${text}.`);
+      expect(html).not.toContain("<div");
+      expect(blocks[0]?.text).toContain(`${text}.`);
+    }
+  });
+
   test("a chart is drawn from a bundled file, and its labels are escaped", () => {
     const root = mkdtempSync(join(tmpdir(), "artifacts-article-"));
     writeFileSync(

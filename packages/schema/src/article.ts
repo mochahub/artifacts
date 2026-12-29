@@ -11,12 +11,22 @@ import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
-import { unified } from "unified";
+import { type Processor, unified } from "unified";
 import { EXIT, visit } from "unist-util-visit";
 import { chartSvg } from "./chart.ts";
 import { BLOCK_ID_PATTERN, SHA256_HEX } from "./constants.ts";
 import { ARTICLE_SCHEMA } from "./sanitize.ts";
 import { remarkWikilinks } from "./wiki.ts";
+
+/**
+ * remark-directive for blocks only: `::chart`, `::frame` and `:::steps`. Nothing uses its inline `:name`,
+ * which would take the ":00" out of "02:00", the ":1" out of "3:1" and the port out of "localhost:8080".
+ */
+export function remarkBlockDirectives(this: Processor) {
+  remarkDirective.call(this);
+  const syntax = this.data().micromarkExtensions?.at(-1);
+  if (syntax && "text" in syntax) syntax.text = {};
+}
 
 /** The first image backed by a bundle or render blob, in article order. */
 export function firstArticleImage(html: string): string | undefined {
@@ -136,7 +146,7 @@ export function articleBlocks(root: MdRoot): MdContent[][] {
 
 /** How many blocks an article's Markdown has, as `articleBlocks` groups them: one lasting id each. */
 export function articleBlockCount(markdown: string): number {
-  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkDirective).parse(markdown) as MdRoot;
+  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkBlockDirectives).parse(markdown) as MdRoot;
   return articleBlocks(tree).length;
 }
 
@@ -443,7 +453,7 @@ export function buildArticle(input: ArticleInput): ArticleOutput {
     unified()
       .use(remarkParse)
       .use(remarkGfm)
-      .use(remarkDirective)
+      .use(remarkBlockDirectives)
       .use(directives as never)
       .use(remarkWikilinks(input.project) as never)
       .use(lasting as never)

@@ -156,6 +156,16 @@ describe("round trip over fixtures/editing", () => {
     expect(html(markdown).html).not.toContain("<h1");
   });
 
+  test("a paragraph with a time in it can be edited, and keeps the time", () => {
+    const store = atomStore();
+    const text = "Runs at 02:00, 3:1 on localhost:8080.";
+    const { doc } = markdownToDoc(`${text}\n`, { mint: mintBlockId, atom: store.atom });
+    expect(doc.content?.map((node) => [node.type, node.content])).toEqual([
+      ["paragraph", [{ type: "text", text }]],
+    ]);
+    expect(html(docToMarkdown(doc, store.source).markdown).html).toContain(text);
+  });
+
   test("adjacent lists of one kind stay two lists", () => {
     const item = (text: string) => ({
       type: "list_item",

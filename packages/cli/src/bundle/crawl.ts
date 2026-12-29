@@ -1,11 +1,10 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import type { Manifest } from "@artifacts/schema";
-import { cleanUrl } from "@artifacts/schema/article";
+import { cleanUrl, remarkBlockDirectives } from "@artifacts/schema/article";
 import { init, parse as parseModule } from "es-module-lexer";
 import { Parser } from "htmlparser2";
 import postcss from "postcss";
-import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -119,7 +118,7 @@ export function jsRefs(js: string): string[] {
 }
 
 function markdownRefs(markdown: string): string[] {
-  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkDirective).parse(markdown);
+  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkBlockDirectives).parse(markdown);
   const refs: string[] = [];
   visit(tree, "image", (node) => {
     refs.push(node.url);
