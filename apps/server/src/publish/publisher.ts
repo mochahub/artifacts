@@ -534,7 +534,8 @@ export function createPublisher(deps: Deps) {
     let boardPlacement: PublishResult["board"];
     const result = await db.transaction(async (tx) => {
       await lockArtifact(tx, ticket.artifactId, "content");
-      if (metadata.origin?.t3) await lockArtifact(tx, ticket.artifactId, "threads");
+      // Retiring the draft can settle a Delegate job even on a publish without a T3 origin.
+      await lockArtifact(tx, ticket.artifactId, "threads");
       // From here to the commit, clean-up deletes none of the files checked below.
       await lockBlobs(tx, "shared");
 
