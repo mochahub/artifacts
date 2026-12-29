@@ -10,20 +10,22 @@ import type {
   SyncControl,
 } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
-import { ChevronDown, Ellipsis, Keyboard, Link2, List, Pencil, Redo2, Square, Undo2 } from "lucide-preact";
+import { ChevronDown, Ellipsis, Keyboard, Link2, List, Pencil, Redo2, Undo2 } from "lucide-preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { baseKeymap, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { type Command, EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { redo, undo, yCursorPlugin, ySyncPlugin, yUndoPlugin } from "y-prosemirror";
+import { redo, undo, yCursorPlugin, ySyncPlugin, ySyncPluginKey, yUndoPlugin } from "y-prosemirror";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { api, message, post } from "../api.ts";
 import { Avatar } from "../components/cards.tsx";
 import { Sheet } from "../components/sheet.tsx";
 import { agentShort, plural } from "../format.ts";
+import { DelegateSheet, JobBanner } from "../jobs/lazy.tsx";
+import { isOpen } from "../jobs/open.ts";
 import { compareHref } from "../paths.ts";
 import { me } from "../session.ts";
 import { AuthorPopover, type Picked, type SourceInfo } from "../wiki/attribution.tsx";
@@ -107,6 +109,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
   const marks = useSignal({ strong: false, em: false, list: false, heading: false });
   const agentKeys = useRef(new Set<string>());
   const authorRef = useRef<string | null>(null);
+  const taking = useRef(false);
 
   const base = `/api/artifacts/${artifact.id}`;
   const refreshDoc = () =>
@@ -155,6 +158,28 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
         refreshSuggestions();
       },
     );
+
+  /** Typing during a Delegate run takes the pen back: Write, and the run is cancelled. */
+  const takePen = () => {
+    const held = () => doc.value.runs?.find((r) => r.status === "active");
+    const run = held();
+    if (!run || taking.current) return;
+    taking.current = true;
+    mode.value = "write";
+    awareness.current?.setLocalStateField("mode", "write");
+    provider.current?.send({ t: "mode", mode: "write" });
+    notice.value = "You have the pen. Write mode.";
+    post(`/api/runs/${run.id}/cancel`, {})
+      .then(refreshDoc, (failure) =>
+        // It may have ended by itself in the meantime, and then there is nothing to say.
+        refreshDoc().then(() => {
+          if (held()?.id === run.id) error.value = message(failure);
+        }),
+      )
+      .then(() => {
+        taking.current = false;
+      });
+  };
 
   // The document, its sync and its plugins: made once per open editor.
   useLayoutEffect(() => {
@@ -221,6 +246,10 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
         if (this.isDestroyed) return;
         const next = this.state.apply(tr);
         this.updateState(next);
+        // Anything but another copy's change arriving through Yjs is this person's own, undo included.
+        const origin = tr.getMeta(ySyncPluginKey);
+        if (tr.docChanged && readyRef.current && (!origin?.isChangeOrigin || origin.isUndoRedoOperation))
+          takePen();
         const { $from } = next.selection;
         const has = (name: "strong" | "em") => {
           const type = editorSchema.marks[name];
@@ -271,6 +300,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
       }),
       sync.on("control", (control: SyncControl) => {
         if (control.t === "suggestion") refreshSuggestions();
+        else if (control.t === "job") refreshDoc();
         else if (control.t === "run") {
           refreshDoc();
           refreshSuggestions();
@@ -344,7 +374,7 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
     mode.value = next;
     awareness.current?.setLocalStateField("mode", next);
     provider.current?.send({ t: "mode", mode: next });
-    sheet.value = next === "delegate" && !activeRun ? "delegate" : null;
+    sheet.value = next === "delegate" && !activeRun && !isOpen(state.job) ? "delegate" : null;
     if (next === "pair") refreshSuggestions();
   };
   const run = (command: Command) => {
@@ -448,11 +478,18 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
           {state.audience && <span class="aud">{state.audience.label}</span>}
         </div>
       )}
-      {activeRun && (
-        <div class="lockline" role="status">
-          <Pencil />
-          {agentShort(activeRun.agent ?? AGENT)} has the pen. Typing takes it back.
-        </div>
+      {(state.job || activeRun) && (
+        <JobBanner
+          artifactId={artifact.id}
+          job={state.job ?? null}
+          run={activeRun}
+          verb="Typing"
+          canAccept={state.canAccept}
+          onChanged={refreshDoc}
+          onError={(text) => {
+            error.value = text;
+          }}
+        />
       )}
       <div
         class="ed-tools"
@@ -581,15 +618,10 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
           <div ref={mount} class={`ed-mount${ready.value ? "" : " waiting"}`} />
         </article>
       </main>
-      {(activeRun || finished) && (
+      {finished && !activeRun && !isOpen(state.job) && (
         <RunStrip
-          run={(activeRun ?? finished) as Run}
+          run={finished}
           artifact={artifact}
-          onStop={() =>
-            post(`/api/runs/${activeRun?.id}/cancel`, {}).then(refreshDoc, (f) => {
-              error.value = message(f);
-            })
-          }
           onReview={() => {
             sheet.value = "review";
           }}
@@ -651,10 +683,12 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
       )}
       {sheet.value === "delegate" && (
         <DelegateSheet
-          base={base}
+          artifactId={artifact.id}
+          placeholder="Fold the Q3 board notes into Plans, and cite them."
           onClose={() => (sheet.value = null)}
-          onStarted={() => {
+          onStarted={(job) => {
             sheet.value = null;
+            doc.value = { ...doc.value, job };
             refreshDoc();
           }}
         />
@@ -705,7 +739,10 @@ export function Editor({ artifact, pageKey, state: initial, sources, onClose }: 
             <button
               type="button"
               class="li btn-li"
-              onClick={() => (sheet.value = mode.value === "delegate" ? "delegate" : "modes")}
+              onClick={() =>
+                (sheet.value =
+                  mode.value === "delegate" && !activeRun && !isOpen(state.job) ? "delegate" : "modes")
+              }
             >
               <div class="grow">
                 <div class="tt">Let an agent work on this</div>
@@ -861,17 +898,8 @@ function editorCommands({
   };
 }
 
-function RunStrip({
-  run,
-  artifact,
-  onStop,
-  onReview,
-}: {
-  run: Run;
-  artifact: Artifact;
-  onStop(): void;
-  onReview(): void;
-}) {
+/** A finished run, waiting for its review. While one works, the banner says so (jobs/delegate.tsx). */
+function RunStrip({ run, artifact, onReview }: { run: Run; artifact: Artifact; onReview(): void }) {
   const agent = agentShort(run.agent ?? AGENT);
   return (
     <div class="strip" role="status">
@@ -881,20 +909,13 @@ function RunStrip({
         </span>
         <div class="grow">
           <div class="tt agent-word">
-            {run.status === "active"
-              ? `${agent} is working on this page`
-              : `${agent} finished${run.edits === "suggestion" ? `, ${plural(run.suggestions, "change")}` : ""}`}
+            {`${agent} finished${run.edits === "suggestion" ? `, ${plural(run.suggestions, "change")}` : ""}`}
           </div>
           <div class="ss">{run.goal}</div>
         </div>
       </div>
       <div class="acts">
-        {run.status === "active" ? (
-          <button type="button" class="btn soft" onClick={onStop}>
-            <Square />
-            Stop
-          </button>
-        ) : run.edits === "suggestion" ? (
+        {run.edits === "suggestion" ? (
           <button type="button" class="btn mark" onClick={onReview}>
             Review the changes
           </button>
@@ -951,55 +972,6 @@ function SaveSheet({
         {error.value && <p class="err">{error.value}</p>}
         <button type="submit" class="btn mark" disabled={busy.value}>
           Save v{version + 1}
-        </button>
-      </form>
-    </Sheet>
-  );
-}
-
-function DelegateSheet({
-  base,
-  onClose,
-  onStarted,
-}: {
-  base: string;
-  onClose(): void;
-  onStarted(run: Run): void;
-}) {
-  const goal = useSignal("");
-  const busy = useSignal(false);
-  const error = useSignal<string | null>(null);
-  return (
-    <Sheet title={`What should ${AGENT} do?`} onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!goal.value.trim()) return;
-          busy.value = true;
-          post<Run>(`${base}/doc/runs`, { goal: goal.value.trim() }).then(onStarted, (f) => {
-            busy.value = false;
-            error.value = message(f);
-          });
-        }}
-      >
-        <textarea
-          class="field tall"
-          aria-label="What should the agent do"
-          placeholder="Fold the Q3 board notes into Plans, and cite them."
-          rows={3}
-          maxLength={500}
-          value={goal.value}
-          onInput={(event) => {
-            goal.value = event.currentTarget.value;
-          }}
-        />
-        <p class="fn">
-          An agent connected to Artifacts picks this up and works on a draft. Nothing reaches readers until
-          you keep its checkpoint.
-        </p>
-        {error.value && <p class="err">{error.value}</p>}
-        <button type="submit" class="btn mark" disabled={busy.value || !goal.value.trim()}>
-          Start
         </button>
       </form>
     </Sheet>

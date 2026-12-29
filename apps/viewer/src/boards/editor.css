@@ -306,12 +306,6 @@
   padding: 10px;
   min-height: 72px;
 }
-.bed-goal {
-  min-height: 112px;
-  width: 100%;
-  box-sizing: border-box;
-  margin-bottom: 12px;
-}
 @media (min-width: 760px) {
   .bed-tools {
     left: 16px;

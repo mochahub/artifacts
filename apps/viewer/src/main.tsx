@@ -1,7 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { type ComponentType, render } from "preact";
 import { useEffect } from "preact/hooks";
-import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
+import { ErrorBoundary, LocationProvider, lazy, Route, Router, useLocation, useRoute } from "preact-iso";
 import { HoldLocation } from "./components/hold-location.tsx";
 import { InstallSheet } from "./components/install.tsx";
 import { NotFound } from "./components/loaded.tsx";
@@ -10,6 +10,7 @@ import { LoadFailed } from "./components/placeholder.tsx";
 import { Sheet } from "./components/sheet.tsx";
 import { askInstall, followTapped } from "./notify.ts";
 import "./own-press.ts";
+import { projectHref } from "./paths.ts";
 import { Activity } from "./routes/activity.tsx";
 import { AlmostReady } from "./routes/almost-ready.tsx";
 import { ArtifactRoute } from "./routes/artifact.tsx";
@@ -30,6 +31,7 @@ const ProfileSettings = route(() => import("./routes/settings/profile.tsx").then
 const SearchPage = route(() => import("./routes/search.tsx").then((m) => m.SearchPage));
 const ProjectPage = route(() => import("./routes/project.tsx").then((m) => m.ProjectPage));
 const Projects = route(() => import("./routes/projects.tsx").then((m) => m.Projects));
+const ShareSource = route(() => import("./jobs/add-source.tsx").then((m) => m.ShareSource));
 const Settings = route(() => import("./routes/settings/index.tsx").then((m) => m.Settings));
 const SearchBox = lazy(
   orFailed<{ onPick(): void }>(
@@ -41,6 +43,14 @@ const SearchBox = lazy(
     ),
   ),
 );
+
+/** A wiki's inbox is gone: sources are added on the wiki itself (17), and old links lead there. */
+function ToWiki() {
+  const { route } = useLocation();
+  const { params } = useRoute();
+  useEffect(() => route(projectHref(encodeURIComponent(params.wiki ?? "")), true), []);
+  return null;
+}
 
 /** ⌘K, anywhere for anyone signed in (board 04). */
 function QuickSearch() {
@@ -131,6 +141,8 @@ function App() {
             <Route path="/settings/profile" component={ProfileSettings} />
             <Route path="/settings/:section" component={Settings} />
             <Route path="/settings/teams/:slug" component={Settings} />
+            <Route path="/inbox/share" component={ShareSource} />
+            <Route path="/wikis/:wiki/inbox" component={ToWiki} />
             <Route path="/:project" component={ProjectPage} />
             <Route path="/:project/:artifact" component={ArtifactRoute} />
             <Route path="/:project/:artifact/compare" component={ComparePage} />

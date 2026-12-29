@@ -24,7 +24,7 @@
   .article:has(table, [data-component]) {
     max-width: calc(58rem + 2 * var(--gutter));
   }
-  .article :is(h1, h2, h3, p, ul, ol, blockquote, .banner, .meta, .wiki-footer, .wiki-trust) {
+  .article :is(h1, h2, h3, p, ul, ol, blockquote, .banner, .meta, .wiki-footer, .wiki-trust, .wiki-original) {
     max-width: 44rem;
   }
   .article [data-component] :is(p, ul, ol) {
@@ -275,6 +275,10 @@
 .article a.wanted {
   text-decoration-line: underline;
   text-decoration-style: dashed;
+}
+.wiki-original {
+  margin-top: 24px;
+  font-family: var(--ui);
 }
 .wiki-footer {
   margin-top: 32px;
