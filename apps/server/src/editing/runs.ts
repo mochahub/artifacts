@@ -191,21 +191,17 @@ export async function finishRun(
   artifact: LoadedArtifact,
   row: RunRow,
   message?: string,
-  suppliedLock?: import("./store.ts").DocLock,
 ): Promise<Run> {
   if (!ownsRun(caller, row)) throw new ApiError("forbidden", "Only the run's own agent finishes it.");
   if (row.status !== "active") throw notActive();
   let version: number | null = null;
   if (row.edits === "direct") {
-    const options = {
-      kind: "delegate" as const,
+    const made = await checkpoint(deps, artifact.id, {
+      kind: "delegate",
       personId: row.startedBy,
       agent: row.agent,
       message: message ? `${row.goal}\n\n${message}` : row.goal,
-    };
-    const made = suppliedLock
-      ? await checkpointLocked(deps, suppliedLock, { row: artifact.row, project: artifact.project }, options)
-      : await checkpoint(deps, artifact.id, options);
+    });
     version = made.version;
   }
   const [done] = await deps.db

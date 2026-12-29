@@ -40,8 +40,6 @@ import { validateWikiSources } from "../wiki/service.ts";
 import { authorRuns, docToMarkdown, validate, yToDoc } from "./model.ts";
 import { compact, type DocLock, loadDoc, retireDoc, withDocLock } from "./store.ts";
 
-import { captureSnapshot, outsideTransaction } from "./transaction.ts";
-
 export type CheckpointOptions = {
   kind: CheckpointKind;
   /** Who the version is by: the person, the token's person, the run's, or the last editor's. */
@@ -156,17 +154,15 @@ export async function checkpointLocked(
   };
 
   const { ydoc, row: loaded } = await loadDoc(deps, place.row.id, lock);
-  const valid = await outsideTransaction(`checkpoint-valid:${place.row.id}`, () => validate(ydoc));
+  const valid = validate(ydoc);
   if (!valid.ok) fail(`The draft isn't valid: ${valid.reason}`);
-  const doc = await outsideTransaction(`checkpoint-doc:${place.row.id}`, () => yToDoc(ydoc) as PmNode);
+  const doc = yToDoc(ydoc) as PmNode;
   const atomRows = await tx
     .select({ hash: editAtoms.hash, kind: editAtoms.kind, source: editAtoms.source, svg: editAtoms.svg })
     .from(editAtoms)
     .where(eq(editAtoms.artifactId, place.row.id));
   const atoms = new Map(atomRows.map((atom) => [atom.hash, atom]));
-  const { markdown, blockIds } = await outsideTransaction(`checkpoint-markdown:${place.row.id}`, () =>
-    docToMarkdown(doc as never, (hash: string) => atoms.get(hash)?.source ?? ""),
-  );
+  const { markdown, blockIds } = docToMarkdown(doc as never, (hash: string) => atoms.get(hash)?.source ?? "");
 
   const [base] = await tx
     .select()
@@ -181,11 +177,6 @@ export async function checkpointLocked(
         .limit(1)
     : [];
   if (!base || !basePage) return fail("The page's version is missing.");
-  captureSnapshot(`checkpoint-base:${current.id}`, {
-    base,
-    basePage,
-    atoms: [...atomRows].sort((a, b) => a.hash.localeCompare(b.hash)),
-  });
   const manifest = JSON.parse((await blobText(deps, base.files[MANIFEST]?.hash)) ?? "{}") as {
     title?: string;
     summary?: string;
@@ -204,18 +195,16 @@ export async function checkpointLocked(
       if (text !== null) charts.set(path, text);
     }
   }
-  const built = await outsideTransaction(`checkpoint-render:${place.row.id}`, () =>
-    buildArticle({
-      source: markdown,
-      path: src,
-      project: place.project.slug,
-      blockIds,
-      mermaid: new Map(atomRows.flatMap((atom) => (atom.svg ? [[atom.source, atom.svg] as const] : []))),
-      readFile: (path) => charts.get(path) ?? "",
-      blobHash: (path) => base.files[path]?.hash,
-      frameHash: () => undefined,
-    }),
-  );
+  const built = buildArticle({
+    source: markdown,
+    path: src,
+    project: place.project.slug,
+    blockIds,
+    mermaid: new Map(atomRows.flatMap((atom) => (atom.svg ? [[atom.source, atom.svg] as const] : []))),
+    readFile: (path) => charts.get(path) ?? "",
+    blobHash: (path) => base.files[path]?.hash,
+    frameHash: () => undefined,
+  });
   const problem = built.problems.find((entry) => entry.severity === "error");
   if (problem) fail(problem.message);
 
@@ -230,9 +219,7 @@ export async function checkpointLocked(
     loaded,
     fail,
   );
-  const clean = await outsideTransaction(`checkpoint-sanitize:${place.row.id}`, () =>
-    sanitizeArticle(built.html),
-  );
+  const clean = sanitizeArticle(built.html);
   const nextManifest = {
     ...manifest,
     title,
@@ -252,14 +239,12 @@ export async function checkpointLocked(
   for (const [index, { path, body: bytes, type }] of stored.entries()) {
     const hash = hashes[index] as string;
     const staged = await deps.bucket.get(blobKey(hash));
-    await outsideTransaction(`checkpoint-verify:${hash}`, () => {
-      if (
-        !staged ||
-        staged.body.length !== bytes.length ||
-        createHash("sha256").update(staged.body).digest("hex") !== hash
-      )
-        throw new ApiError("invalid", "Staged checkpoint failed verification.");
-    });
+    if (
+      !staged ||
+      staged.body.length !== bytes.length ||
+      createHash("sha256").update(staged.body).digest("hex") !== hash
+    )
+      throw new ApiError("invalid", "Staged checkpoint failed verification.");
     files[path] = { hash, size: bytes.length, type };
     if (path === articleHtmlPath(row.pageKey)) htmlHash = hash;
   }
