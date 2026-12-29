@@ -25,12 +25,15 @@ export const leaseCutoff = (now: Date) => new Date(now.getTime() - 5 * MINUTE_MS
 export const threadLink = (ref: T3Ref) =>
   `https://app.t3.codes/threads/${encodeURIComponent(ref.environmentId)}/${encodeURIComponent(ref.threadId)}`;
 
-/** The machine jobs try first: the one its person asked for last. */
-export const firstMachine = (machines: Machine[]) =>
-  machines
-    .filter((machine) => machine.firstAt)
-    .sort((a, b) => Number(b.firstAt) - Number(a.firstAt) || Number(a.createdAt) - Number(b.createdAt))[0]
-    ?.id ?? null;
+/** The Delegate sheet and dispatch try machines in the same order. */
+export const jobMachineOrder = [
+  sql`${connectors.firstAt} desc nulls last`,
+  connectors.createdAt,
+  connectors.id,
+];
+
+/** Only show a preference if this person chose a machine. */
+export const firstMachine = (machines: Machine[]) => (machines[0]?.firstAt ? machines[0].id : null);
 
 export function connectorView(machine: Machine, now: Date, first?: string | null): Connector {
   const { id, environmentId, label, platform, version, serverOrigin, projects, lastSeenAt } = machine;
@@ -49,12 +52,17 @@ export function connectorView(machine: Machine, now: Date, first?: string | null
   };
 }
 
-export const ownMachines = (db: Deps["db"] | Tx, orgId: string, personId: string) =>
+export const ownMachines = (
+  db: Deps["db"] | Tx,
+  orgId: string,
+  personId: string,
+  order: "recent" | "jobs" = "recent",
+) =>
   db
     .select()
     .from(connectors)
     .where(and(eq(connectors.orgId, orgId), eq(connectors.personId, personId), isNull(connectors.revokedAt)))
-    .orderBy(desc(connectors.lastSeenAt));
+    .orderBy(...(order === "jobs" ? jobMachineOrder : [desc(connectors.lastSeenAt)]));
 
 /** Check a connector against the token and access it would use to read the review. */
 export async function readableMachines(

@@ -72,12 +72,14 @@ export function connectorRoutes(routes: Routes, deps: Deps) {
     await settleJobs(deps, machine).catch((error) =>
       deps.log.error("settling jobs failed", { error: String(error) }),
     );
-    return c.json(connectorView(machine, now, firstMachine(await ownMachines(db, org.id, caller.person.id))));
+    return c.json(
+      connectorView(machine, now, firstMachine(await ownMachines(db, org.id, caller.person.id, "jobs"))),
+    );
   });
 
   routes.get("/api/connectors", account, async (c) => {
     const { org, caller } = c.var;
-    const machines = await ownMachines(db, org.id, caller.person.id);
+    const machines = await ownMachines(db, org.id, caller.person.id, "jobs");
     const first = firstMachine(machines);
     return c.json(machines.map((machine) => connectorView(machine, clock.now(), first)));
   });
