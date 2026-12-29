@@ -198,7 +198,7 @@ Worked out on the server when read, in `jobs.ts`, for `DocState.job`, `WikiPage.
 
 A cancelled job isn't shown. As with runs, only editors see the Delegate job and its goal in doc state. `DocState.job` is the page's open Delegate job, else one that stopped or failed in the last day with no later run. `WikiPage.job` is the source's newest job. `machine`, `link` and `error` are only for the asker: a machine's name is theirs.
 
-**How the server knows a session ended.** Every heartbeat already carries each thread's `status`. After the upsert, `settleJobs` looks at this machine's sent, unfinished jobs older than two minutes whose thread is in the list:
+**How the server knows a session ended.** Every heartbeat already carries each thread's `status`, and the connector lists its job project afresh for each one (16). After the upsert, `settleJobs` looks at this machine's sent, unfinished jobs older than two minutes whose thread is in the list:
 
 | T3's status | The job |
 |---|---|

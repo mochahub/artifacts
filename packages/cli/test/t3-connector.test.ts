@@ -280,6 +280,48 @@ test("the connector registers titles, then reports targeted sends, starts, route
   expect(invocations.find(({ schema }) => schema)?.stdin).not.toContain(hostileMessage);
 });
 
+test("the router can pick a session that started after the last listing", async () => {
+  writeFileSync(join(dir, "threads.json"), "[]");
+  const stop = new AbortController();
+  let result: unknown;
+  const fetch = async (url: Parameters<typeof originalFetch>[0], init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/connectors") return Response.json({ id: "connector" });
+    if (path === "/api/connectors/connector/deliveries") {
+      const started = {
+        threadId: "id-0",
+        projectId: "project-id",
+        title: "Just started",
+        settled: false,
+        status: "idle",
+        updatedAt: "2026-12-29T12:00:00.000Z",
+        parentThreadId: null,
+      };
+      writeFileSync(join(dir, "threads.json"), JSON.stringify([started]));
+      return Response.json([routed("Route")]);
+    }
+    result = JSON.parse(String(init?.body));
+    stop.abort();
+    return Response.json({});
+  };
+  globalThis.fetch = Object.assign(fetch, { preconnect: originalFetch.preconnect });
+  await connectorLoop({
+    client: new Client("https://example.test", "test-token"),
+    state: {
+      server: "https://example.test",
+      label: "Test",
+      environmentId: "machine-id",
+      projects: [dir],
+      routerThreadId: "router",
+    },
+    run: t3Runner(binary),
+    persist: () => {},
+    log: () => {},
+    signal: stop.signal,
+  });
+  expect(result).toMatchObject({ outcome: "sent", routedBy: "router", target: { threadId: "id-0" } });
+});
+
 test("router auto-send requires a supplied or registered thread", async () => {
   const candidate = { threadId: "suggestion", title: "Suggestion", reason: "Related" };
   const selected = {
