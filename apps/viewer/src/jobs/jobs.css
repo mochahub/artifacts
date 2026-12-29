@@ -11,7 +11,7 @@
   min-height: 112px;
   resize: vertical;
 }
-.job-form label {
+.job-form :is(label, .job-pick) {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -42,6 +42,7 @@
 .job-line {
   flex-wrap: wrap;
   padding-block: 8px;
+  color: var(--tx);
 }
 .job-line .grow {
   flex: 1 1 200px;

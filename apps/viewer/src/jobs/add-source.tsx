@@ -256,8 +256,8 @@ function Shared() {
           initial={shared.value}
           onAdded={(added) => route(projectHref(added.project), true)}
         >
-          <label for="source-wiki">
-            Wiki
+          <div class="job-pick">
+            <label for="source-wiki">Wiki</label>
             <Select
               id="source-wiki"
               class="field"
@@ -275,7 +275,7 @@ function Shared() {
                 </option>
               ))}
             </Select>
-          </label>
+          </div>
         </SourceForm>
       )}
     </>

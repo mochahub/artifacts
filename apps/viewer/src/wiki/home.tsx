@@ -119,27 +119,31 @@ export function WikiHome({ slug }: { slug: string }) {
         {standing && (
           <div class="source-foot">
             <span class="grow ss">{standing.text}</span>
-            {standing.link && (
-              <a
-                class="btn soft fit"
-                href={standing.link}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Open ${page.title} in T3`}
-              >
-                Open in T3
-              </a>
-            )}
-            {act && (
-              <button
-                type="button"
-                class="btn soft fit"
-                aria-label={`${act}: ${page.title}`}
-                disabled={filing.value !== null}
-                onClick={() => file(page)}
-              >
-                {act}
-              </button>
+            {(standing.link || act) && (
+              <div class="source-acts">
+                {standing.link && (
+                  <a
+                    class="btn soft fit"
+                    href={standing.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open ${page.title} in T3`}
+                  >
+                    Open in T3
+                  </a>
+                )}
+                {act && (
+                  <button
+                    type="button"
+                    class="btn soft fit"
+                    aria-label={`${act}: ${page.title}`}
+                    disabled={filing.value !== null}
+                    onClick={() => file(page)}
+                  >
+                    {act}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

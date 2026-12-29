@@ -40,6 +40,11 @@
   flex: 1 1 160px;
   margin: 0;
 }
+.source-acts {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
 .source-err {
   margin: 0;
   padding: 0 16px 12px;

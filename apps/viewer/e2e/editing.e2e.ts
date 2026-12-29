@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { Attribution, Author, DocState, Run, Suggestion } from "@artifacts/schema";
 import { expect, type Page, test } from "@playwright/test";
 import { auth, overflowsSideways, shot, signIn, watchErrors } from "./helpers.ts";
+import { agentJob, connector } from "./jobs-fixtures.ts";
 
 // The editing routes are answered here, so the editor's screens are tested whatever the server's state;
 // the service worker would answer before these routes do.
@@ -135,8 +136,8 @@ async function mockEditing(
       record(`run:${verb}`, {}, { ...run, status: verb === "accept" ? "accepted" : "rejected", version: 2 }),
     );
   });
-  await page.route(`**/api/artifacts/${id}/doc/runs`, (route) =>
-    route.fulfill(record("runs", route.request().postDataJSON(), { ...run, status: "active" })),
+  await page.route(`**/api/artifacts/${id}/jobs`, (route) =>
+    route.fulfill(record("jobs", route.request().postDataJSON(), agentJob("starting", { goal: run.goal }))),
   );
   return posted;
 }
@@ -316,7 +317,11 @@ test("Delegate: ask, then review the run's changes and keep them", async ({ page
   const id = await seedPage(page, wiki);
   let runs: Run[] = [];
   let list: Suggestion[] = [];
-  const posted = await mockEditing(page, id, { doc: () => docState({ runs }), suggestions: () => list });
+  const posted: Record<string, unknown[]> = await mockEditing(page, id, {
+    doc: () => docState({ runs, job: posted?.jobs && !runs.length ? agentJob("starting") : null }),
+    suggestions: () => list,
+  });
+  await page.route("**/api/connectors", (route) => route.fulfill({ json: [connector("MacBook")] }));
   // Through the wiki's /slug to /slug/doc redirect, which keeps ?edit=1.
   await page.goto(`/${wiki}/pricing?edit=1`);
   await expect(page).toHaveURL(new RegExp(`/${wiki}/pricing/doc\\?edit=1$`));
@@ -327,7 +332,8 @@ test("Delegate: ask, then review the run's changes and keep them", async ({ page
   await goal.fill(run.goal);
   await shot(page, "17-5-delegate-ask");
   await page.getByRole("button", { name: "Start" }).click();
-  expect(posted.runs).toEqual([{ goal: run.goal }]);
+  await expect(page.getByText("Starting on MacBook.")).toBeVisible();
+  expect(posted.jobs).toEqual([{ kind: "delegate", goal: run.goal }]);
 
   // The run finished with one change; the review shows it with its source.
   const block = await editor(page)
