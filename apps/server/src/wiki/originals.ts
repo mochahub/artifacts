@@ -52,7 +52,11 @@ export function findSourceOriginal(files: VersionFiles) {
   const first = sourceOriginalEntries(files)[0];
   if (!first) return null;
   const [path, file] = first;
-  return { path, name: path.slice(SOURCE_PREFIX.length), file };
+  const raw = path.slice(SOURCE_PREFIX.length);
+  const name = ALLOWED_EXT_SET.has(raw.slice(raw.lastIndexOf(".")).toLowerCase())
+    ? safeOriginalFilename(raw).name
+    : "source.bin";
+  return { path, name, file };
 }
 
 /**
@@ -118,7 +122,6 @@ export function preserveSourceOriginals(
 ) {
   if (base?.wiki?.role !== "source") return;
   const originals = sourceOriginalEntries(base.files);
-  if (originals.length === 0) return;
   const allowed = new Set(originals.map(([path]) => path));
   for (const [path, prior] of originals) {
     const next = incoming[path];

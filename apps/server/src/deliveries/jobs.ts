@@ -54,7 +54,10 @@ const lockSources = (tx: Tx, personId: string) =>
  */
 export async function queueJob(
   tx: Tx,
-  input: { id?: string; kind: JobKind; artifact: LoadedArtifact; personId: string; goal?: string; now: Date },
+  input: { id?: string; artifact: LoadedArtifact; personId: string; now: Date } & (
+    | { kind: "delegate"; goal: string }
+    | { kind: "source"; sourceTitle?: string | null }
+  ),
 ): Promise<Delivery> {
   const { artifact, kind, personId, now } = input;
   const { orgId } = artifact.row;
@@ -65,7 +68,8 @@ export async function queueJob(
     .limit(1);
   if (open)
     throw new ApiError("conflict", "An agent is already on its way to this page.", { reason: "job_open" });
-  if (kind === "source") {
+  let job: Delivery["job"];
+  if (input.kind === "source") {
     // One person's sources are counted one at a time, or two at once could both be the last allowed.
     await lockSources(tx, personId);
     const waiting = await tx.$count(
@@ -85,6 +89,26 @@ export async function queueJob(
           reason: "jobs_full",
         },
       );
+    let sourceTitle = input.sourceTitle;
+    if (sourceTitle === undefined) {
+      // A new filing job uses the title captured on creation, even after the page is renamed.
+      const [previous] = await tx
+        .select({ job: deliveries.job })
+        .from(deliveries)
+        .where(
+          and(
+            eq(deliveries.orgId, orgId),
+            eq(deliveries.artifactId, artifact.id),
+            eq(deliveries.kind, "source"),
+          ),
+        )
+        .orderBy(desc(deliveries.createdAt))
+        .limit(1);
+      sourceTitle = previous?.job?.sourceTitle ?? null;
+    }
+    job = { sourceTitle };
+  } else {
+    job = { goal: input.goal };
   }
   const [row] = await tx
     .insert(deliveries)
@@ -94,7 +118,7 @@ export async function queueJob(
       artifactId: artifact.id,
       kind,
       status: "pending",
-      job: input.goal === undefined ? null : { goal: input.goal },
+      job,
       requestedBy: personId,
       readyAt: now,
       createdAt: now,

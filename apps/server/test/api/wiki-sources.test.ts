@@ -28,6 +28,7 @@ import {
   tokens,
   versions,
 } from "../../src/db/schema.ts";
+import { findSourceOriginal, preserveSourceOriginals } from "../../src/wiki/originals.ts";
 import {
   acceptInvite,
   claim,
@@ -57,6 +58,15 @@ function multipart(
   }
   return form;
 }
+
+test("a link keeps its original file set and older files have portable download names", () => {
+  const file = { hash: sha256("A"), size: 1, type: "application/octet-stream" };
+  const link = { wiki: { role: "source" as const, sources: [], origin: "https://example.com/" }, files: {} };
+  expect(() => preserveSourceOriginals(link, {})).not.toThrow();
+  expect(() => preserveSourceOriginals(link, { "source/notes.txt": file })).toThrow("original file");
+  expect(findSourceOriginal({ 'source/a"b.pdf': file })?.name).toBe("a-b.pdf");
+  expect(findSourceOriginal({ "source/notes.dat": file })?.name).toBe("source.bin");
+});
 
 describe("wiki sources", () => {
   let t: TestServer;

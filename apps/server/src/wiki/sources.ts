@@ -772,6 +772,7 @@ export async function addSource(
     const delivery = await queueJob(tx, {
       id: input.id,
       kind: "source",
+      sourceTitle: prepared.explicitTitle,
       artifact: loaded,
       personId: caller.person.id,
       now,

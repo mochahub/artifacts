@@ -8,8 +8,6 @@ import type { Delivery } from "./service.ts";
 /** A title or a name on one line: the message arrives as the person's own turn, so it can't add lines to it. */
 export const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
-/** A source nobody named has this slug, and a title taken from what it says (17, "Sources"). */
-const UNNAMED = /^source-[0-9a-f]{32}$/;
 const TITLE_MAX = 120;
 
 const ALONE = "Do the work yourself in this session: don't start other agents or ask questions.";
@@ -22,8 +20,9 @@ export async function agentJobFor(deps: Deps, row: Delivery, resource: LoadedArt
   const project = resource.project.slug;
   const path = `${project}/${slug}`;
   const url = `${deps.env.publicUrl}/${path}`;
-  const named = Array.from(oneLine(resource.row.title)).slice(0, TITLE_MAX).join("") || slug;
-  const title = row.kind === "source" && UNNAMED.test(slug) ? "Source" : named;
+  const name = row.kind === "source" ? (row.job?.sourceTitle ?? "Source") : resource.row.title;
+  const title =
+    Array.from(oneLine(name)).slice(0, TITLE_MAX).join("") || (row.kind === "source" ? "Source" : slug);
   const message =
     row.kind === "delegate"
       ? await delegateMessage(deps, row, { title, path, url, id, latestVersion })

@@ -1738,8 +1738,11 @@ export const deliveries = pgTable(
     /** Review thread numbers it carries (comments), never their text. */
     threadNs: integer("thread_ns").array().notNull().default(sql`'{}'::integer[]`),
     commentCount: integer("comment_count").notNull().default(0),
-    /** A `delegate` job (17): what was asked, and its run once a machine took it. */
-    job: jsonb("job").$type<{ goal: string; run?: string }>(),
+    /** A Delegate goal and run, or the title supplied when adding a source (17). */
+    job: jsonb("job").$type<
+      | { goal: string; run?: string; sourceTitle?: never }
+      | { sourceTitle: string | null; goal?: never; run?: never }
+    >(),
     /** When a job's session ended, and how. */
     finishedAt: time("finished_at"),
     outcome: text("outcome").$type<"done" | "stopped">(),
