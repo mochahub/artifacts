@@ -239,8 +239,10 @@ export function render(
   const mermaid = manifest.pages.flatMap((page) =>
     page.kind === "article" ? mermaidSources(readFileSync(join(root, page.src), "utf8")) : [],
   );
+  // Not one an earlier publish already made WebP: a pulled picture would lose detail each time it goes round.
   const heavy = [...bundle.entries()]
     .filter(([path, absolute]) => /\.(png|jpe?g)$/i.test(path) && Bun.file(absolute).size > 500 * 1024)
+    .filter(([, absolute]) => !isWebp(readFileSync(absolute)))
     .map(([path]) => path);
 
   const merged = resolveTheme(manifest, options.brand);

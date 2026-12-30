@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import sharp from "sharp";
 import type { TestServer } from "../../../apps/server/test/helpers.ts";
 import { published } from "../../../apps/server/test/publish-helper.ts";
 import { safeTarget } from "../src/commands/library.ts";
@@ -85,6 +86,34 @@ describe("a later agent finds hosted work", () => {
     expect(again.version).toBe(2);
     expect(again.uploaded.files).toBe(0);
     expect(again.changes.frames).toEqual({ added: [], removed: [], changed: [] });
+  }, 120_000);
+
+  test("a big picture is compressed once: pulled and published again, it keeps every byte", async () => {
+    const dir = emptyFolder();
+    // Noise, so it's still over the size that gets converted once it is WebP.
+    const noise = { type: "gaussian", mean: 128, sigma: 50 } as const;
+    await sharp({ create: { width: 1400, height: 1400, channels: 3, background: "#888", noise } })
+      .png()
+      .toFile(join(dir, "big.png"));
+    writeFileSync(join(dir, "doc.md"), "# Big\n\n![Noise](big.png)\n");
+    writeFileSync(
+      join(dir, "artifact.json"),
+      JSON.stringify({
+        project: "pictures",
+        slug: "big",
+        title: "Big",
+        summary: "One heavy picture.",
+        pages: [{ id: "doc", kind: "article", src: "doc.md" }],
+      }),
+    );
+    await json(["publish", "-m", "First"], dir);
+
+    const pulled = await json(["pull", "pictures/big"], emptyFolder());
+    const picture = readFileSync(join(pulled.root, "big.png"));
+    expect(picture.subarray(8, 12).toString()).toBe("WEBP");
+    expect(picture.length).toBeGreaterThan(500 * 1024);
+    const again = await json(["publish", "-m", "Nothing new"], pulled.root);
+    expect(again.uploaded.files).toBe(0);
   }, 120_000);
 
   test("a fresh clone finds its project by git remote, with no artifact.json", async () => {
