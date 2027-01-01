@@ -13,7 +13,7 @@ type Options = {
   threads: Remote<Thread[]>;
   /** The page or frame a thread sits on, under its title in the sheet. */
   where(thread: Thread): string;
-  /** After a thread opens from a list or a `?c=` link, such as flying the canvas to its frame. */
+  /** After a thread opens from a list or a `?c=` link: bring the place it points at into view. */
   onShow?(thread: Thread, from: "list" | "link"): void;
 };
 

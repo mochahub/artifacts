@@ -97,6 +97,9 @@ function PageReview({
     version,
     threads,
     where: () => title,
+    onShow(thread) {
+      if (thread.anchor?.type === "dom") pins.show(thread.anchor);
+    },
   });
   const current = threads.data.value;
   const open = current?.filter((thread) => thread.status === "open").length ?? 0;
@@ -147,6 +150,7 @@ function PageReview({
       <PrototypePins
         threads={review.all.filter((thread) => pinned(thread, review.openId.value))}
         positions={pins.positions}
+        openId={review.openId.value}
         draft={review.draft.value?.pin}
         onOpen={(thread) => {
           review.openId.value = thread.id;

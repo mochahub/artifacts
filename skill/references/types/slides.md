@@ -25,7 +25,8 @@ without trapping vertical scrolling. Leave the first
 and last slides visible at the ends of the deck.
 
 Give each slide a stable `data-anchor` such as `pilot-result`. Use content ids
-so reordering slides preserves comments.
+so reordering slides preserves comments. Keep the starter's `artifacts:show` listener:
+it turns to a comment's slide when someone opens that comment.
 
 ## Build the story for its setting
 

@@ -53,6 +53,7 @@
   - Over the existing bridge (08), it answers `{ artifacts: 1, kind: "anchor.pick", at: {x, y} }` with a `dom` anchor (`packages/schema` `Anchor`, `type: "dom"`).
   - Pick it from `data-anchor`, else from a short CSS path, plus `x`/`y` inside the element and `scroll`.
   - It answers `anchor.locate` for a list of anchors with their viewport rectangles, or null.
+  - On `anchor.show` with one anchor, it scrolls that place into view and keeps it there for 2 seconds while the page settles, unless the reader scrolls, presses or types. `view` is the share of the frame's height no sheet covers. First it opens any closed `<details>` around the element and fires a bubbling `artifacts:show` event on it, so a deck can turn to that slide.
   - It sends `anchor.layout` when the page scrolls or resizes.
   - It sends `anchor.select` with the selected text and its first and last lines when the selection changes or the page scrolls, and an empty one when nothing is selected. It doesn't report a selection while a mouse button is down, because a drag isn't finished yet.
 - **Trust:** messages are checked by `event.source`, as in 08. The script never reads cookies and never posts outside its frame.
@@ -60,6 +61,7 @@
   - The artifact sheet gets **Comment**, which puts the page in pin mode. One tap places a draft pin and opens the usual comment sheet.
   - Pins sit over the iframe at the rectangles `anchor.locate` returns.
   - Selected text gets a **Comment** button, as on articles. With a mouse it sits above the first selected line. On a touch screen it sits below the selection, because the system menu opens above it. Clicking it, or pressing `C`, picks a `dom` anchor at the first line and quotes the text.
+  - Opening a thread from the list or a `?c=` link sends `anchor.show`. A link's waits until the page has answered its first `anchor.locate`.
   - An anchor the page can't find falls back to `scroll` with an "Moved" label.
 - Type guides tell agents to give stable elements a `data-anchor` id.
 

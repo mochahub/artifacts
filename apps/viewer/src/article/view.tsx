@@ -20,7 +20,7 @@ import { readStored, writeStored } from "../storage.ts";
 import { changeLine } from "./change-line.ts";
 import { firstChange, markChanges } from "./diff.ts";
 import { markDownloads, markLinkCards } from "./link-cards.ts";
-import { decorate, quoteFromSelection } from "./marks.ts";
+import { decorate, placeOf, quoteFromSelection } from "./marks.ts";
 
 export type ArticlePage = VersionPageOf<"article">;
 
@@ -97,6 +97,10 @@ export function ArticleView({
     version,
     threads,
     where: () => page.title ?? page.key,
+    onShow(thread) {
+      // After the quotes are marked. A resolved one has no mark, so its block stands in.
+      requestAnimationFrame(() => body.current && placeOf(body.current, thread)?.scrollIntoView());
+    },
   });
   const { all, draft, openId, listOpen } = review;
   const selection = useSignal<{ draft: NonNullable<typeof draft.value>; lines: Lines } | null>(null);

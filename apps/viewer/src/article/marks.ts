@@ -69,6 +69,15 @@ export function decorate(root: HTMLElement, threads: Thread[], open: (id: string
   }
 }
 
+/** What a thread points at on the page: its quoted words, or the block they were in. */
+export function placeOf(root: HTMLElement, { id, anchor }: Thread) {
+  if (anchor?.type !== "text" && anchor?.type !== "block") return null;
+  return (
+    root.querySelector(`mark.hl[data-thread="${CSS.escape(id)}"]`) ??
+    root.querySelector(`[data-block="${CSS.escape(anchor.blockKey)}"]`)
+  );
+}
+
 /** The range's words, minus the margin tabs and removed words: a paragraph's selection runs over its tab. */
 function words(range: Range) {
   const part = range.cloneContents();
