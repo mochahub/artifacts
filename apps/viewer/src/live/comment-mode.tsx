@@ -1,6 +1,7 @@
 import { Anchor, type Thread } from "@artifacts/schema";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { useDesktop } from "../components/desktop.ts";
 import type { AnchorMessage } from "./bridge.ts";
 import { type FrameSelection, frameSelection, inFrame } from "./frame-selection.ts";
 import type { DomAnchor, Placement, Point } from "./pins.tsx";
@@ -16,6 +17,9 @@ export function usePrototypeAnchors(
   const request = useRef(0);
   const pending = useRef<{ id: number; threads: typeof threads; probe: boolean } | null>(null);
   const pick = useRef<{ id: number; point: Point; timer: number; exact?: string } | null>(null);
+  const desktop = useDesktop();
+  /** A comment's place to bring into view, kept until the page can answer. */
+  const wanted = useRef<DomAnchor | null>(null);
   const available = useSignal(false);
   const picking = useSignal(false);
   const selected = useSignal<FrameSelection | null>(null);
@@ -34,6 +38,19 @@ export function usePrototypeAnchors(
         id,
         anchors: probe ? [] : threads.map(({ anchor }) => ({ type: anchor.type, path: anchor.path })),
       },
+      "*",
+    );
+  }
+
+  function reveal() {
+    const target = frame.current?.contentWindow;
+    if (!target || !available.value || !wanted.current) return;
+    const { type, path, x, y, scroll } = wanted.current;
+    wanted.current = null;
+    // On a phone the thread's sheet covers the lower half.
+    const view = desktop ? 1 : 0.5;
+    target.postMessage(
+      { artifacts: 1, kind: "anchor.show", anchor: { type, path, x, y, scroll }, view },
       "*",
     );
   }
@@ -91,6 +108,11 @@ export function usePrototypeAnchors(
     /** Text selected in the frame, once the mouse is up. */
     selected: selected.value,
     cancel,
+    /** Scrolls the page to a comment's place, now or once the page has loaded. */
+    show(anchor: DomAnchor) {
+      wanted.current = anchor;
+      reveal();
+    },
     start() {
       if (available.value) picking.value = true;
       else onPick(null);
@@ -141,6 +163,7 @@ export function usePrototypeAnchors(
         return;
       pending.current = null;
       available.value = true;
+      reveal();
       if (batch.probe) {
         if (threads.length) locate();
         return;

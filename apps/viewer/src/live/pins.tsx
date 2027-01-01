@@ -7,11 +7,14 @@ export type Placement = Point & { moved?: boolean };
 export function PrototypePins({
   threads,
   positions,
+  openId,
   draft,
   onOpen,
 }: {
   threads: Thread[];
   positions: Map<string, Placement>;
+  /** The thread whose sheet is open. */
+  openId: string | null;
   draft?: Point;
   onOpen(thread: Thread): void;
 }) {
@@ -24,7 +27,7 @@ export function PrototypePins({
           <button
             key={thread.id}
             type="button"
-            class="proto-pin"
+            class={thread.id === openId ? "proto-pin active" : "proto-pin"}
             style={{ left: `${point.x}px`, top: `${point.y}px` }}
             aria-label={`Comment ${thread.n}${point.moved ? ", moved" : ""}`}
             onClick={() => onOpen(thread)}

@@ -246,6 +246,7 @@
   border-radius: 2px;
   box-shadow: 0 0 0 1px var(--mark-hl);
   cursor: pointer;
+  scroll-margin-top: 90px;
 }
 .mm {
   position: absolute;

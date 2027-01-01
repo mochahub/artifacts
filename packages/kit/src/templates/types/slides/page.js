@@ -5,8 +5,8 @@ const next = document.querySelector("#next");
 const counter = document.querySelector("#counter");
 
 let current = 0;
-function move(offset) {
-  const index = current + offset;
+const move = (offset) => show(current + offset);
+function show(index) {
   if (index < 0 || index >= slides.length) return;
   current = index;
   for (const [at, slide] of slides.entries()) slide.hidden = at !== current;
@@ -27,6 +27,9 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   move(back ? -1 : 1);
 });
+
+// Someone opened a comment: turn to the slide it's on.
+stage.addEventListener("artifacts:show", (event) => show(slides.indexOf(event.target.closest(".slide"))));
 
 let start;
 stage.addEventListener("pointerdown", (event) => {

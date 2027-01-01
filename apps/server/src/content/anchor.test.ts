@@ -8,6 +8,7 @@ function frame(selection: unknown = "Selected text") {
     getAttribute: () => "billing",
     getClientRects: () => [rect],
     getBoundingClientRect: () => rect,
+    dispatchEvent: (event: (typeof shown)[number]) => shown.push(event),
   };
   const section = { id: "main", localName: "section" };
   const hit = {
@@ -26,12 +27,22 @@ function frame(selection: unknown = "Selected text") {
   ]);
   const document = {
     baseURI: "https://content.test/t/tok/v3/film.html",
-    documentElement: { scrollTop: 450, scrollHeight: 1800 },
+    documentElement: {
+      scrollTop: 450,
+      scrollHeight: 1800,
+      scrollBy: (to: { top: number; left: number }) => scrolls.push({ by: to.top, across: to.left }),
+      scrollTo: (to: { top: number }) => scrolls.push({ to: to.top }),
+    },
+    body: {},
     elementFromPoint: () => hit,
     querySelectorAll: (selector: string) => selectors.get(selector) ?? [],
     addEventListener: (kind: string, listener: (event: unknown) => void) =>
       listeners.set(`document.${kind}`, listener),
   };
+  const scrolls: object[] = [];
+  const shown: { type: string; bubbles: boolean }[] = [];
+  let resized = () => {};
+  const page = { overflow: "visible", overflowY: "visible", position: "static" };
   const listeners = new Map<string, (event: unknown) => void>();
   let frames: (() => void)[] = [];
   const sent: unknown[] = [];
@@ -48,6 +59,10 @@ function frame(selection: unknown = "Selected text") {
     addEventListener: (kind: string, listener: (event: unknown) => void) => listeners.set(kind, listener),
     requestAnimationFrame: (callback: () => void) => frames.push(callback),
     getSelection: () => selection,
+    getComputedStyle: () => page,
+    setTimeout: () => 0,
+    innerWidth: 400,
+    innerHeight: 1000,
   };
   runInNewContext(script, {
     window,
@@ -55,13 +70,29 @@ function frame(selection: unknown = "Selected text") {
     URL,
     CSS: { escape: (s: string) => s },
     ResizeObserver: class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
       observe() {}
+    },
+    CustomEvent: class {
+      constructor(
+        readonly type: string,
+        readonly init: object,
+      ) {
+        Object.assign(this, init);
+      }
     },
   });
   return {
     hit,
     anchor,
     went,
+    /** How the page was scrolled, the events its elements got, and the style every element has. */
+    scrolls,
+    shown,
+    page,
+    resize: () => resized(),
     /** Clicks a link with this href, and returns whether the page kept the click and what the viewer heard. */
     click(href: string | object, event: Record<string, unknown> = {}) {
       const before = sent.length;
@@ -250,4 +281,48 @@ test("opens a file itself when the viewer sends the link back, and only for the 
   send({ kind: "link.go", href: 7 });
   send({ kind: "link.go", href: "https://content.test/t/tok/v3/notes.html" });
   expect(went).toEqual(["https://content.test/t/tok/v3/notes.html"]);
+});
+
+const show = (path: string, extra: object = {}) => ({
+  kind: "anchor.show",
+  anchor: { type: "dom", path, x: 0.5, y: 0.5, scroll: 0.5 },
+  ...extra,
+});
+
+test("scrolls a comment's place into view and tells the page, only for the viewer", () => {
+  const { send, scrolls, shown } = frame();
+  send(show("billing"), {});
+  expect(scrolls).toEqual([]);
+  // The element runs from 20 to 220 in a frame 1000 high, too near the top: it goes in the middle.
+  send(show("billing"));
+  expect(scrolls).toEqual([{ by: -380, across: 0 }]);
+  expect(shown).toMatchObject([{ type: "artifacts:show", bubbles: true }]);
+});
+
+test("scrolls to where the page was when the place is gone, higher when a sheet covers the foot", () => {
+  const { send, scrolls } = frame();
+  send(show("missing"));
+  send(show("missing", { view: 0.5 }));
+  expect(scrolls).toEqual([{ to: 900 }, { to: 1150 }]);
+});
+
+test("leaves a page alone that doesn't scroll, or a place that is fixed on it", () => {
+  const { send, scrolls, page } = frame();
+  page.overflowY = "hidden";
+  send(show("billing"));
+  send(show("missing"));
+  page.overflowY = "visible";
+  page.position = "fixed";
+  send(show("billing"));
+  expect(scrolls).toEqual([]);
+});
+
+test("keeps the place in view while the page settles, until the reader does something", () => {
+  const { send, scrolls, resize, fire } = frame();
+  send(show("billing"));
+  resize();
+  expect(scrolls).toHaveLength(2);
+  fire("wheel");
+  resize();
+  expect(scrolls).toHaveLength(2);
 });
