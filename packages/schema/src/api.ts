@@ -26,6 +26,7 @@ import {
   TEAM_ROLES,
   THREAD_STATUSES,
   TOKEN_SCOPES,
+  TRUSTED_ORIGINS_MAX,
   VERSION_NAME_MAX,
   WIKI_ROLES,
 } from "./constants.ts";
@@ -292,6 +293,91 @@ export const GoogleAutoJoin = z.object({
   role: z.enum(["member", "reviewer"]),
   teamIds: z.array(Id).max(50).default([]),
 });
+export const TRUSTED_ORIGIN_ERROR =
+  "Enter an exact https:// origin with no path, query, credentials or wildcards.";
+
+const FORBIDDEN_ORIGIN_CHARS = /[\s*;,'"?#@\\]/;
+function hasForbiddenOriginChar(value: string): boolean {
+  if (FORBIDDEN_ORIGIN_CHARS.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * Exact HTTPS origin for live artifacts (`https://host[:port]`): lowercase, default :443 removed, no
+ * wildcards, credentials, path, query, fragment or CSP separators. Returns null when invalid.
+ */
+export function normalizeTrustedOrigin(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 255) return null;
+  if (hasForbiddenOriginChar(trimmed)) return null;
+  if (!/^https:\/\//i.test(trimmed)) return null;
+  const rest = trimmed.slice(8);
+  const authority = rest.endsWith("/") ? rest.slice(0, -1) : rest;
+  if (!authority || authority.includes("/") || authority.endsWith(":")) return null;
+  let url: URL;
+  try {
+    url = new URL(`https://${authority}`);
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    !url.hostname ||
+    url.port === "0" ||
+    url.origin !== `https://${url.host}` ||
+    hasForbiddenOriginChar(url.origin)
+  ) {
+    return null;
+  }
+  return url.origin;
+}
+
+/** Keeps valid, normalized, deduplicated trusted origins in order. */
+export function normalizeTrustedOrigins(values: readonly unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const origin = normalizeTrustedOrigin(value);
+    if (!origin || seen.has(origin)) continue;
+    seen.add(origin);
+    out.push(origin);
+  }
+  return out;
+}
+
+export const TrustedOrigin = z.string().transform((value, ctx) => {
+  const origin = normalizeTrustedOrigin(value);
+  if (origin) return origin;
+  ctx.addIssue({ code: "custom", message: TRUSTED_ORIGIN_ERROR });
+  return z.NEVER;
+});
+export const TrustedOriginInput = z.object({ origin: TrustedOrigin });
+export const TrustedOriginsList = z.object({ trustedOrigins: z.array(TrustedOrigin) });
+export type TrustedOriginsList = z.infer<typeof TrustedOriginsList>;
+export const TrustedOriginAdded = z.object({
+  origin: TrustedOrigin,
+  added: z.boolean(),
+  trustedOrigins: z.array(TrustedOrigin),
+});
+export type TrustedOriginAdded = z.infer<typeof TrustedOriginAdded>;
+export const TrustedOriginRemoved = z.object({
+  origin: TrustedOrigin,
+  removed: z.boolean(),
+  trustedOrigins: z.array(TrustedOrigin),
+});
+export type TrustedOriginRemoved = z.infer<typeof TrustedOriginRemoved>;
+
 const StoredSettings = z.object({
   defaultVisibility: Visibility,
   linkSharing: z.boolean(),
@@ -303,6 +389,12 @@ export const OrgSettings = StoredSettings.extend({
   defaultProjectAccess: ProjectAccessDefault.default("org"),
   /** Set through PATCH /api/org/google only, which needs a recent sign-in. */
   googleAutoJoin: GoogleAutoJoin.nullable().default(null),
+  /** Exact HTTPS origins live artifacts may load images, media and fetch() from. */
+  trustedOrigins: z
+    .array(TrustedOrigin)
+    .max(TRUSTED_ORIGINS_MAX)
+    .transform((origins) => [...new Set(origins)])
+    .default([]),
 });
 export type OrgSettings = z.infer<typeof OrgSettings>;
 
@@ -335,6 +427,7 @@ export const DEFAULT_ORG_SETTINGS: OrgSettings = {
   linkSharing: true,
   defaultProjectAccess: "org",
   googleAutoJoin: null,
+  trustedOrigins: [],
   limits: {
     dataValueBytes: 64 * 1024,
     dataKeysPerScope: 1000,

@@ -60,6 +60,7 @@ test("Try it swaps a frame for its live page, and Done puts the picture back", a
   await chooseMore(page, "Try it");
   const iframe = page.locator(".fr iframe.live");
   await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(iframe).toHaveAttribute("allow", "fullscreen; local-network");
   await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(live(page).getByRole("heading", { name: "Which direction?" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();

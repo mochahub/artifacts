@@ -35,7 +35,7 @@ import anchorScript from "../../../../apps/server/src/content/anchor.js" with { 
 import type { Caller, LocalStore } from "../../../sandbox/src/index.js";
 import { BACKEND_BUNDLE, DATA_DIR, LOCAL } from "../bundle/layout.ts";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
-import { type Input, portOption } from "../command.ts";
+import { type Input, portOption, trustedOriginOption } from "../command.ts";
 import { viewerAssets } from "../dev/assets.ts";
 import { staticLint } from "../lint/static.ts";
 import { CliError, type Output } from "../output.ts";
@@ -120,10 +120,15 @@ const fail = (status: number, code: string, message: string) =>
  * the next version, so an open viewer picks it up on its next poll.
  */
 export async function devCommand(
-  { args: { slug: want }, flags: given }: Input<"slug", { port?: string }>,
+  { args: { slug: want }, flags: given }: Input<"slug", { port?: string; "trusted-origin"?: string[] }>,
   out: Output,
 ) {
-  const flags = { port: portOption(given.port) ?? 4321 };
+  const flags = {
+    port: portOption(given.port) ?? 4321,
+    trustedOrigins: trustedOriginOption(given["trusted-origin"]),
+  };
+  const trustedSet = new Set(flags.trustedOrigins);
+  const extraOrigins = flags.trustedOrigins.length > 0 ? ` ${flags.trustedOrigins.join(" ")}` : "";
   const root = findRoot(undefined, want);
   const assets = await viewerAssets();
   if (assets.size === 0) throw new CliError("The viewer isn't built. Run: bun run build");
@@ -152,7 +157,7 @@ export async function devCommand(
       for (const problem of problems) out.warn(problem.message);
       return;
     }
-    const checked = await staticLint(root, manifest);
+    const checked = await staticLint(root, manifest, trustedSet);
     for (const problem of checked.problems) out.warn(`${problem.rule}  ${problem.message}`);
     built = render(root, manifest, checked.files, { lint: false }, out);
     version += 1;
@@ -474,7 +479,7 @@ export async function devCommand(
         "Content-Type": file.type,
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "no-store",
-        "Content-Security-Policy": `default-src ${contentOrigin}; script-src ${contentOrigin} 'unsafe-inline' 'wasm-unsafe-eval'; style-src ${contentOrigin} 'unsafe-inline'; font-src ${contentOrigin}; img-src ${contentOrigin} data: blob: ${viewerOrigin}; media-src ${contentOrigin} blob:; connect-src ${contentOrigin}; frame-ancestors ${viewerOrigin}; base-uri 'none'; form-action 'none'; sandbox allow-scripts`,
+        "Content-Security-Policy": `default-src ${contentOrigin}; script-src ${contentOrigin} 'unsafe-inline' 'wasm-unsafe-eval'; style-src ${contentOrigin} 'unsafe-inline'; font-src ${contentOrigin}; img-src ${contentOrigin} data: blob: ${viewerOrigin}${extraOrigins}; media-src ${contentOrigin} blob:${extraOrigins}; connect-src ${contentOrigin}${extraOrigins}; frame-ancestors ${viewerOrigin}; base-uri 'none'; form-action 'none'; sandbox allow-scripts`,
       },
     });
   }

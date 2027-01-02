@@ -2,6 +2,7 @@ import {
   type AccessAdded,
   INVITE_DAYS,
   type InviteCreated,
+  normalizeTrustedOrigin,
   type PeopleList,
   ProjectAccessList,
   type ResetLinkCreated,
@@ -9,6 +10,10 @@ import {
   SLUG_PATTERN,
   TeamDetail,
   TeamList,
+  TRUSTED_ORIGIN_ERROR,
+  TrustedOriginAdded,
+  TrustedOriginRemoved,
+  TrustedOriginsList,
 } from "@artifacts/schema";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
 import { ApiCallError } from "../client.ts";
@@ -18,10 +23,46 @@ import { signedIn } from "../session.ts";
 import { resolveArtifact } from "../target.ts";
 
 export async function orgCommand(
-  { args: { sub, email }, flags, usage }: Input<"sub" | "email", { role?: string; server?: string }>,
+  {
+    args: { sub, arg, value },
+    flags,
+    usage,
+  }: Input<"sub" | "arg" | "value", { role?: string; server?: string }>,
   out: Output,
 ) {
-  if (!email || (sub !== "invite" && sub !== "reset-link")) throw usage();
+  if (sub === "trusted-origins") {
+    const action = arg ?? "list";
+    if (action === "list") {
+      if (value !== undefined) throw usage();
+      const client = await signedIn(flags.server);
+      const result = TrustedOriginsList.parse(await client.get("/api/org/trusted-origins"));
+      return out.result(result, () => {
+        if (result.trustedOrigins.length === 0) out.say("No trusted origins configured.");
+        for (const origin of result.trustedOrigins) out.say(origin);
+      });
+    }
+    if (action === "add" || action === "remove") {
+      if (!value) throw usage();
+      const origin = normalizeTrustedOrigin(value);
+      if (!origin) throw new UsageError(`${TRUSTED_ORIGIN_ERROR} Got "${value}".`);
+      const client = await signedIn(flags.server);
+      if (action === "add") {
+        const result = TrustedOriginAdded.parse(await client.post("/api/org/trusted-origins", { origin }));
+        return out.result(result, () =>
+          out.say(result.added ? `✓ Trusted ${result.origin}` : `Already trusted: ${result.origin}`),
+        );
+      }
+      const result = TrustedOriginRemoved.parse(
+        await client.request("DELETE", "/api/org/trusted-origins", { origin }),
+      );
+      return out.result(result, () =>
+        out.say(result.removed ? `✓ Removed ${result.origin}` : `Not in trusted origins: ${result.origin}`),
+      );
+    }
+    throw usage();
+  }
+  if (!arg || value !== undefined || (sub !== "invite" && sub !== "reset-link")) throw usage();
+  const email = arg;
   const client = await signedIn(flags.server);
   if (sub === "invite") {
     const role = flags.role ?? "member";

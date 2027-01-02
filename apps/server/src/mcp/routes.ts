@@ -21,6 +21,7 @@ import {
   Summary,
   Tags,
   type Thread,
+  TrustedOrigin,
   UNTRUSTED_NOTICE,
   WikiMeta,
 } from "@artifacts/schema";
@@ -49,6 +50,7 @@ import {
   pageReadText,
   REPLY_INPUT,
   REVIEW_TOOLS,
+  TRUSTED_ORIGIN_TOOLS,
   WIKI_ARTICLE_INPUT,
   WIKI_TOOLS,
 } from "@artifacts/schema/mcp";
@@ -56,6 +58,7 @@ import { and, eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { GUIDES } from "../../../../skill/index.ts";
+import { addTrustedOrigin, removeTrustedOrigin } from "../api/trusted-origins.ts";
 import { findArtifactBySlug, toProject } from "../auth/access.ts";
 import { type Asker, type Caller, namedAgent } from "../auth/caller.ts";
 import { can } from "../auth/can.ts";
@@ -75,7 +78,7 @@ import { readLimited } from "../http/body.ts";
 import { ApiError } from "../http/errors.ts";
 import { MCP_PATH, requestOrigin } from "../http/origins.ts";
 import { isUuid } from "../http/params.ts";
-import type { ApiVars, Routes } from "../http/routes.ts";
+import { type ApiVars, type Routes, requireCan } from "../http/routes.ts";
 import { blobKey, planKey } from "../layout.ts";
 import {
   libraryArtifacts,
@@ -145,7 +148,7 @@ type Context = {
   agent: string;
 };
 type Tool = McpToolSpec & {
-  scope: "read" | "comment" | "edit" | "publish";
+  scope: "read" | "comment" | "edit" | "publish" | "manage";
   run(context: Context): Promise<unknown | { content: Content[] }>;
 };
 
@@ -674,6 +677,38 @@ function tools(deps: Deps, { publisher, review }: Services): Tool[] {
   return [
     ...editTools,
     ...boardTools,
+    {
+      ...TRUSTED_ORIGIN_TOOLS.list,
+      scope: "read",
+      async run({ asker, caller }) {
+        requireCan(caller, "org.read", { type: "org" });
+        return { trustedOrigins: asker.org.settings.trustedOrigins };
+      },
+    },
+    {
+      ...TRUSTED_ORIGIN_TOOLS.add,
+      scope: "manage",
+      async run({ caller, orgId, input }) {
+        requireCan(caller, "org.trusted_origins.manage", { type: "org" });
+        const origin = TrustedOrigin.safeParse(input.origin);
+        if (!origin.success) {
+          throw new ToolError(origin.error.issues[0]?.message ?? "origin isn't valid.");
+        }
+        return addTrustedOrigin(deps, orgId, origin.data);
+      },
+    },
+    {
+      ...TRUSTED_ORIGIN_TOOLS.remove,
+      scope: "manage",
+      async run({ caller, orgId, input }) {
+        requireCan(caller, "org.trusted_origins.manage", { type: "org" });
+        const origin = TrustedOrigin.safeParse(input.origin);
+        if (!origin.success) {
+          throw new ToolError(origin.error.issues[0]?.message ?? "origin isn't valid.");
+        }
+        return removeTrustedOrigin(deps, orgId, origin.data);
+      },
+    },
     {
       ...WIKI_TOOLS.wiki,
       scope: "read",

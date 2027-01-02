@@ -1,5 +1,12 @@
 import { TEMPLATE_SUMMARY, TEMPLATES, TYPE_STARTERS } from "@artifacts/kit/templates";
-import { type Manifest, type Origin, PublishPrepared, PublishResult, SUMMARY_MAX } from "@artifacts/schema";
+import {
+  type Manifest,
+  type Origin,
+  PublishPrepared,
+  PublishResult,
+  SUMMARY_MAX,
+  TrustedOriginsList,
+} from "@artifacts/schema";
 import { detectAgent } from "./agent.ts";
 import { type LocalBrand, loadBrand } from "./brand/cache.ts";
 import { renderPath } from "./bundle/layout.ts";
@@ -21,11 +28,16 @@ const MAX_FRAME_BYTES = 3 * 1024 * 1024;
 export async function collect(
   root: string,
   out: Output,
-  options: { lint: boolean; brand?: LocalBrand | null; covers?: boolean },
+  options: {
+    lint: boolean;
+    brand?: LocalBrand | null;
+    covers?: boolean;
+    trustedOrigins?: ReadonlySet<string>;
+  },
 ) {
   const { manifest, problems } = loadManifest(root);
   if (!manifest) return { manifest: null, problems, rendered: null };
-  const checked = await staticLint(root, manifest);
+  const checked = await staticLint(root, manifest, options.trustedOrigins);
   problems.push(...checked.problems, ...leftOutProblems(root, checked.files));
   problems.push(...(await projectRules(root, manifest)));
   // After the render check: a missing summary shouldn't stop someone looking at the contact sheet.
@@ -64,8 +76,19 @@ const STARTER_SUMMARIES = new Set([
 export const isStarterSummary = (summary: string | undefined) => STARTER_SUMMARIES.has(summary ?? "");
 
 /** The gate everything published goes through, with a sign-in or (for artifacts pack) without. */
-export async function collectForPublish(root: string, out: Output, brand?: LocalBrand, client?: Client) {
-  const { manifest, problems, rendered } = await collect(root, out, { lint: true, brand, covers: true });
+export async function collectForPublish(
+  root: string,
+  out: Output,
+  brand?: LocalBrand,
+  client?: Client,
+  trustedOrigins?: ReadonlySet<string>,
+) {
+  const { manifest, problems, rendered } = await collect(root, out, {
+    lint: true,
+    brand,
+    covers: true,
+    trustedOrigins,
+  });
   if (!manifest || !rendered || hasErrors(problems)) {
     printProblems(problems, out);
     throw new CliError("Lint found errors, so nothing was published.");
@@ -172,7 +195,13 @@ function parseNotes(notes: string[]) {
   return parsed;
 }
 
-export type PublishFlags = { message?: string; name?: string; notes: string[]; origin?: Origin };
+export type PublishFlags = {
+  message?: string;
+  name?: string;
+  notes: string[];
+  origin?: Origin;
+  trustedOrigins?: string[];
+};
 
 export async function publishRoot(
   root: string,
@@ -181,7 +210,13 @@ export async function publishRoot(
   out: Output,
   brand?: LocalBrand,
 ) {
-  const { manifest, rendered, problems } = await collectForPublish(root, out, brand, client);
+  const trusted = new Set(flags.trustedOrigins ?? []);
+  const remote = await client
+    .get<unknown>("/api/org/trusted-origins")
+    .then((body) => TrustedOriginsList.safeParse(body))
+    .catch(() => null);
+  if (remote?.success) for (const origin of remote.data.trustedOrigins) trusted.add(origin);
+  const { manifest, rendered, problems } = await collectForPublish(root, out, brand, client, trusted);
   const notes = parseNotes(flags.notes);
   const articles = rendered.pages.filter((page) => page.kind === "article").length;
   out.say(

@@ -216,4 +216,56 @@ describe("publishing with the real CLI", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("nothing was published");
   }, 60_000);
+
+  test("a prototype using an org-trusted origin publishes once trusted, and its content CSP allows it", async () => {
+    const dir = copyFixture(fixture("small"));
+    writeFileSync(
+      join(dir, "artifact.json"),
+      JSON.stringify({
+        project: "demo",
+        slug: "private-gallery",
+        title: "Private gallery",
+        summary: "Gallery reading from a trusted origin.",
+        pages: [{ id: "gallery", kind: "prototype", src: "index.html", device: "none" }],
+      }),
+    );
+    writeFileSync(
+      join(dir, "index.html"),
+      '<!doctype html><html><body><img src="https://media.example.test/1.jpg"><script>fetch("https://media.example.test/api/items").catch(() => {});</script></body></html>',
+    );
+
+    const before = await cli(["publish"], signedIn(), dir);
+    expect(before.code).toBe(1);
+    expect(before.stderr).toContain("nothing was published");
+
+    const trusted = await cli(
+      ["org", "trusted-origins", "add", "https://media.example.test", "--json"],
+      signedIn(),
+      dir,
+    );
+    expect(trusted.code).toBe(0);
+
+    const published = await cli(["publish", "--json"], signedIn(), dir);
+    expect(published.code).toBe(0);
+    const { id } = await artifactAt(t, token, "demo/private-gallery");
+    const cookie = await signIn(t, OWNER.email, OWNER.password);
+    const content = await contentFor(t, id, { cookie });
+    const page = await content.fetch("index.html");
+    expect(page.status).toBe(200);
+    const csp = page.headers.get("content-security-policy") as string;
+    expect(csp).toContain("connect-src http://content.test https://media.example.test;");
+    expect(csp).not.toContain(
+      "script-src http://content.test 'unsafe-inline' 'wasm-unsafe-eval' https://media.example.test",
+    );
+
+    expect(
+      (
+        await cli(
+          ["org", "trusted-origins", "remove", "https://media.example.test", "--json"],
+          signedIn(),
+          dir,
+        )
+      ).code,
+    ).toBe(0);
+  }, 60_000);
 });

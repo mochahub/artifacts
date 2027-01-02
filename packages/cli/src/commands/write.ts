@@ -5,7 +5,7 @@ import { ARTIFACT_TYPES, ArtifactTypeSchema, Origin, SLUG_PATTERN } from "@artif
 import { openBrowser } from "../browser.ts";
 import { FIXTURES, KIT_DIR, LOCAL, MANIFEST, WORK } from "../bundle/layout.ts";
 import { findRoot, loadManifest } from "../bundle/manifest.ts";
-import type { Input } from "../command.ts";
+import { type Input, trustedOriginOption } from "../command.ts";
 import { pickServer } from "../config.ts";
 import { repoRoot } from "../git.ts";
 import { kitFiles, STARTERS } from "../kit.ts";
@@ -14,9 +14,13 @@ import { CliError, type Output, UsageError } from "../output.ts";
 import { collect, publishRoot } from "../publish.ts";
 import { signedIn } from "../session.ts";
 
-export async function lintCommand({ args: { slug } }: Input<"slug">, out: Output) {
+export async function lintCommand(
+  { args: { slug }, flags }: Input<"slug", { "trusted-origin"?: string[] }>,
+  out: Output,
+) {
+  const trustedOrigins = new Set(trustedOriginOption(flags["trusted-origin"]));
   const root = findRoot(undefined, slug);
-  const { problems, rendered } = await collect(root, out, { lint: true });
+  const { problems, rendered } = await collect(root, out, { lint: true, trustedOrigins });
   const ok = !hasErrors(problems);
   out.result({ ok, problems }, () => {
     printProblems(problems, out);
@@ -28,9 +32,13 @@ export async function lintCommand({ args: { slug } }: Input<"slug">, out: Output
   if (!ok) process.exitCode = 1;
 }
 
-export async function renderCommand({ args: { slug } }: Input<"slug">, out: Output) {
+export async function renderCommand(
+  { args: { slug }, flags }: Input<"slug", { "trusted-origin"?: string[] }>,
+  out: Output,
+) {
+  const trustedOrigins = new Set(trustedOriginOption(flags["trusted-origin"]));
   const root = findRoot(undefined, slug);
-  const { problems, rendered } = await collect(root, out, { lint: false });
+  const { problems, rendered } = await collect(root, out, { lint: false, trustedOrigins });
   if (!rendered) {
     printProblems(problems, out);
     throw new CliError("Fix the problems above, then render again.");
@@ -51,9 +59,20 @@ export async function publishCommand(
   {
     args: { slug },
     flags,
-  }: Input<"slug", { message?: string; name?: string; note?: string[]; server?: string; origin?: string }>,
+  }: Input<
+    "slug",
+    {
+      message?: string;
+      name?: string;
+      note?: string[];
+      server?: string;
+      origin?: string;
+      "trusted-origin"?: string[];
+    }
+  >,
   out: Output,
 ) {
+  const trustedOrigins = trustedOriginOption(flags["trusted-origin"]);
   const root = findRoot(undefined, slug);
   let origin: Origin | undefined;
   if (flags.origin !== undefined) {
@@ -63,7 +82,13 @@ export async function publishCommand(
       throw new UsageError("--origin needs a valid JSON origin object.");
     }
   }
-  const publish = { message: flags.message, name: flags.name, notes: flags.note ?? [], origin };
+  const publish = {
+    message: flags.message,
+    name: flags.name,
+    notes: flags.note ?? [],
+    origin,
+    trustedOrigins,
+  };
   const result = await publishRoot(root, publish, await signedIn(flags.server), out);
   out.result(result, () => {
     out.say(

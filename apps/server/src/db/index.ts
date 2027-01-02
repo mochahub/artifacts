@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Brand, DEFAULT_ORG_SETTINGS, type OrgSettings } from "@artifacts/schema";
+import { Brand, DEFAULT_ORG_SETTINGS, normalizeTrustedOrigins, type OrgSettings } from "@artifacts/schema";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -71,9 +71,15 @@ export async function findOrg(db: Db): Promise<OrgRow | null> {
   if (!row) return null;
   // Stored before a setting existed, it takes the default, and nothing needs rewriting.
   const brand = Brand.safeParse(row.brand);
+  const merged = { ...DEFAULT_ORG_SETTINGS, ...row.settings };
   return {
     ...row,
-    settings: { ...DEFAULT_ORG_SETTINGS, ...row.settings },
+    settings: {
+      ...merged,
+      trustedOrigins: normalizeTrustedOrigins(
+        Array.isArray(merged.trustedOrigins) ? merged.trustedOrigins : [],
+      ),
+    },
     brand: brand.success ? brand.data : null,
   };
 }

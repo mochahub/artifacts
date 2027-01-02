@@ -2,11 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   BridgeRequest,
   BridgeResponse,
+  DEFAULT_ORG_SETTINGS,
   EditComment,
   GuestName,
   isGenerated,
   Manifest,
+  normalizeTrustedOrigin,
+  OrgSettings,
+  PatchOrg,
   Slug,
+  TrustedOrigin,
 } from "./index.ts";
 import { articleStyle, fontStack, themeCss } from "./theme-css.ts";
 
@@ -178,5 +183,60 @@ describe("isGenerated", () => {
     ]) {
       expect(isGenerated(path)).toBe(false);
     }
+  });
+});
+
+describe("trusted origins", () => {
+  test("normalizes exact HTTPS origins, including ports, IPv4 and IPv6", () => {
+    expect(normalizeTrustedOrigin("https://MEDIA.Example.Test:443/")).toBe("https://media.example.test");
+    expect(normalizeTrustedOrigin("  https://media.example.test:8443  ")).toBe(
+      "https://media.example.test:8443",
+    );
+    expect(normalizeTrustedOrigin("https://192.168.1.50:8443")).toBe("https://192.168.1.50:8443");
+    expect(normalizeTrustedOrigin("https://[fd7a:115c:a1e0::1]:8443")).toBe(
+      "https://[fd7a:115c:a1e0::1]:8443",
+    );
+    expect(TrustedOrigin.parse("HTTPS://NAS.LOCAL")).toBe("https://nas.local");
+  });
+
+  test.each([
+    "",
+    "http://media.example.test",
+    "https://",
+    "https://*.example.test",
+    "https://*",
+    "https://user:pass@media.example.test",
+    "https://@media.example.test",
+    "https://media.example.test/path",
+    "https://media.example.test/a/..",
+    "https://media.example.test//",
+    "https://media.example.test?x=1",
+    "https://media.example.test/?",
+    "https://media.example.test#frag",
+    "https://media.example.test/#",
+    "https://media.example.test:0",
+    "https://media.example.test:",
+    "https://media.example.test; script-src *",
+    "https://media.example.test https://other.example.test",
+    "javascript:alert(1)",
+    "media.example.test",
+  ])("rejects %p", (value) => {
+    expect(normalizeTrustedOrigin(value)).toBeNull();
+    expect(TrustedOrigin.safeParse(value).success).toBe(false);
+  });
+
+  test("OrgSettings defaults trustedOrigins to empty and deduplicates, while PatchOrg ignores it", () => {
+    const { trustedOrigins: _, ...legacy } = DEFAULT_ORG_SETTINGS;
+    expect(OrgSettings.parse(legacy).trustedOrigins).toEqual([]);
+    expect(
+      OrgSettings.parse({
+        ...legacy,
+        trustedOrigins: ["https://MEDIA.Example.Test:443", "https://media.example.test/"],
+      }).trustedOrigins,
+    ).toEqual(["https://media.example.test"]);
+    const patch = PatchOrg.parse({
+      settings: { defaultVisibility: "me", trustedOrigins: ["https://evil.test"] },
+    });
+    expect("trustedOrigins" in (patch.settings ?? {})).toBe(false);
   });
 });

@@ -165,3 +165,54 @@ describe("rebuilding on change", () => {
     expect(runs).toEqual([0, 1]);
   });
 });
+
+describe("artifacts dev --trusted-origin", () => {
+  test("adds validated HTTPS origins only to img-src, media-src and connect-src", async () => {
+    const box = sandbox();
+    const dir = copyFixture(join(import.meta.dir, "../../../fixtures/micro-app-poll"));
+    const port = testPort();
+    const viewer = `http://localhost:${port}`;
+    const origin = `http://127.0.0.1:${port + 1}`;
+    const ID = "00000000-0000-7000-8000-00000000d0d0";
+    const child = start(
+      [
+        "dev",
+        "--port",
+        String(port),
+        "--trusted-origin",
+        "https://MEDIA.Example.Test:443/",
+        "--trusted-origin",
+        "https://192.168.1.40:8443",
+        "--trusted-origin",
+        "https://media.example.test",
+      ],
+      box.env,
+      dir,
+    );
+    child.stdin.end();
+    try {
+      let content = origin;
+      for (let i = 0; i < 240; i++) {
+        const up = await fetch(`${viewer}/api/meta`).catch(() => null);
+        if (up?.ok) {
+          const token = await fetch(`${viewer}/api/artifacts/${ID}/content-token`, { method: "POST" });
+          content = ((await token.json()) as { base: string }).base.replace(/\/v\d+\/$/, "");
+          break;
+        }
+        await Bun.sleep(250);
+      }
+      const page = await fetch(`${content}/v1/index.html`);
+      expect(page.status).toBe(200);
+      const csp = page.headers.get("content-security-policy") as string;
+      const expected = "https://media.example.test https://192.168.1.40:8443";
+      expect(csp).toContain(`img-src ${origin} data: blob: ${viewer} ${expected};`);
+      expect(csp).toContain(`media-src ${origin} blob: ${expected};`);
+      expect(csp).toContain(`connect-src ${origin} ${expected};`);
+      expect(csp).toContain(`script-src ${origin} 'unsafe-inline' 'wasm-unsafe-eval';`);
+      expect(csp).toContain("sandbox allow-scripts");
+      expect(csp).not.toContain("allow-same-origin");
+    } finally {
+      child.kill();
+    }
+  }, 180_000);
+});

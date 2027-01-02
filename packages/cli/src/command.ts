@@ -1,3 +1,4 @@
+import { normalizeTrustedOrigin, TRUSTED_ORIGIN_ERROR } from "@artifacts/schema";
 import { type Output, UsageError } from "./output.ts";
 
 export type OptionSpec = { type: "string" | "boolean"; short?: string; multiple?: boolean };
@@ -43,4 +44,20 @@ export function portOption(value: string | undefined): number | undefined {
     throw new UsageError(`--port wants a number from 1 to 65000, not "${value}".`);
   }
   return port;
+}
+
+/** Repeatable `--trusted-origin <origin>`, validated and deduplicated as exact HTTPS origins. */
+export function trustedOriginOption(values: string[] | undefined): string[] {
+  if (!values?.length) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    const origin = normalizeTrustedOrigin(value);
+    if (!origin) throw new UsageError(`--trusted-origin: ${TRUSTED_ORIGIN_ERROR} Got "${value}".`);
+    if (!seen.has(origin)) {
+      seen.add(origin);
+      out.push(origin);
+    }
+  }
+  return out;
 }

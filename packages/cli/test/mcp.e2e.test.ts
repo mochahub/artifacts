@@ -29,6 +29,32 @@ describe("artifacts mcp", () => {
       "publish",
       "--message=-1 bug",
     ]);
+    expect(toolCommand("artifacts_trusted_origins_list", {})).toEqual([
+      "--json",
+      "org",
+      "trusted-origins",
+      "list",
+    ]);
+    expect(
+      toolCommand("artifacts_trusted_origins_add", { origin: "https://MEDIA.Example.Test:443/" }),
+    ).toEqual(["--json", "org", "trusted-origins", "add", "--", "https://media.example.test"]);
+    expect(toolCommand("artifacts_trusted_origins_remove", { origin: "https://192.168.1.40:8443" })).toEqual([
+      "--json",
+      "org",
+      "trusted-origins",
+      "remove",
+      "--",
+      "https://192.168.1.40:8443",
+    ]);
+    for (const bad of [
+      "--server=https://evil.test",
+      "http://media.example.test",
+      "https://*.example.test",
+      "https://media.example.test/path",
+    ]) {
+      expect(() => toolCommand("artifacts_trusted_origins_add", { origin: bad })).toThrow();
+      expect(() => toolCommand("artifacts_trusted_origins_remove", { origin: bad })).toThrow();
+    }
   });
 
   test("speaks MCP on stdio and turns tool calls into commands", async () => {
@@ -59,6 +85,8 @@ describe("artifacts mcp", () => {
     const names = by(2).result.tools.map((tool: { name: string }) => tool.name);
     for (const name of ["read", "edit", "suggest", "checkpoint", "suggestions", "delegate", "create"])
       expect(names).toContain(`artifacts_board_${name}`);
+    for (const name of ["list", "add", "remove"])
+      expect(names).toContain(`artifacts_trusted_origins_${name}`);
     expect(by(3).result.isError).toBe(true);
     expect(by(4).error.code).toBe(-32602);
     expect(by(5).error.code).toBe(-32601);

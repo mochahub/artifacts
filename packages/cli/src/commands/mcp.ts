@@ -1,5 +1,12 @@
 import { readFileSync, rmSync } from "node:fs";
-import { EditRequest, LibraryProjects, Origin, UNTRUSTED_NOTICE } from "@artifacts/schema";
+import {
+  EditRequest,
+  LibraryProjects,
+  normalizeTrustedOrigin,
+  Origin,
+  TRUSTED_ORIGIN_ERROR,
+  UNTRUSTED_NOTICE,
+} from "@artifacts/schema";
 import { BoardEditRequest } from "@artifacts/schema/boards";
 import {
   BOARD_TOOLS,
@@ -15,6 +22,7 @@ import {
   type McpToolSpec,
   REPLY_INPUT,
   REVIEW_TOOLS,
+  TRUSTED_ORIGIN_TOOLS,
 } from "@artifacts/schema/mcp";
 import { gitRepo, repoRoot } from "../git.ts";
 import { findClient } from "../session.ts";
@@ -63,6 +71,11 @@ const requiredArtifact = (value: unknown) => {
 const listPath = (value: unknown) => {
   if (typeof value === "string" && LIST_PATH.test(value)) return [value];
   throw new BadArguments("path must look like project, project/artifact or project/artifact/page.");
+};
+const trustedOriginArg = (value: unknown) => {
+  const origin = typeof value === "string" ? normalizeTrustedOrigin(value) : null;
+  if (!origin) throw new BadArguments(TRUSTED_ORIGIN_ERROR);
+  return origin;
 };
 
 /** One argument whatever it holds, so a value can't become a second flag. */
@@ -430,6 +443,21 @@ const TOOLS: Tool[] = [
     properties: {},
     untrusted: true,
     args: () => ["export"],
+  },
+  {
+    ...TRUSTED_ORIGIN_TOOLS.list,
+    command: "org",
+    args: () => ["trusted-origins", "list"],
+  },
+  {
+    ...TRUSTED_ORIGIN_TOOLS.add,
+    command: "org",
+    args: ({ origin }) => ["trusted-origins", "add", "--", trustedOriginArg(origin)],
+  },
+  {
+    ...TRUSTED_ORIGIN_TOOLS.remove,
+    command: "org",
+    args: ({ origin }) => ["trusted-origins", "remove", "--", trustedOriginArg(origin)],
   },
 ];
 
