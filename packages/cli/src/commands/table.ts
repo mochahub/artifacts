@@ -11,6 +11,7 @@ const server = { server: { type: "string" } } as const;
 const version = { version: { type: "string" } } as const;
 const paging = { limit: { type: "string" }, cursor: { type: "string" } } as const;
 const where = { repo: { type: "string" }, here: { type: "boolean" } } as const;
+const trustedOrigin = { "trusted-origin": { type: "string", multiple: true } } as const;
 
 /** The commands (07), in the order `artifacts --help` lists them. */
 const COMMANDS: Command[] = [
@@ -258,29 +259,31 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "lint",
-    usage: "lint [<slug>]",
-    help: ["artifacts lint | render [<slug>]"],
+    usage: "lint [<slug>] [--trusted-origin <origin>]…",
+    help: ["artifacts lint | render [<slug>] [--trusted-origin <origin>]…"],
     args: ["slug"],
-    options: {},
+    options: trustedOrigin,
     run: async (input, out) => (await import("./write.ts")).lintCommand(input, out),
   }),
   command({
     name: "render",
-    usage: "render [<slug>]",
+    usage: "render [<slug>] [--trusted-origin <origin>]…",
     help: null,
     args: ["slug"],
-    options: {},
+    options: trustedOrigin,
     run: async (input, out) => (await import("./write.ts")).renderCommand(input, out),
   }),
   command({
     name: "publish",
-    usage: "publish [<slug>] [-m <message>] [--name <label>] [--note <frame>=<text>]",
+    usage:
+      "publish [<slug>] [-m <message>] [--name <label>] [--note <frame>=<text>] [--trusted-origin <origin>]…",
     args: ["slug"],
     options: {
       message: { type: "string", short: "m" },
       name: { type: "string" },
       note: { type: "string", multiple: true },
       origin: { type: "string" },
+      ...trustedOrigin,
       ...server,
     },
     run: async (input, out) => (await import("./write.ts")).publishCommand(input, out),
@@ -403,16 +406,24 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "org",
-    usage: "org invite <email> [--role member|reviewer|admin] | org reset-link <email>",
-    args: ["sub", "email"],
+    usage: [
+      "org invite <email> [--role member|reviewer|admin]",
+      "org reset-link <email>",
+      "org trusted-origins [list | add <origin> | remove <origin>]",
+    ],
+    help: [
+      "artifacts org invite <email> [--role member|reviewer|admin] | org reset-link <email>",
+      "artifacts org trusted-origins [list | add <origin> | remove <origin>]",
+    ],
+    args: ["sub", "arg", "value"],
     options: { role: { type: "string" }, ...server },
     run: async (input, out) => (await import("./people.ts")).orgCommand(input, out),
   }),
   command({
     name: "dev",
-    usage: "dev [<slug>] [--port 4321]",
+    usage: "dev [<slug>] [--port 4321] [--trusted-origin <origin>]…",
     args: ["slug"],
-    options: { port: { type: "string" } },
+    options: { port: { type: "string" }, ...trustedOrigin },
     run: async (input, out) => (await import("./dev.ts")).devCommand(input, out),
   }),
   command({
@@ -447,12 +458,14 @@ const COMMANDS: Command[] = [
   }),
   command({
     name: "pack",
-    usage: "pack [<slug>] [-m <message>] [--name <label>] | pack [<slug>] --upload <plan>",
+    usage:
+      "pack [<slug>] [-m <message>] [--name <label>] [--trusted-origin <origin>]… | pack [<slug>] --upload <plan>",
     args: ["slug"],
     options: {
       message: { type: "string", short: "m" },
       name: { type: "string" },
       upload: { type: "string" },
+      ...trustedOrigin,
     },
     run: async (input, out) => (await import("./pack.ts")).packCommand(input, out),
   }),

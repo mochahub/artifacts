@@ -389,6 +389,41 @@ export const BOARD_TOOLS = {
   },
 } satisfies Record<string, McpToolSpec>;
 
+/** Organization-wide trusted HTTPS origins for live artifacts (admin or owner). */
+export const TRUSTED_ORIGIN_TOOLS = {
+  list: {
+    name: "artifacts_trusted_origins_list",
+    description:
+      "List the organization's trusted HTTPS origins that live artifacts may reach for images, media and fetch(). Admin or owner only.",
+    properties: {},
+  },
+  add: {
+    name: "artifacts_trusted_origins_add",
+    description:
+      "Allow live artifacts in this organization to load images, media and fetch() from an exact HTTPS origin (no scripts, wildcards, credentials, path or query). Admin or owner with manage scope only.",
+    properties: {
+      origin: {
+        type: "string",
+        description:
+          "Exact https:// origin (for example https://media.example.com or https://nas.example:8443)",
+      },
+    },
+    required: ["origin"],
+  },
+  remove: {
+    name: "artifacts_trusted_origins_remove",
+    description:
+      "Remove an HTTPS origin from the organization's trusted origins allowlist. Admin or owner with manage scope only.",
+    properties: {
+      origin: {
+        type: "string",
+        description: "Exact https:// origin to remove",
+      },
+    },
+    required: ["origin"],
+  },
+} satisfies Record<string, McpToolSpec>;
+
 /** Wiki metadata accepted by the hosted article publisher. */
 export const WIKI_ARTICLE_INPUT = {
   role: { type: "string", description: "page or source" },

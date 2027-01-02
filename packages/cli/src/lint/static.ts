@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Manifest } from "@artifacts/schema";
 import { Parser } from "htmlparser2";
-import { backendSources, crawl } from "../bundle/crawl.ts";
+import { backendSources, crawl, trustedUrlOrigin } from "../bundle/crawl.ts";
 import { FIXTURE_DATA, KIT_DIR, typeOf } from "../bundle/layout.ts";
 
 const MB = 1024 * 1024;
@@ -20,9 +20,22 @@ function frameIds(html: string): string[] {
   return ids;
 }
 
+/** Origin of a literal or template fetch target; a template must lock the host with a `/` before `${`. */
+function fetchOrigin(quote: string, target: string): string | null {
+  if (quote === "`" && target.includes("${")) {
+    const prefix = target.slice(0, target.indexOf("${"));
+    return prefix.indexOf("/", 8) > 8 ? trustedUrlOrigin(prefix) : null;
+  }
+  return trustedUrlOrigin(target);
+}
+
 /** Rules that need no browser (07). */
-export async function staticLint(root: string, manifest: Manifest) {
-  const { files, problems } = await crawl(root, manifest);
+export async function staticLint(
+  root: string,
+  manifest: Manifest,
+  trustedOrigins: ReadonlySet<string> = new Set(),
+) {
+  const { files, problems, prototypeFiles } = await crawl(root, manifest, trustedOrigins);
 
   const seen = new Map<string, string>();
   for (const page of manifest.pages) {
@@ -77,14 +90,18 @@ export async function staticLint(root: string, manifest: Manifest) {
         message: `${path} uses ${banned}. Use the kit's data API.`,
       });
     }
-    const external = /\bfetch\(\s*["'`](https?:|\/\/|\/)[^"'`]*/.exec(source);
-    if (external) {
+    for (const external of source.matchAll(/\bfetch\(\s*(['"`])((?:https?:|\/\/|\/)[^'"`]*)/g)) {
+      const origin = prototypeFiles.has(path)
+        ? fetchOrigin(external[1] as string, external[2] as string)
+        : null;
+      if (origin && trustedOrigins.has(origin)) continue;
       problems.push({
         rule: "data/api",
         severity: "error",
         file: path,
-        message: `${path} calls ${external[0].slice(6)}. Only relative api/ paths work.`,
+        message: `${path} calls ${external[0].slice(6)}. Only relative api/ paths or trusted origins work.`,
       });
+      break;
     }
   }
   if (usesKitData && !existsSync(join(root, FIXTURE_DATA))) {

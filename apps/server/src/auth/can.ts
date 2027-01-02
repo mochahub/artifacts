@@ -37,6 +37,7 @@ const CALLER_KINDS = {
   "data.export": PEOPLE,
   "org.read": PEOPLE,
   "org.manage": SESSION,
+  "org.trusted_origins.manage": PEOPLE,
   "people.read": PEOPLE,
   "people.manage": SESSION,
   "people.invite": PEOPLE,
@@ -514,6 +515,7 @@ function canOnOrg(caller: Caller, action: Action): boolean {
     case "people.read":
       return admin && hasScope(caller, "read");
     case "people.invite":
+    case "org.trusted_origins.manage":
       return admin && hasScope(caller, "manage");
     case "org.manage":
     case "people.manage":

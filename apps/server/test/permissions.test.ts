@@ -511,6 +511,7 @@ function expected(
     case "brand.apply":
       return ADMINS.includes(name); // People only.
     case "people.invite":
+    case "org.trusted_origins.manage":
       return ADMINS.includes(name) || tokenAdmins.includes(name);
     case "people.search":
       // Members and up, in a browser: the directory doesn't go to agents (04).
@@ -706,6 +707,14 @@ describe("rules the matrix can't express", () => {
     expect(can(readOnly, "artifact.publish", live)).toBe(false);
     expect(can(readOnly, "artifact.archive", live)).toBe(false);
     expect(can(readOnly, "data.read", live)).toBe(false);
+    const adminReadOnly = cliToken(OTHER, "admin", ["read"]);
+    expect(can(adminReadOnly, "org.read", { type: "org" })).toBe(true);
+    expect(can(adminReadOnly, "org.trusted_origins.manage", { type: "org" })).toBe(false);
+    const adminManage = cliToken(OTHER, "admin", ["read", "manage"]);
+    expect(can(adminManage, "org.trusted_origins.manage", { type: "org" })).toBe(true);
+    expect(can(CALLERS["orgToken (allowed project)"], "org.trusted_origins.manage", { type: "org" })).toBe(
+      false,
+    );
   });
 
   test("a member added with view can read a private artifact but not comment on it", () => {

@@ -6,6 +6,7 @@ import { init } from "es-module-lexer";
 import { crawl, jsRefs } from "../src/bundle/crawl.ts";
 import { typeOf } from "../src/bundle/layout.ts";
 import { loadManifest } from "../src/bundle/manifest.ts";
+import { staticLint } from "../src/lint/static.ts";
 import { copyFixture, fixture } from "./sandbox.ts";
 
 async function crawlWith(board: string, prepare: (dir: string) => void = () => {}) {
@@ -136,5 +137,88 @@ describe("the references in a script", () => {
     const js =
       'import a from "./a.js"; export * from "./b.js"; import("./c.js"); import(`./d/${x}.js`); import(x); import.meta.url;';
     expect(jsRefs(js)).toEqual(["./a.js", "./b.js", "./c.js"]);
+  });
+});
+
+describe("trusted origins in lint and crawl", () => {
+  function prototypeDir(html: string, extra: Record<string, string> = {}) {
+    const dir = copyFixture(fixture("small"));
+    writeFileSync(
+      join(dir, "artifact.json"),
+      JSON.stringify({
+        project: "demo",
+        slug: "gallery",
+        title: "Gallery",
+        summary: "Private media test.",
+        pages: [{ id: "main", kind: "prototype", src: "index.html", device: "none" }],
+      }),
+    );
+    writeFileSync(join(dir, "index.html"), html);
+    for (const [path, body] of Object.entries(extra)) writeFileSync(join(dir, path), body);
+    const { manifest } = loadManifest(dir);
+    return { dir, manifest: manifest as NonNullable<typeof manifest> };
+  }
+
+  test("allows prototype images, media, background images and fetch() to trusted origins", async () => {
+    const trusted = new Set(["https://media.example.test"]);
+    const { dir, manifest } = prototypeDir(
+      [
+        "<!doctype html><style>.hero{background-image:url('https://media.example.test/bg.jpg')}</style>",
+        '<img src="https://media.example.test/photo.jpg">',
+        '<video src="https://media.example.test/clip.mp4" poster="https://media.example.test/poster.jpg"></video>',
+        '<audio src="https://media.example.test/sound.mp3"></audio>',
+        '<script type="module" src="app.js"></script>',
+      ].join(""),
+      {
+        "app.js":
+          'const id = 1; fetch("https://media.example.test/api/items"); fetch(`https://media.example.test/items/${id}`);',
+      },
+    );
+    const allowed = await staticLint(dir, manifest, trusted);
+    expect(allowed.problems).toEqual([]);
+
+    // Without the allowlist, the exact same files fail closed.
+    const blocked = await staticLint(dir, manifest);
+    expect(blocked.problems.map((p) => p.rule)).toContain("files/absolute");
+    expect(blocked.problems.map((p) => p.rule)).toContain("data/api");
+  });
+
+  test("still blocks scripts, stylesheets, iframes, JS imports, unlocked templates and canvas boards even for trusted origins", async () => {
+    const trusted = new Set(["https://media.example.test"]);
+    for (const html of [
+      '<script src="https://media.example.test/app.js"></script>',
+      '<link rel="stylesheet" href="https://media.example.test/style.css">',
+      '<iframe src="https://media.example.test/embed.html"></iframe>',
+      '<style>@font-face{font-family:X;src:url("https://media.example.test/f.woff2")}</style>',
+      '<script type="module" src="app.js"></script>',
+    ]) {
+      const { dir, manifest } = prototypeDir(
+        html,
+        html.includes("app.js") ? { "app.js": 'import "https://media.example.test/mod.js";' } : {},
+      );
+      const { problems } = await staticLint(dir, manifest, trusted);
+      expect(problems.map((p) => p.rule)).toContain("files/absolute");
+    }
+
+    // Template literal that doesn't lock the host with `/` before `${...}` stays blocked.
+    const unlocked = prototypeDir('<script type="module" src="app.js"></script>', {
+      "app.js": "const x = '.evil.test'; fetch(`https://media.example.test${x}`);",
+    });
+    expect(
+      (await staticLint(unlocked.dir, unlocked.manifest, trusted)).problems.map((p) => p.rule),
+    ).toContain("data/api");
+
+    // Canvas boards render offline in WebKit, so external images remain blocked there.
+    const canvasDir = copyFixture(fixture("small"));
+    writeFileSync(
+      join(canvasDir, "boards/main.html"),
+      '<div data-frame="one"><img src="https://media.example.test/photo.jpg"></div>',
+    );
+    const { manifest } = loadManifest(canvasDir);
+    expect(
+      (await staticLint(canvasDir, manifest as NonNullable<typeof manifest>, trusted)).problems.map(
+        (p) => p.rule,
+      ),
+    ).toContain("files/absolute");
   });
 });

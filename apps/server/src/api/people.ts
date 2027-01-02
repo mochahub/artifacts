@@ -8,6 +8,9 @@ import type {
   PeopleSearch,
   PersonResponse,
   ResetLinkCreated,
+  TrustedOriginAdded,
+  TrustedOriginRemoved,
+  TrustedOriginsList,
   UrlResponse,
 } from "@artifacts/schema";
 import {
@@ -20,6 +23,7 @@ import {
   OrgSettings,
   PatchOrg,
   RESET_HOURS,
+  TrustedOriginInput,
 } from "@artifacts/schema";
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { projectGrants } from "../auth/access.ts";
@@ -65,6 +69,7 @@ import { isUuid } from "../http/params.ts";
 import type { ApiContext, RouteRequest, Routes } from "../http/routes.ts";
 import { purgeSubmittedSources } from "../jobs/retired-librarian.ts";
 import { VERSION } from "../version.ts";
+import { addTrustedOrigin, removeTrustedOrigin } from "./trusted-origins.ts";
 import { releaseCheck } from "./updates.ts";
 
 const SEARCH_RESULTS = 20;
@@ -159,6 +164,20 @@ export function peopleRoutes(routes: Routes, deps: Deps) {
       .set({ name: body.name ?? current.name, settings })
       .where(eq(org.id, current.id));
     return c.json({ name: body.name ?? current.name, settings });
+  });
+
+  routes.get("/api/org/trusted-origins", { action: "org.read" }, async (c) => {
+    return c.json({ trustedOrigins: c.var.org.settings.trustedOrigins } satisfies TrustedOriginsList);
+  });
+
+  routes.post("/api/org/trusted-origins", { action: "org.trusted_origins.manage" }, async (c) => {
+    const { origin } = await parseBody(c, TrustedOriginInput);
+    return c.json((await addTrustedOrigin(deps, c.var.org.id, origin)) satisfies TrustedOriginAdded);
+  });
+
+  routes.delete("/api/org/trusted-origins", { action: "org.trusted_origins.manage" }, async (c) => {
+    const { origin } = await parseBody(c, TrustedOriginInput);
+    return c.json((await removeTrustedOrigin(deps, c.var.org.id, origin)) satisfies TrustedOriginRemoved);
   });
 
   routes.get("/api/people/search", { action: "people.search" }, async (c) => {

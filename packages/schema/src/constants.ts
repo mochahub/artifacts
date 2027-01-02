@@ -211,6 +211,7 @@ export const TAGS_MAX = 8;
 export const TAG_MAX = 32;
 export const MAX_BRAND_FONTS = 8;
 export const MAX_FONT_BYTES = 4 * 1024 * 1024;
+export const TRUSTED_ORIGINS_MAX = 100;
 
 // Editing limits (13)
 export const EDIT_UPDATE_MAX = 1024 * 1024;

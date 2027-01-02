@@ -35,6 +35,10 @@ describe("arguments that end up in a URL or a port", () => {
       ["diff", "1", "2/3"],
       ["versions", "name", "1&x=2", "label"],
       ["data", "get", "../../logs"],
+      ["dev", "--trusted-origin", "http://insecure.example.test"],
+      ["lint", "--trusted-origin", "https://*.example.test"],
+      ["org", "trusted-origins", "add", "https://example.test/path"],
+      ["org", "trusted-origins", "remove", "https://user:pass@example.test"],
     ]) {
       const result = await cli(args, box.env);
       expect(result.code).toBe(2);
@@ -79,7 +83,7 @@ describe("a mistake on the command line", () => {
     expect(unknown.at(-1)).toContain("--help");
     expect(await failing("lint", "--bogus")).toEqual([
       "Unknown option '--bogus'.",
-      "Usage: artifacts lint [<slug>]",
+      "Usage: artifacts lint [<slug>] [--trusted-origin <origin>]…",
     ]);
   });
 

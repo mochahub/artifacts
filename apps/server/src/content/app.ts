@@ -1,3 +1,4 @@
+import { normalizeTrustedOrigins } from "@artifacts/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { findArtifact } from "../auth/access.ts";
@@ -41,21 +42,23 @@ export function createContentApp(deps: Deps) {
   const blobs = new BlobCache(CACHE_BYTES);
   const checks = new Map<string, { ok: boolean; at: number }>();
 
-  const cspFor = (origins: string[]) =>
+  const cspFor = (origins: string[], trusted: readonly string[]) =>
     env.contentUrl
       ? (() => {
           const self = env.contentUrl;
           const store = bucketOrigin(env.s3);
           const viewers = origins.join(" ");
+          const safeTrusted = normalizeTrustedOrigins(trusted);
+          const extra = safeTrusted.length > 0 ? ` ${safeTrusted.join(" ")}` : "";
           return [
             `default-src ${self}`,
             // WebAssembly runs, so players like Rive's work. `eval` and `new Function` still don't.
             `script-src ${self} 'unsafe-inline' 'wasm-unsafe-eval'`,
             `style-src ${self} 'unsafe-inline'`,
             `font-src ${self}`,
-            `img-src ${self} data: blob: ${store}`,
-            `media-src ${self} blob: ${store}`,
-            `connect-src ${self}`,
+            `img-src ${self} data: blob: ${store}${extra}`,
+            `media-src ${self} blob: ${store}${extra}`,
+            `connect-src ${self}${extra}`,
             `frame-ancestors ${viewers}`,
             "base-uri 'none'",
             "form-action 'none'",
@@ -66,7 +69,8 @@ export function createContentApp(deps: Deps) {
 
   app.use(async (c, next) => {
     await next();
-    const csp = cspFor(await deps.origins()); // Includes the home domain, which isn't in the environment.
+    const [origins, currentOrg] = await Promise.all([deps.origins(), findOrg(db)]);
+    const csp = cspFor(origins, currentOrg?.settings.trustedOrigins ?? []); // Includes the home domain, which isn't in the environment.
     c.header("Access-Control-Allow-Origin", "*");
     if (csp) c.header("Content-Security-Policy", csp);
     c.header("Referrer-Policy", "no-referrer");

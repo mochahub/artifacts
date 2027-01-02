@@ -184,7 +184,7 @@ export function LiveFrame({ artifact, version, path, page, pages, pinned, width,
         class="live"
         title="Live preview"
         sandbox="allow-scripts"
-        allow="fullscreen"
+        allow="fullscreen; local-network"
         referrerpolicy="no-referrer"
         src={src.value}
         style={{ width: width ? `${width}px` : "100%", height: height ? `${height}px` : "100%" }}

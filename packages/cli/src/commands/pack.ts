@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { SHA256_HEX } from "@artifacts/schema";
 import { PACK_DIR } from "../bundle/layout.ts";
 import { findRoot } from "../bundle/manifest.ts";
-import type { Input } from "../command.ts";
+import { type Input, trustedOriginOption } from "../command.ts";
 import { requireHttps } from "../config.ts";
 import { gitRepo, repoRoot } from "../git.ts";
 import { sha256 } from "../hash.ts";
@@ -25,12 +25,16 @@ type Pack = {
  * needs to a folder (07). It needs no sign-in: the hosted MCP has that.
  */
 export async function packCommand(
-  { args: { slug }, flags }: Input<"slug", { message?: string; name?: string; upload?: string }>,
+  {
+    args: { slug },
+    flags,
+  }: Input<"slug", { message?: string; name?: string; upload?: string; "trusted-origin"?: string[] }>,
   out: Output,
 ) {
   if (flags.upload) return packUpload(slug, flags.upload, out);
+  const trustedOrigins = new Set(trustedOriginOption(flags["trusted-origin"]));
   const root = findRoot(undefined, slug);
-  const { manifest, rendered } = await collectForPublish(root, out);
+  const { manifest, rendered } = await collectForPublish(root, out, undefined, undefined, trustedOrigins);
   const dir = join(root, PACK_DIR);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "files"), { recursive: true });
